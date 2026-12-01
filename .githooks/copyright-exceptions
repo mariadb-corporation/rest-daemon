@@ -13,6 +13,8 @@ extra/rapidjson/
 extra/libcno/
 extra/googletest/
 extra/duktape/
+# vcpkg's own openssl port (MIT), kept as an overlay: see vcpkg-ports/README.md
+vcpkg-ports/openssl/
 # JIT executor library build, copied verbatim from the MySQL Shell sources
 # (ext/polyglot); the patch must stay byte-identical
 ext/polyglot/
