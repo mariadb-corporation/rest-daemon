@@ -148,6 +148,98 @@ std::string ScramHandler::get_salt_for_the_user(
   return crypto_sha256(user_name + random_data_).substr(0, 20);
 }
 
+/**
+ * Looks the account up by name, then by email, into `session->user` and its
+ * keys into `ksi`.
+ *
+ * @returns false for an account that doesn't exist or may not sign in; `ksi`
+ * holds a fake salt then, so that the answer doesn't tell
+ */
+bool ScramHandler::find_user(RequestContext &ctxt, const std::string &account,
+                             Session *session, KeyStoredInformations *ksi) {
+  pre_authorize_account(this, account);
+  session->user = AuthUser();
+  session->user.name = account;
+  session->user.app_id = entry_.id;
+  // Do not update user, because we are passing partial user entry to
+  // the search procedure.
+  const bool k_allow_user_update = false;
+
+  bool found = um_.user_get(&session->user, &ctxt.sql_session_cache,
+                            k_allow_user_update);
+
+  if (!found) {
+    session->user.name.clear();
+    session->user.email = account;
+    found = um_.user_get(&session->user, &ctxt.sql_session_cache,
+                         k_allow_user_update);
+  }
+
+  if (!found) {
+    log_debug("User doesn't exists, generate fake salt.");
+    // In this case we could randomize something to
+    // make other side believe that the user exists (even if not).
+    session->user.has_user_id = false;
+    *ksi = KeyStoredInformations{};
+    ksi->iterations = 5000;
+    ksi->salt = get_salt_for_the_user(account);
+    ksi->is_valid = true;
+    return false;
+  }
+
+  *ksi = UserOptionsParser(session->user.auth_string).decode();
+  return true;
+}
+
+std::optional<UserCredentials> ScramHandler::get_password_credentials(
+    RequestContext &ctxt) const {
+  const auto method = ctxt.request->get_method();
+
+  if (method == HttpMethod::Post) {
+    // the SCRAM messages carry no password
+    auto json = credentials_from_json(ctxt.request->get_input_body());
+    if (!json || !json->has_password) return {};
+    ctxt.post_authentication = true;
+    return std::move(json->credentials);
+  }
+
+  if (method == HttpMethod::Get) {
+    // SCRAM over GET sends its messages in the `data` parameter
+    auto authorization = ctxt.get_in_headers().find_cstr("Authorization");
+    if (!authorization) return {};
+    return credentials_from_basic_authorization(authorization);
+  }
+
+  return {};
+}
+
+bool ScramHandler::authorize(RequestContext &ctxt, const SessionPtr &session,
+                             AuthUser *out_user) {
+  auto credentials = get_password_credentials(ctxt);
+  if (!credentials) return SaslHandler::authorize(ctxt, session, out_user);
+
+  log_debug("ScramHandler::authorize with a password");
+  KeyStoredInformations ksi;
+  const bool found = find_user(ctxt, credentials->user, session.get(), &ksi);
+
+  // the stored key from the password, also for an unknown user, so that
+  // the time taken doesn't tell whether it exists
+  bool matches = false;
+  if (ksi.is_valid) {
+    const auto stored_key = crypto_scram_stored_key(
+        credentials->password.c_str(), credentials->password.length(),
+        ksi.salt, ksi.iterations);
+    matches = !stored_key.empty() && crypto_equal(stored_key, ksi.stored_key);
+  }
+
+  if (!found || !matches)
+    throw get_problem_description(HttpStatusCode::Unauthorized);
+
+  session->state = Session::kUserVerified;
+  *out_user = session->user;
+  return true;
+}
+
 SaslResult ScramHandler::client_initial_response(RequestContext &ctxt,
                                                  Session *session, AuthUser *,
                                                  const std::string &auth_data,
@@ -161,36 +253,8 @@ SaslResult ScramHandler::client_initial_response(RequestContext &ctxt,
   auto ireq = session_data->scram->set_initial_request(auth_data);
   session_data->nonce = ireq.nonce;
 
-  pre_authorize_account(this, ireq.user);
-  session->user = AuthUser();
-  session->user.name = ireq.user;
-  session->user.app_id = entry_.id;
+  find_user(ctxt, ireq.user, session, &session_data->ksi);
   session->state = Session::kWaitingForCode;
-  // Do not update user, because we are passing partial user entry to
-  // the search procedure.
-  const bool k_allow_user_update = false;
-
-  bool found = um_.user_get(&session->user, &ctxt.sql_session_cache,
-                            k_allow_user_update);
-
-  if (!found) {
-    session->user.name.clear();
-    session->user.email = ireq.user;
-    found = um_.user_get(&session->user, &ctxt.sql_session_cache,
-                         k_allow_user_update);
-  }
-
-  if (!found) {
-    log_debug("User doesn't exists, generate fake salt.");
-    // In this case we could randomize something to
-    // make other side believe that the user exists (even if not).
-    session->user.has_user_id = false;
-    session_data->ksi.iterations = 5000;
-    session_data->ksi.salt = get_salt_for_the_user(ireq.user);
-    session_data->ksi.is_valid = true;
-  } else {
-    session_data->ksi = UserOptionsParser(session->user.auth_string).decode();
-  }
 
   session_manager_->set_unique_session_secondary_id(
       session, [&session_data]() -> auto{

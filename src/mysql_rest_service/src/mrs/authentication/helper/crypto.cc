@@ -27,8 +27,11 @@
 
 #include "mrs/authentication/helper/crypto.h"
 
+#include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
+
+#include <limits>
 
 namespace mrs {
 namespace authentication {
@@ -86,6 +89,42 @@ std::string crypto_sha256(const std::string &data) {
   EVP_MD_CTX_destroy(md_context);
   return ok ? std::string(reinterpret_cast<char *>(digest), digest_length)
             : std::string{};
+}
+
+std::string crypto_pbkdf2_sha256(const char *password, size_t password_length,
+                                 const std::string &salt, uint64_t iterations) {
+  constexpr int k_int_max = std::numeric_limits<int>::max();
+  if (iterations == 0 || iterations > static_cast<uint64_t>(k_int_max) ||
+      password_length > static_cast<size_t>(k_int_max) ||
+      salt.length() > static_cast<size_t>(k_int_max))
+    return {};
+
+  std::string output(32, '\0');
+  if (1 != PKCS5_PBKDF2_HMAC(
+               password, static_cast<int>(password_length),
+               reinterpret_cast<const unsigned char *>(salt.data()),
+               static_cast<int>(salt.length()), static_cast<int>(iterations),
+               EVP_sha256(), static_cast<int>(output.length()),
+               reinterpret_cast<unsigned char *>(output.data())))
+    return {};
+
+  return output;
+}
+
+std::string crypto_scram_stored_key(const char *password,
+                                    size_t password_length,
+                                    const std::string &salt,
+                                    uint64_t iterations) {
+  const auto salted_password =
+      crypto_pbkdf2_sha256(password, password_length, salt, iterations);
+  if (salted_password.empty()) return {};
+
+  return crypto_sha256(crypto_hmac(salted_password, "Client Key"));
+}
+
+bool crypto_equal(const std::string &a, const std::string &b) {
+  return a.length() == b.length() &&
+         0 == CRYPTO_memcmp(a.data(), b.data(), a.length());
 }
 
 }  // namespace authentication
