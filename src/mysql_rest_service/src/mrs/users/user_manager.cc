@@ -64,6 +64,13 @@ void UserManager::user_invalidate(const UserId id) {
   user_cache_.remove({id});
 }
 
+void UserManager::user_invalidate_all() {
+  WriteLock lock(mutex_user_cache_);
+  std::vector<UserIndex> keys;
+  for (const auto &kv : user_cache_.get_container()) keys.push_back(kv.first);
+  for (const auto &key : keys) user_cache_.remove(key);
+}
+
 AuthUser *UserManager::cache_get(AuthUser *out_user, bool *out_is_different) {
   AuthUser *result = nullptr;
   UserIndex idx(*out_user);
@@ -105,7 +112,8 @@ AuthUser *UserManager::cache_get(AuthUser *out_user, bool *out_is_different) {
 bool UserManager::user_get_by_id(UserId user_id, AuthUser *out_user,
                                  SqlSessionCache *out_cache) {
   bool needs_update = false;
-  ReadLock lock{mutex_user_cache_};
+  // restd: a write lock, cache_get (LRU order) and query_user modify the cache
+  WriteLock lock{mutex_user_cache_};
   out_user->has_user_id = true;
   out_user->user_id = user_id;
   auto found_user = cache_get(out_user, &needs_update);
@@ -265,11 +273,13 @@ bool UserManager::query_insert_user(SqlSessionCache *out_cache,
 
 void UserManager::update_users_cache(const ChangedUsersIds &changed_users_ids) {
   for (const auto &change : changed_users_ids) {
-    if (change.second == "INSERT") {
+    if (change.second == k_op_all_users) {
+      user_invalidate_all();
+    } else if (change.second == k_op_insert) {
       // we don't care about inserts, if it is not in the cache it will get
       // added there when needed by the authorization mechanism
       continue;
-    } else if (change.second == "DELETE" || change.second == "UPDATE") {
+    } else if (change.second == k_op_delete || change.second == k_op_update) {
       // for deletes and updates - remove from the cache and let it be refreshed
       // by the cache when needed
       user_invalidate(change.first);

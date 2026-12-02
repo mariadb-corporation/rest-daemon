@@ -117,6 +117,15 @@ class AuthorizeManager : public mrs::interface::AuthorizeManager,
   SessionPtr authorize_jwt(const UniversalId service_id,
                            const helper::Jwt &jwt);
 
+  /**
+   * restd: reload the user of a verified session that
+   * `update_users_cache` flagged as stale.
+   *
+   * @returns false when the user is gone or may not sign in any more; the
+   * session is removed then
+   */
+  bool refresh_session_user(rest::RequestContext &ctxt, AuthUser *out_user);
+
  private:  // AuthorizeHandlerCallbacks
   void pre_authorize_account(interface::AuthorizeHandler *handler,
                              const std::string &account) override;

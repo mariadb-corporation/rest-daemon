@@ -71,7 +71,7 @@ Connector/C on the VMs (the finder accepts a Connector/C package, Homebrew, a De
 
 See the docstring of `tests/mrs/conftest.py`.
 ```sh
-python3 -m venv build-mariadb/mrs-venv && build-mariadb/mrs-venv/bin/pip install -r tests/mrs/requirements.txt pytest-xdist
+python3 -m venv build-mariadb/mrs-venv && build-mariadb/mrs-venv/bin/pip install -r tests/mrs/requirements.txt
 MRSD_BUILD=$PWD/build-mariadb MARIADB_BUILD_DIR=<dev>/mariadb-server/light-build \
 MARIADB_SOURCE_DIR=<dev>/mariadb-server \
   build-mariadb/mrs-venv/bin/python -m pytest tests/mrs -q -n 4 [-k <test>] [--record]

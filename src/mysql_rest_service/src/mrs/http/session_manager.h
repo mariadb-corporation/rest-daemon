@@ -28,6 +28,7 @@
 #ifndef ROUTER_SRC_REST_MRS_SRC_MRS_REST_SESSION_MANAGER_H_
 #define ROUTER_SRC_REST_MRS_SRC_MRS_REST_SESSION_MANAGER_H_
 
+#include <atomic>
 #include <chrono>
 #include <map>
 #include <memory>
@@ -142,6 +143,12 @@ class SessionManager {
     std::string handler_name;
     std::string handler_secondary_id;
     AuthUser user;
+    // restd: set when the roles or privileges of `user` may have changed;
+    // AuthorizeManager reloads the user on the session's next request
+    std::atomic<bool> user_stale{false};
+    // restd: guards `user` where a request may replace it while another
+    // request of the same session reads it (the reload of a stale user)
+    std::mutex user_mutex;
     std::string proto;
     std::string host;
 
@@ -181,6 +188,16 @@ class SessionManager {
     } while (get_session_handler_specific_id_impl(id));
 
     session->handler_secondary_id = id;
+  }
+
+  // restd: flags the sessions that `matches` selects as having a stale user
+  template <class Predicate>
+  void mark_users_stale(const Predicate &matches) {
+    std::lock_guard<std::mutex> lck{mutex_};
+    for (auto &session : sessions_) {
+      std::lock_guard<std::mutex> user_lck{session->user_mutex};
+      if (matches(*session)) session->user_stale = true;
+    }
   }
 
   void remove_session(const Session::SessionData *session_data);

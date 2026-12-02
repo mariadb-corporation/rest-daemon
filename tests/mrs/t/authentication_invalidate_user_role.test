@@ -1,0 +1,132 @@
+# Verify that granting and revoking a REST role, and changing the privileges
+# of a role, are reflected in the MRS for a user who is cached and already
+# signed in, without signing in again or a restart (restd: upstream watched
+# only mrs_user).
+#
+--source include/have_router.inc
+
+--let $extra_mrs_router_id=10000000-0000-7000-8000-000000000001
+--source ../include/predefined_setup/configure_router_mrs_root.inc
+--source ../include/schema/basic_schema.sql
+CREATE USER user_valid@'%' IDENTIFIED BY 'pwd';
+
+## Test starts here
+
+--source ../include/mrs/start_object_definition.inc
+
+--let $mrs_add_service_path="/svc1"
+--let $mrs_add_host_name=""
+--source ../include/mrs/service/add.inc
+
+--let $mrs_add_schema=basic_schema
+--let $mrs_add_schema_path=/basic1
+--let $mrs_add_schema_auth=TRUE
+--source ../include/mrs/db_schema/add.inc
+
+--let $mrs_add_db_object=table1
+--let $mrs_add_db_object_path=/o1
+--source ../include/mrs/db_object/add.inc
+
+--let $mrs_add_auth_app=default authentication
+--let $mrs_add_auth_vendor=MariaDB Internal
+--let $mrs_add_auth_service=/svc1
+--let $mrs_add_auth_registered_users_only=1
+--source ../include/mrs/auth_app/add.inc
+
+--let $mrs_add_role_caption=Reader
+--source ../include/mrs/role/add.inc
+
+--let $mrs_grant_privilege_service_path=/svc1
+--let $mrs_grant_privilege_schema_path=/basic1
+--let $mrs_grant_privilege_object_path=/o1
+--let $mrs_grant_privilege_crud_operations=READ
+--source ../include/mrs/role/grant_privilege.inc
+
+--source ../include/mrs/end_object_definition.inc
+
+# add a "user_valid" user to mrs_users, without a role
+insert into mariadb_rest_service.mrs_user(id, auth_app_id, name,
+vendor_user_id, login_permitted)
+values (0x11EFD1DC9D62CD2E89FABBBF8E89057E,
+(select id from mariadb_rest_service.auth_app limit 1),
+"user_valid", "user_valid@%", 1);
+
+# The user signs in, and may not read o1
+exec $MRS_CLIENT_ARGS
+  -a BASIC
+  --path /svc1/authentication/login
+  -u user_valid
+  -p pwd
+  --session-file $MYSQL_TMP_DIR/user1_session.dat;
+
+exec $MRS_CLIENT_ARGS
+  --path /svc1/basic1/o1
+  --expected-status Forbidden
+  --session-file $MYSQL_TMP_DIR/user1_session.dat;
+
+# Grant the role to the signed-in user and wait for MRS to notice the change
+insert into mariadb_rest_service.mrs_user_has_role(user_id, role_id)
+values (0x11EFD1DC9D62CD2E89FABBBF8E89057E, @role_id);
+--source ../include/mrs/wait_mrs_read_metadata.inc
+
+# The same session may read o1 now, and so may a new one
+exec $MRS_CLIENT_ARGS
+  --path /svc1/basic1/o1
+  --json-schema-file $SCHEMA_DIR/items_first_less_than_limit.sch
+  --exclude-json-pointer "/*"
+  --session-file $MYSQL_TMP_DIR/user1_session.dat;
+
+exec $MRS_CLIENT_ARGS
+  -a BASIC
+  --path /svc1/authentication/login
+  -u user_valid
+  -p pwd
+  --session-file $MYSQL_TMP_DIR/user1_session2.dat;
+
+exec $MRS_CLIENT_ARGS
+  --path /svc1/basic1/o1
+  --json-schema-file $SCHEMA_DIR/items_first_less_than_limit.sch
+  --exclude-json-pointer "/*"
+  --session-file $MYSQL_TMP_DIR/user1_session2.dat;
+
+# Revoke the role and wait for MRS to notice the change
+delete from mariadb_rest_service.mrs_user_has_role
+where user_id = 0x11EFD1DC9D62CD2E89FABBBF8E89057E;
+--source ../include/mrs/wait_mrs_read_metadata.inc
+
+# Neither session may read o1 any more
+exec $MRS_CLIENT_ARGS
+  --path /svc1/basic1/o1
+  --expected-status Forbidden
+  --session-file $MYSQL_TMP_DIR/user1_session.dat;
+
+exec $MRS_CLIENT_ARGS
+  --path /svc1/basic1/o1
+  --expected-status Forbidden
+  --session-file $MYSQL_TMP_DIR/user1_session2.dat;
+
+# Grant the role again
+insert into mariadb_rest_service.mrs_user_has_role(user_id, role_id)
+values (0x11EFD1DC9D62CD2E89FABBBF8E89057E, @role_id);
+--source ../include/mrs/wait_mrs_read_metadata.inc
+
+exec $MRS_CLIENT_ARGS
+  --path /svc1/basic1/o1
+  --json-schema-file $SCHEMA_DIR/items_first_less_than_limit.sch
+  --exclude-json-pointer "/*"
+  --session-file $MYSQL_TMP_DIR/user1_session.dat;
+
+# Take the privilege away from the role, the user keeps the role
+delete from mariadb_rest_service.mrs_privilege where role_id = @role_id;
+--source ../include/mrs/wait_mrs_read_metadata.inc
+
+exec $MRS_CLIENT_ARGS
+  --path /svc1/basic1/o1
+  --expected-status Forbidden
+  --session-file $MYSQL_TMP_DIR/user1_session.dat;
+
+# Cleanup
+DROP USER user_valid@'%';
+remove_file $MYSQL_TMP_DIR/user1_session.dat;
+remove_file $MYSQL_TMP_DIR/user1_session2.dat;
+--source ../include/mrs/cleanup.inc
