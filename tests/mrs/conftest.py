@@ -162,6 +162,48 @@ class Mysqld:
             self.stop()
             self.start(extra)
 
+    def is_running(self) -> bool:
+        if not self.proc or self.proc.poll() is not None:
+            return False
+        try:
+            pymysql.connect(host="127.0.0.1", port=self.port, user="root",
+                            connect_timeout=10).close()
+            return True
+        except pymysql.err.OperationalError as e:
+            # client errors (2000+: can't connect, lost connection) mean it
+            # is gone; a server error (e.g. 1040 too many connections) means
+            # it answered
+            return bool(e.args) and isinstance(e.args[0], int) and e.args[0] < 2000
+
+    def error_log_tail(self, lines: int = 40) -> str:
+        try:
+            text = (self.base / "mysqld.err").read_text(errors="replace")
+        except OSError:
+            return "(no error log)"
+        return "\n".join(text.splitlines()[-lines:])
+
+    def ensure_running(self) -> str | None:
+        """restart a server that died (a crash, or a hang it was killed for),
+        so that one test can't fail all the following ones of this worker.
+
+        Returns None when it was running, else what its error log ended
+        with."""
+        if self.is_running():
+            return None
+        log = self.error_log_tail()
+        print(f"mysqld is not running (exit code "
+              f"{self.proc.poll() if self.proc else None}), restarting")
+        self.stop()  # one that hangs: terminate, kill
+        try:
+            self.start(self.extra)
+        except RuntimeError:
+            # a crash can leave the system tables unusable: start afresh
+            print(f"mysqld didn't restart, recreating {self.datadir}")
+            self.stop()
+            shutil.rmtree(self.datadir, ignore_errors=True)
+            self.start(self.extra)
+        return log
+
     def initialize(self) -> None:
         """create the datadir; MariaDB's bootstrap is retried once (it failed
         sporadically when several workers initialise at the same time) and
@@ -292,7 +334,10 @@ class Mysqld:
         """undo what a test (especially a failed one) left behind.
 
         Like mtr's check-testcase: if global variables differ from startup
-        (e.g. a test turned gtid_mode OFF), restart the server."""
+        (e.g. a test turned gtid_mode OFF), restart the server. A server
+        that died during the test is restarted, and the test fails with the
+        end of its error log."""
+        died_log = self.ensure_running()
         if self.global_variables() != self.baseline:
             changed = {k for k, v in self.global_variables().items()
                        if self.baseline.get(k) != v}
@@ -316,6 +361,9 @@ class Mysqld:
             if cur.fetchone()[0]:
                 cur.execute("RESET MASTER")
         c.close()
+        if died_log is not None:
+            raise RuntimeError("mysqld died during the test and was restarted; "
+                               "its error log ended with:\n" + died_log)
 
 
 @pytest.fixture(scope="session")
