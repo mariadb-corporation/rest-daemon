@@ -412,12 +412,15 @@ files and run by pytest against a real `mariadbd`, from a server package
 ```sh
 python3 -m venv venv && venv/bin/pip install -r tests/mrs/requirements.txt
 MRSD_BUILD=$PWD/build MARIADB_PACKAGE_DIR=/path/to/mariadb-<version>-<platform> \
-  venv/bin/python -m pytest tests/mrs -q
+  venv/bin/python -m pytest tests/mrs -q -n 4
 ```
 
 The scripts carry MariaDB's SQL (upstream's MySQL-only constructs were rewritten
-in the files) and the results are recorded on MariaDB. `-k <test>` runs single
-tests and `--record` rewrites the `.result` files. Disabled tests are listed in
+in the files) and the results are recorded on MariaDB. `-n 4` runs the tests
+in four pytest-xdist workers, each with its own `mariadbd` (most of the suite's
+time is spent waiting, so more workers than cores still help; leave `-n` out
+to run serially). `-k <test>` runs single tests and `--record` rewrites the
+`.result` files. Disabled tests are listed in
 `tests/mrs/disabled.def`, expected failures in `tests/mrs/known_failures.def`.
 On Windows, use `venv\Scripts\python`, put the DLL directories and a `perl` on
 `PATH` (Git for Windows' `usr\bin` has one), and expect the tests' `exec`

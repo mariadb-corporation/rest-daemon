@@ -225,7 +225,7 @@ jobs:
           echo "Shell: $MYSQLSH ($("$MYSQLSH" --version))"
 
           python3 -m venv "$BUILD_DIR/mrs-venv"
-          "$BUILD_DIR/mrs-venv/bin/pip" install -q -r tests/mrs/requirements.txt pytest-xdist
+          "$BUILD_DIR/mrs-venv/bin/pip" install -q -r tests/mrs/requirements.txt
 
       # ============
       # 6. TESTS
