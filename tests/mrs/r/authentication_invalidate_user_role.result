@@ -1,0 +1,69 @@
+# MySQL Rest Service schema created.
+# MySQL Rest Service, server accounts configured.
+# DB `basic_schema` - created
+CREATE USER user_valid@'%' IDENTIFIED BY 'pwd';
+# Registred SERVICE at path: /svc1
+# Registred DB_SCHEMA at path: /svc1/basic1
+# Registred DB_OBJECT at path: /svc1/basic1/o1
+# Registred AUTH APP at path: /svc1
+# Registered MRS ROLE: Reader
+# Registered MRS Role Grant: /svc1 /basic1 /o1 => READ
+insert into mariadb_rest_service.mrs_user(id, auth_app_id, name,
+vendor_user_id, login_permitted)
+values (0x11EFD1DC9D62CD2E89FABBBF8E89057E,
+(select id from mariadb_rest_service.auth_app limit 1),
+"user_valid", "user_valid@%", 1);
+GET /svc1/authentication/login
+
+OK
+GET /svc1/basic1/o1
+{
+    "message": "Forbidden",
+    "status": 403
+}
+OK
+insert into mariadb_rest_service.mrs_user_has_role(user_id, role_id)
+values (0x11EFD1DC9D62CD2E89FABBBF8E89057E, @role_id);
+GET /svc1/basic1/o1
+
+OK
+GET /svc1/authentication/login
+
+OK
+GET /svc1/basic1/o1
+
+OK
+delete from mariadb_rest_service.mrs_user_has_role
+where user_id = 0x11EFD1DC9D62CD2E89FABBBF8E89057E;
+GET /svc1/basic1/o1
+{
+    "message": "Forbidden",
+    "status": 403
+}
+OK
+GET /svc1/basic1/o1
+{
+    "message": "Forbidden",
+    "status": 403
+}
+OK
+insert into mariadb_rest_service.mrs_user_has_role(user_id, role_id)
+values (0x11EFD1DC9D62CD2E89FABBBF8E89057E, @role_id);
+GET /svc1/basic1/o1
+
+OK
+delete from mariadb_rest_service.mrs_privilege where role_id = @role_id;
+GET /svc1/basic1/o1
+{
+    "message": "Forbidden",
+    "status": 403
+}
+OK
+DROP USER user_valid@'%';
+DROP SCHEMA basic_schema;
+DROP SCHEMA mariadb_rest_service;
+DROP ROLE mariadb_rest_service_admin;
+DROP ROLE mariadb_rest_service_schema_admin;
+DROP ROLE mariadb_rest_service_meta_provider;
+DROP ROLE mariadb_rest_service_data_provider;
+DROP ROLE mariadb_rest_service_dev;

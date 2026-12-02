@@ -143,6 +143,13 @@ entries are in `tests/mrs/disabled.def` and `tests/mrs/known_failures.def`.
   service's path reached that service, and a clone of a service (MariaDB
   Shell's `CLONE REST SERVICE` copies the roles) widened access outside the
   clone. Suite test `role_service_scope`.
+- **Role and privilege changes apply to signed-in users.** Granting or
+  revoking a REST role, adding a user to a group or removing one, and
+  changing a role's privileges or a group's roles take effect with the next
+  metadata poll, also for a user who is already signed in: the session reloads
+  the user's privileges on its next request. MRS watched only `mrs_user`, so a
+  user it had cached kept its roles and privileges until a restart, even
+  after signing in again. Suite test `authentication_invalidate_user_role`.
 
 ## Test-suite only
 

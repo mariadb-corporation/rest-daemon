@@ -52,6 +52,13 @@ class UserManager {
       std::vector<std::pair<database::entry::UniversalId, std::string>>;
   using QueryFactory = mrs::interface::QueryFactory;
 
+  // The operations of ChangedUsersIds. k_op_all_users (with any id) drops
+  // every cached user (restd: a role or privilege change).
+  static constexpr const char *k_op_insert = "INSERT";
+  static constexpr const char *k_op_update = "UPDATE";
+  static constexpr const char *k_op_delete = "DELETE";
+  static constexpr const char *k_op_all_users = "ALL";
+
  public:
   UserManager(const bool limit_to_existing_users,
               const helper::Optional<UniversalId> &default_role_id,
@@ -76,6 +83,7 @@ class UserManager {
   void update_email(SqlSessionCache *out_cache, const UserId &id,
                     const std::optional<std::string> &email);
   void user_invalidate(const UserId id);
+  void user_invalidate_all();
 
   void update_users_cache(const ChangedUsersIds &changed_users_ids);
 

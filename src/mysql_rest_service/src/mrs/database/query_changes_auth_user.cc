@@ -27,10 +27,16 @@
 
 #include "mrs/database/query_changes_auth_user.h"
 
+#include <string>
+#include <vector>
+
+#include "helper/container/any_of.h"
 #include "mrs/database/query_entries_audit_log.h"
 
 namespace mrs {
 namespace database {
+
+using UserManager = mrs::users::UserManager;
 
 QueryChangesAuthUser::QueryChangesAuthUser(const uint64_t last_audit_log_id) {
   audit_log_id_ = last_audit_log_id;
@@ -44,19 +50,57 @@ void QueryChangesAuthUser::query_changed_ids(MySQLSession *session) {
 
   entries_fetched.clear();
 
-  audit_entries_.query_entries(session, {"mrs_user"}, audit_log_id_);
+  // restd: upstream read mrs_user only, so a role granted to or revoked from
+  // a cached user, or any change to a role's privileges, was not seen until
+  // a restart.
+  //
+  // The audit rows of these tables carry the user id as their row id, so
+  // only that user is reloaded. A new row grants something too, thus every
+  // change is reported as an UPDATE (the cache skips an INSERT).
+  static const std::vector<std::string> k_per_user_tables{
+      "mrs_user_has_role", "mrs_user_has_group", "mrs_user_hierarchy"};
+  // The rows of these carry a role or group id; any change may affect
+  // every user holding it, so all users are reloaded.
+  static const std::vector<std::string> k_all_users_tables{
+      "mrs_role", "mrs_privilege", "mrs_user_group", "mrs_user_group_has_role",
+      "mrs_user_group_hierarchy"};
+  static const std::vector<std::string> k_tables = [] {
+    std::vector<std::string> tables{"mrs_user"};
+    tables.insert(tables.end(), k_per_user_tables.begin(),
+                  k_per_user_tables.end());
+    tables.insert(tables.end(), k_all_users_tables.begin(),
+                  k_all_users_tables.end());
+    return tables;
+  }();
 
+  audit_entries_.query_entries(session, k_tables, audit_log_id_);
+
+  bool all_users = false;
   for (const auto &audit_entry : audit_entries_.entries) {
-    if (!first_run_ && audit_entry.old_table_id.has_value())
-      entries_fetched.push_back(
-          std::make_pair(audit_entry.old_table_id.value(), audit_entry.op));
-
-    if (!first_run_ && audit_entry.new_table_id.has_value())
-      entries_fetched.push_back(
-          std::make_pair(audit_entry.new_table_id.value(), audit_entry.op));
-
     if (max_audit_log_id < audit_entry.id) max_audit_log_id = audit_entry.id;
+    if (first_run_) continue;
+
+    if (helper::container::any_of(k_all_users_tables, audit_entry.table)) {
+      all_users = true;
+      continue;
+    }
+
+    const std::string op = audit_entry.table == "mrs_user"
+                               ? audit_entry.op
+                               : std::string{UserManager::k_op_update};
+
+    if (audit_entry.old_table_id.has_value())
+      entries_fetched.push_back(
+          std::make_pair(audit_entry.old_table_id.value(), op));
+
+    if (audit_entry.new_table_id.has_value())
+      entries_fetched.push_back(
+          std::make_pair(audit_entry.new_table_id.value(), op));
   }
+
+  if (all_users)
+    entries_fetched.push_back(
+        std::make_pair(entry::UniversalId{}, UserManager::k_op_all_users));
 
   audit_log_id_ = max_audit_log_id;
   if (first_run_) first_run_ = false;

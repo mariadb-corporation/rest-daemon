@@ -34,6 +34,7 @@
 #include <iomanip>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string_view>
 
@@ -853,7 +854,7 @@ bool AuthorizeManager::authorize(const std::string &proto,
         passthrough_db_user_session_pool_size_);
 
   if (selected_handler->authorize(ctxt, ctxt.session, out_user)) {
-    return true;
+    return refresh_session_user(ctxt, out_user);
   }
 
   return false;
@@ -889,8 +890,11 @@ bool AuthorizeManager::is_authorized(ServiceId service_id,
   if (!ctxt.session) return false;
 
   if (ctxt.session->state == Session::kUserVerified) {
-    *user = ctxt.session->user;
-    return true;
+    {
+      std::lock_guard<std::mutex> lck{ctxt.session->user_mutex};
+      *user = ctxt.session->user;
+    }
+    return refresh_session_user(ctxt, user);
   }
 
   ctxt.session = nullptr;
@@ -907,12 +911,71 @@ void AuthorizeManager::discard_current_session(ServiceId id,
 
 void AuthorizeManager::clear() { container_.clear(); }
 
+bool AuthorizeManager::refresh_session_user(rest::RequestContext &ctxt,
+                                            AuthUser *out_user) {
+  auto &session = ctxt.session;
+  // cleared before the reload, so a change seen during it flags it again
+  if (!session || session->state != Session::kUserVerified ||
+      !session->user.has_user_id || !session->user_stale.exchange(false))
+    return true;
+
+  UniversalId user_id;
+  {
+    std::lock_guard<std::mutex> lck{session->user_mutex};
+    user_id = session->user.user_id;
+  }
+
+  AuthUser fresh;
+  bool found = false;
+  try {
+    found = user_manager_.user_get_by_id(user_id, &fresh,
+                                         &ctxt.sql_session_cache);
+  } catch (...) {
+    // not reloaded: the next request tries again
+    session->user_stale = true;
+    throw;
+  }
+
+  if (!found) {
+    log_debug("The user of the session is gone or may not sign in any more");
+    *out_user = AuthUser{};
+    session_manager_.remove_session(session);
+    ctxt.session = nullptr;
+    return false;
+  }
+
+  log_debug("Reloaded the privileges of the session's user");
+  {
+    std::lock_guard<std::mutex> lck{session->user_mutex};
+    session->user = fresh;
+  }
+  *out_user = fresh;
+  return true;
+}
+
 void AuthorizeManager::update_users_cache(
     const ChangedUsersIds &changed_users_ids) {
   get_user_manager()->update_users_cache(changed_users_ids);
   for (auto &auth_handler : container_) {
     auth_handler->get_user_manager().update_users_cache(changed_users_ids);
   }
+
+  // restd: sessions hold a copy of their user; flag those of the changed
+  // users, and those still signing in, which may have read the user before
+  // the caches above were invalidated
+  std::set<UniversalId> changed;
+  bool all_users = false;
+  for (const auto &change : changed_users_ids) {
+    if (change.second == users::UserManager::k_op_insert) continue;
+    if (change.second == users::UserManager::k_op_all_users) all_users = true;
+    changed.insert(change.first);
+  }
+  if (!all_users && changed.empty()) return;
+
+  session_manager_.mark_users_stale([&](const Session &session) {
+    return all_users || session.state != Session::kUserVerified ||
+           changed.count(session.user.user_id) != 0;
+  });
 }
 
 void AuthorizeManager::collect_garbage() {
