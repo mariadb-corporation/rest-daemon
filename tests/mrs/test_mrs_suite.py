@@ -75,7 +75,11 @@ def test_mrs(name, paths, mysqld, tmp_path, request):
     mysqld.ensure_options(options)
     mrsd = Mrsd(paths, mysqld, tmp_path / "router",
                 router_cnf if router_cnf.exists() else None)
-    mrsd.start()
+    try:
+        mrsd.start()
+    except RuntimeError:
+        mysqld.reset()  # restarts a server that died, for the next tests
+        raise
 
     tmp = tmp_path / "tmp"
     tmp.mkdir()

@@ -507,6 +507,7 @@ class Mrsd:
             stdout=open(self.base / "log" / "mrsd.stdout", "ab"),
             stderr=subprocess.STDOUT, env=env)
         if not wait_port(self.http_port, 60, self.proc):
+            self.stop()  # one that hangs would outlive the test run
             raise RuntimeError(f"mrsd didn't start, see {self.logfile}")
 
     def stop(self) -> None:
