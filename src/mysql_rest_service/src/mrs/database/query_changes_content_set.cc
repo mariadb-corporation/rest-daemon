@@ -33,8 +33,9 @@ namespace mrs {
 namespace database {
 
 QueryChangesContentSet::QueryChangesContentSet(
-    const uint64_t last_audit_log_id) {
-  audit_log_id_ = last_audit_log_id;
+    const AuditLogPosition &position) {
+  audit_log_id_ = position.id;
+  audit_entries_.skip_seen(position);
 }
 
 void QueryChangesContentSet::query_entries(MySQLSession *session) {

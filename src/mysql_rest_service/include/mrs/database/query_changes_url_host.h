@@ -39,7 +39,7 @@ namespace database {
 
 class QueryChangesUrlHost : public QueryEntriesUrlHost {
  public:
-  QueryChangesUrlHost(const uint64_t last_audit_log_id);
+  QueryChangesUrlHost(const AuditLogPosition &position);
   void query_entries(MySQLSession *session) override;
 
  private:

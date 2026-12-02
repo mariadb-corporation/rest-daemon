@@ -39,7 +39,7 @@ namespace database {
 
 class QueryChangesContentSet : public QueryEntriesContentSet {
  public:
-  QueryChangesContentSet(const uint64_t last_audit_log_id);
+  QueryChangesContentSet(const AuditLogPosition &position);
   void query_entries(MySQLSession *session) override;
 
  private:

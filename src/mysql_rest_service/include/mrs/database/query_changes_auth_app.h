@@ -45,8 +45,9 @@ class QueryChangesAuthApp : public QueryEntriesAuthAppImpl {
   using Entries = typename Parent::Entries;
 
  public:
-  QueryChangesAuthApp(const uint64_t last_audit_log_id) {
-    Parent::audit_log_id_ = last_audit_log_id;
+  QueryChangesAuthApp(const AuditLogPosition &position) {
+    Parent::audit_log_id_ = position.id;
+    audit_entries_.skip_seen(position);
   }
 
   void query_entries(MySQLSession *session) override {

@@ -66,23 +66,23 @@ class QueryMonitorFactory {
   create_content_set_fetcher() = 0;
 
   virtual std::unique_ptr<database::QueryEntriesUrlHost>
-  create_url_host_monitor(const uint64_t last_audit_log_id) = 0;
+  create_url_host_monitor(const database::AuditLogPosition &position) = 0;
   virtual std::unique_ptr<database::QueryEntriesDbService>
-  create_db_service_monitor(const uint64_t last_audit_log_id,
+  create_db_service_monitor(const database::AuditLogPosition &position,
                             const std::optional<std::string> &rest_daemon_id) = 0;
   virtual std::unique_ptr<database::QueryEntriesDbSchema>
-  create_db_schema_monitor(const uint64_t last_audit_log_id) = 0;
+  create_db_schema_monitor(const database::AuditLogPosition &position) = 0;
   virtual std::unique_ptr<database::QueryEntriesDbObject>
   create_db_object_monitor(QueryFactory *query_factory,
-                           const uint64_t last_audit_log_id) = 0;
+                           const database::AuditLogPosition &position) = 0;
   virtual std::unique_ptr<database::QueryEntriesAuthApp>
-  create_authentication_monitor(const uint64_t last_audit_log_id) = 0;
+  create_authentication_monitor(const database::AuditLogPosition &position) = 0;
   virtual std::unique_ptr<database::QueryChangesAuthUser>
   create_auth_user_monitor(const uint64_t last_audit_log_id) = 0;
   virtual std::unique_ptr<database::QueryEntriesContentFile>
-  create_content_file_monitor(const uint64_t last_audit_log_id) = 0;
+  create_content_file_monitor(const database::AuditLogPosition &position) = 0;
   virtual std::unique_ptr<database::QueryEntriesContentSet>
-  create_content_set_monitor(const uint64_t last_audit_log_id) = 0;
+  create_content_set_monitor(const database::AuditLogPosition &position) = 0;
 };
 
 }  // namespace interface

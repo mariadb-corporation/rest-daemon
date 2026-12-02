@@ -33,6 +33,7 @@
 #include "helper/mysql_time.h"
 #include "mrs/database/entry/auth_app.h"
 #include "mrs/database/helper/query.h"
+#include "mrs/database/query_entries_audit_log.h"
 
 namespace mrs {
 namespace database {
@@ -44,7 +45,7 @@ class QueryEntriesAuthApp : protected Query {
 
  public:
   virtual const Entries &get_entries() = 0;
-  virtual uint64_t get_last_update() = 0;
+  virtual AuditLogPosition get_last_update() = 0;
   virtual void query_entries(MySQLSession *session) = 0;
 };
 
@@ -53,13 +54,15 @@ class QueryEntriesAuthAppImpl : public mrs::database::QueryEntriesAuthApp {
  public:
   QueryEntriesAuthAppImpl();
 
-  uint64_t get_last_update() override;
+  AuditLogPosition get_last_update() override;
   void query_entries(MySQLSession *session) override;
   const Entries &get_entries() override;
 
  protected:
   Entries entries_;
   uint64_t audit_log_id_{0};
+  // restd: the overlap window entries seen by the full load
+  std::map<uint64_t, std::string> audit_log_seen_;
   void on_row(const ResultRow &r) override;
 };
 

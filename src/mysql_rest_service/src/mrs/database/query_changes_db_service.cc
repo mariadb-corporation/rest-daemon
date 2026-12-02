@@ -33,9 +33,10 @@ namespace mrs {
 namespace database {
 
 QueryChangesDbService::QueryChangesDbService(
-    const uint64_t last_audit_log_id, const std::optional<std::string> &rest_daemon_id)
+    const AuditLogPosition &position, const std::optional<std::string> &rest_daemon_id)
     : QueryEntriesDbService(rest_daemon_id) {
-  audit_log_id_ = last_audit_log_id;
+  audit_log_id_ = position.id;
+  audit_entries_.skip_seen(position);
 }
 
 void QueryChangesDbService::query_entries(MySQLSession *session) {

@@ -31,7 +31,7 @@
 #include <string>
 
 #include "helper/mysql_row.h"
-#include "mrs/database/helper/query_audit_log_maxid.h"
+#include "mrs/database/query_entries_audit_log.h"
 
 #include "mysql/harness/string_utils.h"
 
@@ -74,18 +74,19 @@ QueryEntriesDbService::QueryEntriesDbService(
 
 void QueryEntriesDbService::force_query_all() { query_all_ = true; }
 
-uint64_t QueryEntriesDbService::get_last_update() { return audit_log_id_; }
+AuditLogPosition QueryEntriesDbService::get_last_update() {
+  return {audit_log_id_, audit_log_seen_};
+}
 
 void QueryEntriesDbService::query_entries(MySQLSession *session) {
   entries.clear();
   query_all_ = false;
 
-  QueryAuditLogMaxId query_audit_id;
-
-  auto audit_log_id = query_audit_id.query_max_id(session);
+  auto audit_log_position = query_audit_log_position(session);
   execute(session);
 
-  audit_log_id_ = audit_log_id;
+  audit_log_id_ = audit_log_position.id;
+  audit_log_seen_ = std::move(audit_log_position.seen);
 }
 
 void QueryEntriesDbService::on_row(const ResultRow &row) {

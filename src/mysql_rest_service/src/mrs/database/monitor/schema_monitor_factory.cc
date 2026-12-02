@@ -86,32 +86,32 @@ class SchemaMonitorFactory : public mrs::interface::QueryMonitorFactory {
   }
 
   std::unique_ptr<database::QueryEntriesUrlHost> create_url_host_monitor(
-      const uint64_t last_audit_log_id) override {
-    return std::make_unique<QueryChangesUrlHost>(last_audit_log_id);
+      const AuditLogPosition &position) override {
+    return std::make_unique<QueryChangesUrlHost>(position);
   }
 
   std::unique_ptr<database::QueryEntriesDbService> create_db_service_monitor(
-      const uint64_t last_audit_log_id,
+      const AuditLogPosition &position,
       const std::optional<std::string> &rest_daemon_id) override {
-    return std::make_unique<QueryChangesDbService>(last_audit_log_id,
+    return std::make_unique<QueryChangesDbService>(position,
         rest_daemon_id);
   }
 
   std::unique_ptr<database::QueryEntriesDbSchema> create_db_schema_monitor(
-      const uint64_t last_audit_log_id) override {
-    return std::make_unique<QueryChangesDbSchema>(last_audit_log_id);
+      const AuditLogPosition &position) override {
+    return std::make_unique<QueryChangesDbSchema>(position);
   }
 
   std::unique_ptr<database::QueryEntriesDbObject> create_db_object_monitor(
       interface::QueryFactory *query_factory,
-      const uint64_t last_audit_log_id) override {
+      const AuditLogPosition &position) override {
     return std::make_unique<QueryChangesDbObject>(query_factory,
-        last_audit_log_id);
+        position);
   }
 
   std::unique_ptr<database::QueryEntriesAuthApp> create_authentication_monitor(
-      const uint64_t last_audit_log_id) override {
-    return std::make_unique<QueryChangesAuthApp>(last_audit_log_id);
+      const AuditLogPosition &position) override {
+    return std::make_unique<QueryChangesAuthApp>(position);
   }
 
   virtual std::unique_ptr<database::QueryChangesAuthUser>
@@ -120,15 +120,15 @@ class SchemaMonitorFactory : public mrs::interface::QueryMonitorFactory {
   }
 
   std::unique_ptr<database::QueryEntriesContentFile>
-  create_content_file_monitor(const uint64_t last_audit_log_id) override {
+  create_content_file_monitor(const AuditLogPosition &position) override {
     return std::make_unique<QueryChangesContentFile>(
-        last_audit_log_id);
+        position);
   }
 
   std::unique_ptr<database::QueryEntriesContentSet> create_content_set_monitor(
-      const uint64_t last_audit_log_id) override {
+      const AuditLogPosition &position) override {
     return std::make_unique<QueryChangesContentSet>(
-        last_audit_log_id);
+        position);
   }
 };
 

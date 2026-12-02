@@ -50,9 +50,10 @@ const std::string kObjRefTableName = "data_mapping_reference";
 const std::string kObjFieldTableName = "data_mapping_field";
 
 QueryChangesDbObject::QueryChangesDbObject(QueryFactory *query_factory,
-                                           const uint64_t last_audit_id)
+                                           const AuditLogPosition &position)
     : QueryEntriesDbObject(query_factory) {
-  audit_log_id_ = last_audit_id;
+  audit_log_id_ = position.id;
+  audit_entries_.skip_seen(position);
   query_length_ = query_.str().length();
 }
 

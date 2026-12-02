@@ -32,9 +32,10 @@
 namespace mrs {
 namespace database {
 
-QueryChangesDbSchema::QueryChangesDbSchema(const uint64_t last_audit_log_id)
+QueryChangesDbSchema::QueryChangesDbSchema(const AuditLogPosition &position)
     : QueryEntriesDbSchema() {
-  audit_log_id_ = last_audit_log_id;
+  audit_log_id_ = position.id;
+  audit_entries_.skip_seen(position);
 }
 
 void QueryChangesDbSchema::query_entries(MySQLSession *session) {

@@ -31,7 +31,7 @@
 #include <string>
 
 #include "helper/mysql_row.h"
-#include "mrs/database/helper/query_audit_log_maxid.h"
+#include "mrs/database/query_entries_audit_log.h"
 #include "mysql/harness/string_utils.h"
 
 namespace mrs {
@@ -48,17 +48,18 @@ QueryEntriesUrlHost::QueryEntriesUrlHost() {
       "    GROUP BY h.id) as parent ");
 }
 
-uint64_t QueryEntriesUrlHost::get_last_update() { return audit_log_id_; }
+AuditLogPosition QueryEntriesUrlHost::get_last_update() {
+  return {audit_log_id_, audit_log_seen_};
+}
 
 void QueryEntriesUrlHost::query_entries(MySQLSession *session) {
   entries.clear();
 
-  QueryAuditLogMaxId query_audit_id;
-
-  auto audit_log_id = query_audit_id.query_max_id(session);
+  auto audit_log_position = query_audit_log_position(session);
   execute(session);
 
-  audit_log_id_ = audit_log_id;
+  audit_log_id_ = audit_log_position.id;
+  audit_log_seen_ = std::move(audit_log_position.seen);
 }
 
 void QueryEntriesUrlHost::on_row(const ResultRow &row) {

@@ -76,6 +76,11 @@ class QueryEntriesDbObjectTests : public Test {
         }))
         .RetiresOnSaturation();
     EXPECT_CALL(mock_session,
+                query(StartsWith("SELECT id, changed_at FROM "
+                                 "mariadb_rest_service.audit_log WHERE"),
+                      _, _))
+        .RetiresOnSaturation();
+    EXPECT_CALL(mock_session,
                 query(StartsWith("SELECT * FROM (SELECT   o.id as "
                                  "rest_object_id, db.id as rest_schema_id,"),
                       _, _))
@@ -95,20 +100,20 @@ class QueryEntriesDbObjectTests : public Test {
 TEST_F(QueryEntriesDbObjectTests, returns_audit_id_one_without_entires) {
   expectFetch("1");
   sut_.query_entries(&mock_session);
-  ASSERT_EQ(1, sut_.get_last_update());
+  ASSERT_EQ(1, sut_.get_last_update().id);
   ASSERT_EQ(0, sut_.get_entries().size());
 }
 
 TEST_F(QueryEntriesDbObjectTests, returns_audit_id_two_without_entires) {
   expectFetch("2");
   sut_.query_entries(&mock_session);
-  ASSERT_EQ(2, sut_.get_last_update());
+  ASSERT_EQ(2, sut_.get_last_update().id);
   ASSERT_EQ(0, sut_.get_entries().size());
 }
 
 TEST_F(QueryEntriesDbObjectTests, returns_audit_id_two_with_one_entiry) {
   expectFetch("2");
   sut_.query_entries(&mock_session);
-  ASSERT_EQ(2, sut_.get_last_update());
+  ASSERT_EQ(2, sut_.get_last_update().id);
   ASSERT_EQ(0, sut_.get_entries().size());
 }
