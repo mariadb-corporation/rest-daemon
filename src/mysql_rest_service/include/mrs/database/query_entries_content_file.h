@@ -32,6 +32,7 @@
 
 #include "mrs/database/entry/content_file.h"
 #include "mrs/database/helper/query.h"
+#include "mrs/database/query_entries_audit_log.h"
 
 namespace mrs {
 namespace database {
@@ -43,7 +44,7 @@ class QueryEntriesContentFile : protected Query {
  public:
   QueryEntriesContentFile();
 
-  virtual uint64_t get_last_update();
+  virtual AuditLogPosition get_last_update();
   virtual void query_entries(MySQLSession *session);
 
   VectorOfPaths entries;
@@ -52,6 +53,8 @@ class QueryEntriesContentFile : protected Query {
   void on_row(const ResultRow &row) override;
 
   uint64_t audit_log_id_;
+  // restd: the overlap window entries seen by the full load
+  std::map<uint64_t, std::string> audit_log_seen_;
 };
 
 }  // namespace database

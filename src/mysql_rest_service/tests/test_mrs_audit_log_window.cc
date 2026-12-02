@@ -117,6 +117,53 @@ TEST_F(AuditLogWindowTest, ids_out_of_the_window_are_forgotten) {
   EXPECT_THAT(ids_of(sut_), ElementsAre(1));
 }
 
+// a monitor that continues a full load doesn't return the window entries the
+// load had seen (they are in its data), but does return one that committed
+// after the load although its id is lower than the load's highest one
+TEST_F(AuditLogWindowTest, continuing_a_full_load_skips_what_it_saw) {
+  const char *w1 = "2026-10-14 10:00:00.000000";
+
+  mrs::database::AuditLogPosition position;
+  position.id = 7;
+  position.seen = {{5, "2026-10-14 10:00:01.000000"},
+                   {7, "2026-10-14 10:00:02.000000"}};
+  sut_.skip_seen(position);
+
+  // id 6 committed after the load
+  expect_poll("(id > 7 OR",
+              {audit_row("5", "2026-10-14 10:00:01.000000", w1),
+               audit_row("6", "2026-10-14 10:00:01.500000", w1),
+               audit_row("7", "2026-10-14 10:00:02.000000", w1)});
+  EXPECT_EQ(7, sut_.query_entries(&session_, {"rest_object"}, 7));
+  EXPECT_THAT(ids_of(sut_), ElementsAre(6));
+}
+
+// the position of a full load: the highest id and the window's entries
+TEST_F(AuditLogWindowTest, position_lists_the_window_entries) {
+  InSequence seq;
+  EXPECT_CALL(session_, query(StrEq("SELECT max(id) FROM "
+                                    "mariadb_rest_service.audit_log"),
+                              _, _))
+      .WillOnce(Invoke([](Unused, const RowProcessor &rp,
+                          const FieldValidator &) { rp({"7"}); }));
+  EXPECT_CALL(session_,
+              query(HasSubstr("SELECT id, changed_at FROM "
+                              "mariadb_rest_service.audit_log WHERE "
+                              "changed_at >= NOW(6) - INTERVAL 60 SECOND"),
+                    _, _))
+      .WillOnce(Invoke([](Unused, const RowProcessor &rp,
+                          const FieldValidator &fv) {
+        fv(2, nullptr);
+        rp({"5", "2026-10-14 10:00:01.000000"});
+        rp({"7", "2026-10-14 10:00:02.000000"});
+      }));
+
+  auto position = mrs::database::query_audit_log_position(&session_);
+  EXPECT_EQ(7, position.id);
+  EXPECT_EQ(2, position.seen.size());
+  EXPECT_EQ("2026-10-14 10:00:01.000000", position.seen[5]);
+}
+
 // count_entries and query_entries use their own column lists (upstream kept
 // the first call's list in a static)
 TEST_F(AuditLogWindowTest, count_and_entries_use_their_own_columns) {

@@ -30,7 +30,7 @@
 
 #include "helper/mysql_row.h"
 #include "helper/string/hex.h"
-#include "mrs/database/helper/query_audit_log_maxid.h"
+#include "mrs/database/query_entries_audit_log.h"
 #include "mysql/harness/string_utils.h"
 
 namespace mrs {
@@ -38,16 +38,18 @@ namespace database {
 
 using Entries = QueryEntriesAuthApp::Entries;
 
-uint64_t QueryEntriesAuthAppImpl::get_last_update() { return audit_log_id_; }
+AuditLogPosition QueryEntriesAuthAppImpl::get_last_update() {
+  return {audit_log_id_, audit_log_seen_};
+}
 
 void QueryEntriesAuthAppImpl::query_entries(MySQLSession *session) {
-  QueryAuditLogMaxId query_audit_id;
   query(session, "START TRANSACTION");
-  auto audit_log_id = query_audit_id.query_max_id(session);
+  auto audit_log_position = query_audit_log_position(session);
 
   execute(session);
   query(session, "COMMIT");
-  audit_log_id_ = audit_log_id;
+  audit_log_id_ = audit_log_position.id;
+  audit_log_seen_ = std::move(audit_log_position.seen);
 }
 
 void QueryEntriesAuthAppImpl::on_row(const ResultRow &row) {

@@ -43,7 +43,7 @@ class QueryChangesDbObject : public QueryEntriesDbObject {
 
  public:
   QueryChangesDbObject(QueryFactory *query_factory,
-                       const uint64_t last_audit_id);
+                       const AuditLogPosition &position);
 
   /**
    * Fetch from database the list of all defined object/path entries

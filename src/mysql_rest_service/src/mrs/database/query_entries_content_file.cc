@@ -29,7 +29,7 @@
 #include "mrs/database/metadata_schema.h"
 
 #include "helper/mysql_row.h"
-#include "mrs/database/helper/query_audit_log_maxid.h"
+#include "mrs/database/query_entries_audit_log.h"
 
 namespace mrs {
 namespace database {
@@ -48,17 +48,18 @@ QueryEntriesContentFile::QueryEntriesContentFile() {
   query_ << k_option_field;
 }
 
-uint64_t QueryEntriesContentFile::get_last_update() { return audit_log_id_; }
+AuditLogPosition QueryEntriesContentFile::get_last_update() {
+  return {audit_log_id_, audit_log_seen_};
+}
 
 void QueryEntriesContentFile::query_entries(MySQLSession *session) {
-  QueryAuditLogMaxId query_audit_id;
-
   entries.clear();
 
-  auto audit_log_id = query_audit_id.query_max_id(session);
+  auto audit_log_position = query_audit_log_position(session);
   execute(session);
 
-  audit_log_id_ = audit_log_id;
+  audit_log_id_ = audit_log_position.id;
+  audit_log_seen_ = std::move(audit_log_position.seen);
 }
 
 void QueryEntriesContentFile::on_row(const ResultRow &row) {

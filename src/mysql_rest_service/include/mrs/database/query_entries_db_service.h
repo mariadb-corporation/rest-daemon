@@ -32,6 +32,7 @@
 
 #include "mrs/database/entry/db_service.h"
 #include "mrs/database/helper/query.h"
+#include "mrs/database/query_entries_audit_log.h"
 #include "mrs/interface/query_factory.h"
 
 namespace mrs {
@@ -46,7 +47,7 @@ class QueryEntriesDbService : protected Query {
   QueryEntriesDbService(std::optional<std::string> rest_daemon_id);
 
   void force_query_all();
-  virtual uint64_t get_last_update();
+  virtual AuditLogPosition get_last_update();
   /**
    * Fetch from database the list of all defined object/path entries
    *
@@ -61,6 +62,8 @@ class QueryEntriesDbService : protected Query {
 
   bool query_all_{false};
   uint64_t audit_log_id_{0};
+  // restd: the overlap window entries seen by the full load
+  std::map<uint64_t, std::string> audit_log_seen_;
 };
 
 }  // namespace database

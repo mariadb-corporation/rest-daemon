@@ -39,6 +39,14 @@
 namespace mrs {
 namespace database {
 
+// restd: where a full load of the metadata stood in the audit log: the highest
+// id, and the entries of the overlap window it had seen (id -> changed_at),
+// which the change monitor continuing it skips
+struct AuditLogPosition {
+  uint64_t id{0};
+  std::map<uint64_t, std::string> seen;
+};
+
 // restd: Galera-safe polling. audit_log ids are AUTO_INCREMENT values taken
 // when the trigger inserts the row, not at commit: with concurrent writers,
 // and on a Galera cluster with several write nodes, a row with a lower id can
@@ -65,6 +73,11 @@ class QueryAuditLogEntries : private Query {
                                  const uint64_t audit_log_id);
   VectorOfAuditEntries entries;
 
+  // restd: continue a full load: its window entries are not returned again
+  void skip_seen(const AuditLogPosition &position) {
+    returned_ = position.seen;
+  }
+
  private:
   void build_query(const std::vector<std::string> &allowed_tables,
                    const uint64_t audit_log_id, bool count_entries);
@@ -79,6 +92,10 @@ class QueryAuditLogEntries : private Query {
   std::map<uint64_t, std::string> returned_;
   std::string window_start_;
 };
+
+// restd: the position of a full load that starts now; read it before the
+// load's data, so that what it lists as seen is in the data
+AuditLogPosition query_audit_log_position(mysqlrouter::MySQLSession *session);
 
 }  // namespace database
 }  // namespace mrs

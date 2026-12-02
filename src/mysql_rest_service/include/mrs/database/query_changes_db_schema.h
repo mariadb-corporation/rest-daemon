@@ -39,7 +39,7 @@ namespace database {
 
 class QueryChangesDbSchema : public QueryEntriesDbSchema {
  public:
-  QueryChangesDbSchema(const uint64_t last_audit_log_id);
+  QueryChangesDbSchema(const AuditLogPosition &position);
   void query_entries(MySQLSession *session) override;
 
  private:

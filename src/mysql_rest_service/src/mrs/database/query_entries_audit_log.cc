@@ -30,6 +30,7 @@
 
 #include "helper/mysql_row.h"
 #include "mrs/database/query_entries_audit_log.h"
+#include "mrs/database/helper/query_audit_log_maxid.h"
 
 namespace mrs {
 namespace database {
@@ -121,6 +122,38 @@ void QueryAuditLogEntries::on_row_entries(const ResultRow &row) {
   if (!returned_.emplace(entry.id, changed_at).second) return;
 
   entries.push_back(std::move(entry));
+}
+
+namespace {
+
+class QueryAuditLogWindow : private Query {
+ public:
+  std::map<uint64_t, std::string> query(MySQLSession *session) {
+    query_ = metadata_query(
+        "SELECT id, changed_at FROM mariadb_rest_service.audit_log WHERE "
+        "changed_at >= NOW(6) - INTERVAL ? SECOND");
+    query_ << static_cast<uint64_t>(
+        QueryAuditLogEntries::k_overlap_window.count());
+    execute(session);
+    return std::move(seen_);
+  }
+
+ private:
+  void on_row(const ResultRow &row) override {
+    if (row.size() < 2 || !row[0] || !row[1]) return;
+    seen_.emplace(strtoull(row[0], nullptr, 10), row[1]);
+  }
+
+  std::map<uint64_t, std::string> seen_;
+};
+
+}  // namespace
+
+AuditLogPosition query_audit_log_position(mysqlrouter::MySQLSession *session) {
+  AuditLogPosition position;
+  position.id = QueryAuditLogMaxId().query_max_id(session);
+  position.seen = QueryAuditLogWindow().query(session);
+  return position;
 }
 
 }  // namespace database
