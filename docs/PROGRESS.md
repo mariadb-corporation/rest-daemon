@@ -1021,3 +1021,23 @@ See `.claude/PROJECT_CONTEXT.md` (`/read-checkpoint`), kept up to date by `/chec
   vault moved to `C:\ProgramData\MariaDB\MariaDB REST Daemon\mariadb_restd_user_data.dat`
   (an existing vault is not migrated); the event log source already was the product
   name. README: trademark notice, link to `CONTRIBUTING.md`.
+
+### 2026-12-02: session 14 (signed-in users, startup window, flaky suite, one-step MRS login)
+
+- REST role and privilege changes now reach signed-in users (#20): the auth-user monitor
+  watches the role, group and privilege tables, and a flagged session reloads its user on
+  the next request. Suite test `authentication_invalidate_user_role`.
+- After a start, the change monitors skip the audit-log window entries that the initial
+  full load already saw (#22, `AuditLogPosition`); re-applying them reset the caches and
+  made `static_file_cache` flaky.
+- Flaky suite under `-n 8` (#21, #24): a restd that didn't start is stopped; the plugin's
+  `stop()`/`run()` race that hung restd on a SIGTERM during startup (reproduced: 6 of 100
+  SIGTERMs in the first 0.25 s hung, none after the fix); `last_check_in` no longer bumped
+  by the startup `attributes` update (`register_name`); check-in and statistics in one
+  transaction (`response_cache`, `static_file_cache`); the harness removes the pid file
+  after a SIGKILL, samples a hung restd's stacks and keeps a crashed mysqld's error log.
+  MariaDB 13.1.1 segfaulted in the `rest_object` trigger; the suite runs clean on 13.2.1.
+- MRS auth apps accept the password in one step (#23): JSON POST or Basic, checked
+  against SCRAM's stored key; SDK `mechanism` option in mariadb-shell-plugins; the
+  `mariadb-rest-service-authorization` skill in ai-plugins describes it. First release
+  with it: 26.12.0 (`VERSION`).
