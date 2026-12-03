@@ -29,6 +29,7 @@
 #include <array>
 #include <map>
 #include <memory>  // unique_ptr
+#include <mutex>
 #include <set>
 #include <stdexcept>  // runtime_error
 #include <string>
@@ -294,6 +295,11 @@ class HttpControl : public T, HandlerCallback {
 
 static std::unique_ptr<mrs::PluginConfig> g_mrs_configuration;
 static std::unique_ptr<MrsModule> g_mrds_module;
+// restd: a stop request can come (SIGTERM) before run() has created the
+// module; run() must not start one then, it would wait for a stop that
+// already happened, and the daemon would hang instead of exiting.
+static std::mutex g_mrds_module_mutex;
+static bool g_stop_requested{false};
 
 static void init_metadata_logger(
     const mysql_harness::Config *config,
@@ -362,14 +368,22 @@ static void run(mysql_harness::PluginFuncEnv *env) {
     // restd: upstream waited here for the routing plugins that provided the
     // destinations; they are now configured directly in this section.
     if (g_mrs_configuration->init_runtime_configuration()) {
-      if (getenv("_MRS_CONTROL_START")) {
-        g_mrds_module.reset(new HttpControl<helper::TaskControl<MrsModule>>(
-            *g_mrs_configuration));
-      } else {
-        g_mrds_module.reset(new MrsModule(*g_mrs_configuration));
+      MrsModule *module;
+      {
+        std::lock_guard<std::mutex> lock{g_mrds_module_mutex};
+        if (g_stop_requested) return;
+        if (getenv("_MRS_CONTROL_START")) {
+          g_mrds_module.reset(new HttpControl<helper::TaskControl<MrsModule>>(
+              *g_mrs_configuration));
+        } else {
+          g_mrds_module.reset(new MrsModule(*g_mrs_configuration));
+        }
+        module = g_mrds_module.get();
       }
 
-      g_mrds_module->start();
+      // a stop() from now on reaches the module, also one that comes
+      // before start(): its parts don't start once stopped
+      module->start();
     }
   } catch (const std::invalid_argument &exc) {
     set_error(env, mysql_harness::kConfigInvalidArgument, "%s", exc.what());
@@ -384,6 +398,8 @@ static void run(mysql_harness::PluginFuncEnv *env) {
 static void stop(mysql_harness::PluginFuncEnv * /* env */) {
   log_debug("stop");
   if (g_mrs_configuration) g_mrs_configuration->service_monitor_->abort();
+  std::lock_guard<std::mutex> lock{g_mrds_module_mutex};
+  g_stop_requested = true;
   if (g_mrds_module) g_mrds_module->stop();
 }
 
