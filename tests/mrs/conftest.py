@@ -155,6 +155,7 @@ class Mysqld:
         self.port = free_port()
         self.proc: subprocess.Popen | None = None
         self.extra: list[str] = []
+        self.keep_dir: Path | None = None
 
     def ensure_options(self, extra: list[str]) -> None:
         """(re)start with a test's extra options (t/<name>.cnf, like mtr)"""
@@ -182,6 +183,19 @@ class Mysqld:
             return "(no error log)"
         return "\n".join(text.splitlines()[-lines:])
 
+    def keep_error_log(self) -> Path | None:
+        """a copy of the error log, kept with pytest's tmp dirs: the server's
+        base dir is removed at the end of the session (on macOS), and with it
+        the stack trace of a crash"""
+        if self.keep_dir is None:
+            return None
+        target = self.keep_dir / f"mysqld-{self.port}-{time.strftime('%H%M%S')}.err"
+        try:
+            shutil.copyfile(self.base / "mysqld.err", target)
+        except OSError:
+            return None
+        return target
+
     def ensure_running(self) -> str | None:
         """restart a server that died (a crash, or a hang it was killed for),
         so that one test can't fail all the following ones of this worker.
@@ -191,6 +205,9 @@ class Mysqld:
         if self.is_running():
             return None
         log = self.error_log_tail()
+        kept = self.keep_error_log()
+        if kept:
+            log += f"\n(whole error log: {kept})"
         print(f"mysqld is not running (exit code "
               f"{self.proc.poll() if self.proc else None}), restarting")
         self.stop()  # one that hangs: terminate, kill
@@ -375,6 +392,7 @@ def mysqld(paths, tmp_path_factory):
     else:
         base = tmp_path_factory.mktemp("mysqld")
     m = Mysqld(paths, base)
+    m.keep_dir = tmp_path_factory.getbasetemp()
     m.start()
     yield m
     m.stop()
@@ -519,12 +537,31 @@ class Mrsd:
             try:
                 self.proc.wait(60)
             except subprocess.TimeoutExpired:
+                print(f"mrsd didn't stop within 60 s, killing it; its stacks: "
+                      f"{self.dump_stacks()}")
                 self.proc.kill()
                 self.proc.wait()
-            if IS_WINDOWS:
-                # TerminateProcess() gives mrsd no chance to remove it, and
-                # the next start would refuse to run
-                self.pidfile.unlink(missing_ok=True)
+            # a killed mrsd (TerminateProcess() on Windows, SIGKILL) had no
+            # chance to remove it, and the next start would refuse to run
+            self.pidfile.unlink(missing_ok=True)
+
+    def dump_stacks(self) -> str:
+        """the threads' stacks of a hung mrsd, into the router log dir"""
+        out = self.base / "log" / "mrsd-hung.stacks"
+        if sys.platform == "darwin":
+            cmd = ["sample", str(self.proc.pid), "1", "-file", str(out)]
+        elif shutil.which("gdb"):
+            cmd = ["gdb", "-p", str(self.proc.pid), "-batch",
+                   "-ex", "thread apply all bt"]
+        else:
+            return "(no stack sampler)"
+        try:
+            r = subprocess.run(cmd, capture_output=True, timeout=60)
+            if not out.exists():
+                out.write_bytes(r.stdout + r.stderr)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return f"(sampling failed: {e})"
+        return str(out)
 
     # hooks for the harness' versions of mtr's restart includes
     def hook_stop(self, _arg: str) -> None:

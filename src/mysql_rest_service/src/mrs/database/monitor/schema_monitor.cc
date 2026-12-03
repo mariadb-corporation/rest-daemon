@@ -148,7 +148,10 @@ void update_router_attributes_on_start(mysqlrouter::MySQLSession *session,
 
   std::string sql = metadata_sql(
       "UPDATE mariadb_rest_service.rest_daemon SET attributes=");
-  sql += attributes + " WHERE id = " + session->quote(*rest_daemon_id_);
+  // not a check-in: keep last_check_in (ON UPDATE CURRENT_TIMESTAMP) as it
+  // is, it says when the instance last checked in
+  sql += attributes + ", last_check_in=last_check_in WHERE id = " +
+         session->quote(*rest_daemon_id_);
 
   session->execute(sql);
 }
@@ -386,6 +389,9 @@ void SchemaMonitor::run() {
           update << configuration_.rest_daemon_id_ << name << address
                  << MYSQL_ROUTER_PACKAGE_NAME << MYSQL_ROUTER_VERSION
                  << attributes.get_result() << MYSQL_ROUTER_VERSION << name;
+          // restd: the check-in and this cycle's statistics become visible
+          // together, so whoever sees the check-in also sees the counters
+          mysqlrouter::MySQLSession::Transaction check_in{session.get()};
           session->execute(update.str());
 
           try {
@@ -410,6 +416,7 @@ void SchemaMonitor::run() {
                 "Storing statistics failed, because of the following error:%s.",
                 exc.what());
           }
+          check_in.commit();
         }
       } while (wait_until_next_refresh());
     } catch (const std::exception &) {
