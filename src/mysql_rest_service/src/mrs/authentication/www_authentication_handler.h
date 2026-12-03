@@ -32,6 +32,7 @@
 
 #include <optional>
 
+#include "mrs/authentication/helper/user_credentials.h"
 #include "mrs/database/entry/auth_app.h"
 #include "mrs/interface/query_factory.h"
 #include "mrs/users/user_manager.h"
@@ -52,10 +53,7 @@ class WwwAuthenticationHandler : public interface::AuthorizeHandler {
   AuthApp entry_;
   UserManager um_;
 
-  struct Credentials {
-    std::string user;
-    mysql_harness::SecureString password;
-  };
+  using Credentials = UserCredentials;
 
  protected:
   bool validate_redirection_url(const std::optional<std::string> &url);

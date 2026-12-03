@@ -200,6 +200,7 @@ SET(mysql_rest_service_impl_SRC
   collector/mysql_cache_manager.cc
   collector/mysql_fixed_pool_manager.cc
   mrs/authentication/helper/crypto.cc
+  mrs/authentication/helper/user_credentials.cc
   mrs/authentication/helper/http_result.cc
   mrs/authentication/helper/scram.cc
   mrs/authentication/helper/option_parser.cc

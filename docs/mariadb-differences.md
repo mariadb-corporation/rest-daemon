@@ -152,6 +152,15 @@ entries are in `tests/mrs/disabled.def` and `tests/mrs/known_failures.def`.
   the user's privileges on its next request. MRS watched only `mrs_user`, so a
   user it had cached kept its roles and privileges until a restart, even
   after signing in again. Suite test `authentication_invalidate_user_role`.
+- **MRS authentication apps also accept the password in one step.** Besides
+  the SCRAM exchange, `<service>/authentication/login` takes a JSON POST
+  `{"username", "password", "authApp", "sessionType"}` or an
+  `Authorization: Basic` header, as MariaDB Internal apps do, so `curl -u` and
+  clients without SCRAM can sign in. The daemon derives the SCRAM key from the
+  password and compares it with the stored one, so existing users work
+  unchanged; like every auth app, this is only available over HTTPS. MRS
+  accepted SCRAM only. Suite tests `authentication_mrs_password_post_jwt`
+  and `authentication_mrs_password_get_cookie`.
 
 ## Test-suite only
 

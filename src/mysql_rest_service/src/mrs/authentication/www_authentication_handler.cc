@@ -31,57 +31,16 @@
 
 #include "helper/container/map.h"
 #include "helper/json/error.h"
-#include "helper/json/rapid_json_to_struct.h"
-#include "helper/json/text_to.h"
+#include "mrs/authentication/helper/user_credentials.h"
 #include "mrs/http/error.h"
 #include "mrs/rest/request_context.h"
 
-#include "mysqlrouter/base64.h"
 
 #include "mysql/harness/logging/logging.h"
 IMPORT_LOG_FUNCTIONS()
 
 namespace mrs {
 namespace authentication {
-
-namespace {
-
-struct UserJsonData {
-  std::string username;
-  mysql_harness::SecureString password;
-};
-
-class CredentialOptions
-    : public helper::json::RapidReaderHandlerStringValuesToStruct<
-          UserJsonData> {
- public:
-  void handle_object_value(const std::string &key,
-                           std::string &&value) override {
-    using std::to_string;
-    if (key == "username") {
-      result_.username = std::move(value);
-    } else if (key == "password") {
-      result_.password = std::move(value);
-    }
-  }
-};
-
-}  // namespace
-
-static bool extract_user_credentials_from_token(
-    [[maybe_unused]] const std::string &token,
-    [[maybe_unused]] std::string *user,
-    [[maybe_unused]] mysql_harness::SecureString *password) {
-  auto result = Base64::decode(token.c_str());
-
-  auto it = std::find(result.begin(), result.end(), ':');
-  if (it == result.end()) return false;
-
-  *user = std::string(result.begin(), it);
-  *password = mysql_harness::SecureString(it + 1, result.end());
-
-  return true;
-}
 
 const static char *kBasicSchema = "basic";
 
@@ -219,48 +178,25 @@ WwwAuthenticationHandler::authorize_method_get(RequestContext &ctxt,
 
   auto authorization =
       find_header_or(ctxt.get_in_headers(), kAuthorization, "");
-  if (authorization.empty()) {
-    log_debug("WwwAuth: no authorization selected, retry.");
+  auto credentials = credentials_from_basic_authorization(authorization);
+  if (!credentials) {
+    log_debug("WwwAuth: no valid Basic authorization, retry.");
     throw_add_www_authenticate(kBasicSchema);
   }
 
-  const auto args = mysql_harness::split_string(authorization, ' ', false);
-  const std::string &auth_schema =
-      mysql_harness::make_lower(args.size() > 0 ? args[0] : "");
-  const std::string &auth_token = args.size() > 1 ? args[1] : "";
-
-  if (auth_schema.empty() || auth_schema != kBasicSchema) {
-    log_debug("WwwAuth: no authorization scheme, retry.");
-    throw_add_www_authenticate(kBasicSchema);
-  }
-
-  if (auth_token.empty()) {
-    log_debug("WwwAuth: no authorization token, retry.");
-    throw_add_www_authenticate(kBasicSchema);
-  }
-
-  Credentials result;
-  if (!extract_user_credentials_from_token(auth_token, &result.user,
-                                           &result.password)) {
-    log_debug("WwwAuth: invalid token data, retry.");
-    throw_add_www_authenticate(kBasicSchema);
-  }
-
-  return result;
+  return std::move(*credentials);
 }
 
 WwwAuthenticationHandler::Credentials
 WwwAuthenticationHandler::authorize_method_post(RequestContext &ctxt,
                                                 Session *) {
-  const auto user_post_data = helper::json::text_to_handler<CredentialOptions>(
-      ctxt.request->get_input_body());
+  auto user_post_data = credentials_from_json(ctxt.request->get_input_body());
 
   if (!user_post_data) throw helper::json::ErrorJsonParse();
 
   ctxt.post_authentication = true;
 
-  return {std::move(user_post_data->username),
-          std::move(user_post_data->password)};
+  return std::move(user_post_data->credentials);
 }
 
 const AuthApp &WwwAuthenticationHandler::get_entry() const { return entry_; }

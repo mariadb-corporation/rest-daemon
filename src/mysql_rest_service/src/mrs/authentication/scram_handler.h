@@ -28,7 +28,11 @@
 #ifndef ROUTER_SRC_REST_MRS_SRC_MRS_AUTHENTICATION_SCRAM_HANDLER_H_
 #define ROUTER_SRC_REST_MRS_SRC_MRS_AUTHENTICATION_SCRAM_HANDLER_H_
 
+#include <optional>
+#include <string>
+
 #include "mrs/authentication/helper/key_stored_informations.h"
+#include "mrs/authentication/helper/user_credentials.h"
 #include "mrs/authentication/sasl_handler.h"
 
 namespace mrs {
@@ -46,6 +50,11 @@ class ScramHandler : public SaslHandler {
 
   std::unique_ptr<SessionData> allocate_session_data() override;
 
+  // restd: also accepts the user's password in one step, as a JSON POST
+  // ({"username", "password"}) or an `Authorization: Basic` header
+  bool authorize(RequestContext &ctxt, const SessionPtr &session,
+                 AuthUser *out_user) override;
+
   SaslResult client_request_authentication_exchange(
       RequestContext &ctxt, Session *session, AuthUser *out_user) override;
   SaslResult client_response(RequestContext &ctxt, Session *session,
@@ -58,6 +67,10 @@ class ScramHandler : public SaslHandler {
 
  private:
   std::string get_salt_for_the_user(const std::string &user_name) const;
+  bool find_user(RequestContext &ctxt, const std::string &account,
+                 Session *session, KeyStoredInformations *ksi);
+  std::optional<UserCredentials> get_password_credentials(
+      RequestContext &ctxt) const;
   const std::string random_data_;
   SessionManager *session_manager_;
 };
