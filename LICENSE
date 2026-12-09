@@ -10,7 +10,7 @@ Introduction
    information for third-party software which may be included in this
    distribution of MariaDB REST Daemon.
 
-   Last updated: October 2026
+   Last updated: December 2026
 
 Licensing Information
 
@@ -37,12 +37,12 @@ Licensing Information
 Election of GPLv2
 
    For the avoidance of doubt, except that if any license choice other
-   than GPL or LGPL is available it will apply instead, Oracle elects to
-   use only the General Public License version 2 (GPLv2) at this time for
-   any software where a choice of GPL license versions is made available
-   with the language indicating that GPLv2 or any later version may be
-   used, or where a choice of which version of the GPL is applied is
-   otherwise unspecified.
+   than GPL or LGPL is available it will apply instead, Oracle and
+   MariaDB plc elect to use only the General Public License version 2
+   (GPLv2) at this time for any software where a choice of GPL license
+   versions is made available with the language indicating that GPLv2 or
+   any later version may be used, or where a choice of which version of
+   the GPL is applied is otherwise unspecified.
 
 GNU General Public License Version 2.0, June 1991
 
@@ -456,6 +456,12 @@ Daemon includes its own copy of that code, taken from MySQL
   WARRANTY.  IN PARTICULAR, NEITHER THE AUTHOR NOR LUCENT MAKES ANY
   REPRESENTATION OR WARRANTY OF ANY KIND CONCERNING THE MERCHANTABILITY
   OF THIS SOFTWARE OR ITS FITNESS FOR ANY PARTICULAR PURPOSE.
+
+The client authentication plugins MariaDB REST Daemon bundles (dialog,
+mysql_clear_password, client_ed25519, parsec, caching_sha2_password,
+sha256_password, auth_gssapi_client) are part of MariaDB Connector/C
+and licensed as above; the Ed25519 implementation they use (ref10) is
+in the public domain.
 
    ======================================================================
    ======================================================================
