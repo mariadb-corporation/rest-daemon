@@ -652,6 +652,9 @@ AuthorizeHandlerPtr AuthorizeManager::choose_authentication_handler(
         if (previouse_session_id.has_value()) {
           auto session = session_manager_.get_session_secondary_id(
               previouse_session_id.value());
+          // restd: no session has this id (an unknown or expired nonce, or
+          // one another daemon issued)
+          if (!session) continue;
           // Even if the handler can parse the request and it thinks
           // that its his payload, we need look a second time,
           // for the handler using handler-id.
