@@ -1,0 +1,79 @@
+# A SCRAM response that names no authentication app is matched to the app of
+# the session its nonce belongs to; the service has two MRS apps, so the app
+# is looked up that way. When no session has the nonce (unknown, expired, or
+# issued by another daemon), the login fails (redirect to
+# completed?login=fail) and the daemon keeps serving; it used to crash.
+--source include/have_router.inc
+
+--let $extra_mrs_router_id=10000000-0000-7000-8000-000000000001
+--source ../include/predefined_setup/configure_router_mrs_root.inc
+--source ../include/schema/basic_schema.sql
+
+--source ../include/mrs/start_object_definition.inc
+
+--let $mrs_add_service_path="/svc1"
+--let $mrs_add_host_name=""
+--source ../include/mrs/service/add.inc
+
+--let $mrs_add_schema=basic_schema
+--let $mrs_add_schema_path=/basic1
+--let $mrs_add_schema_auth=TRUE
+--source ../include/mrs/db_schema/add.inc
+
+--let $mrs_add_db_object=table1
+--let $mrs_add_db_object_path=/o1
+--source ../include/mrs/db_object/add.inc
+
+--let $mrs_add_auth_app=Auth2
+--let $mrs_add_auth_vendor=MRS
+--let $mrs_add_auth_service=/svc1
+--source ../include/mrs/auth_app/add.inc
+
+--let $mrs_add_auth_app=Auth1
+--let $mrs_add_auth_vendor=MRS
+--let $mrs_add_auth_service=/svc1
+--source ../include/mrs/auth_app/add.inc
+
+--let $mrs_add_user_name="svc1_usr"
+--let $mrs_add_user_ext_uid=1000
+# Auth-string generated for "test" password
+--let $mrs_add_user_auth_string="JEEkMDA1JFZ4bUhScy9rbk9YSGxzckIwb25zWWw4WW1YMD0kekJNS25UOUZDZXAwSWF5SDZhRjVSSTQxejlFSUdab1lhbHpEMk1SOTcxbz0="
+--source ../include/mrs/user/add.inc
+
+--source ../include/mrs/end_object_definition.inc
+
+exec $MRS_CLIENT_ARGS
+  --wait-until-status 60
+  --expected-status Unauthorized
+  --path /svc1/basic1/o1;
+
+--echo
+--echo # SCRAM response with a nonce no session has, without authApp
+exec $MRS_CLIENT_ARGS
+  -t POST
+  --path /svc1/authentication/login
+  --payload '{"state":"response","clientProof":[1,2,3],"nonce":"unknown-nonce","session":"unknown-session"}'
+  --response-type raw
+  --display REQUEST,STATUS
+  --expected-status TemporaryRedirect
+  --expected-header Location=/svc1/authentication/completed?login=fail;
+
+--echo
+--echo # The daemon still serves: a SCRAM login and an authorized request
+exec $MRS_CLIENT_ARGS
+  -a scram_post
+  --path /svc1/authentication/login
+  -u svc1_usr
+  -p test
+  --auth-app=Auth1
+  --session-type jwt
+  --session-file $MYSQL_TMP_DIR/user1_session.dat;
+
+exec $MRS_CLIENT_ARGS
+  --session-file $MYSQL_TMP_DIR/user1_session.dat
+  --exclude-json-pointer "/*"
+  --path /svc1/basic1/o1;
+
+# Cleanup
+--remove_file $MYSQL_TMP_DIR/user1_session.dat
+--source ../include/mrs/cleanup.inc

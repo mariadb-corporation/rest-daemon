@@ -1,0 +1,34 @@
+# MySQL Rest Service schema created.
+# MySQL Rest Service, server accounts configured.
+# DB `basic_schema` - created
+# Registred SERVICE at path: /svc1
+# Registred DB_SCHEMA at path: /svc1/basic1
+# Registred DB_OBJECT at path: /svc1/basic1/o1
+# Registred AUTH APP at path: /svc1
+# Registred AUTH APP at path: /svc1
+# Registred MRS USER: "svc1_usr"
+GET /svc1/basic1/o1
+{
+    "message": "Unauthorized",
+    "status": 401
+}
+OK
+
+# SCRAM response with a nonce no session has, without authApp
+POST /svc1/authentication/login (payload-size:94)
+Temporary Redirect(307)
+
+# The daemon still serves: a SCRAM login and an authorized request
+GET /svc1/authentication/login
+
+OK
+GET /svc1/basic1/o1
+
+OK
+DROP SCHEMA basic_schema;
+DROP SCHEMA mariadb_rest_service;
+DROP ROLE mariadb_rest_service_admin;
+DROP ROLE mariadb_rest_service_schema_admin;
+DROP ROLE mariadb_rest_service_meta_provider;
+DROP ROLE mariadb_rest_service_data_provider;
+DROP ROLE mariadb_rest_service_dev;
