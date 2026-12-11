@@ -153,10 +153,23 @@ jobs:
             os-runner: ubuntu-latest
           - name: linux-arm64
             os-runner: ubuntu-24.04-arm
-          - name: macos-x64
+          # macOS: each package on every macOS release it supports -- the two
+          # latest, the older of which is the deployment target in
+          # cmake/macos_deployment_target.cmake. Named images, not
+          # macos-latest, so a new macOS is added here on purpose rather than
+          # replacing the one verified so far. When a new macOS ships, add its
+          # runner, drop the oldest and raise the target. Intel Macs do not
+          # run macOS 27, so the x86_64 package ends there. `package` names the
+          # build's artifact, which two legs share.
+          - name: macos-x64-15
+            package: macos-x64
             os-runner: macos-15-intel
-          - name: macos-arm64
-            os-runner: macos-latest
+          - name: macos-arm64-15
+            package: macos-arm64
+            os-runner: macos-15
+          - name: macos-arm64-26
+            package: macos-arm64
+            os-runner: macos-26
           - name: windows-x64
             os-runner: windows-2022
           - name: windows-arm64
@@ -178,7 +191,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ needs.resolve.outputs.sha }}
-          sparse-checkout: tools/release
+          # cmake/macos_deployment_target.cmake: the minimum macOS the
+          # packages must ask for, which verify_package.sh reads
+          sparse-checkout: |
+            tools/release
+            cmake
           sparse-checkout-cone-mode: true
 
       # This leg's artifact only, by name: the two Windows legs both carry a
@@ -187,7 +204,7 @@ jobs:
       - name: Download Package From Build Run
         uses: actions/download-artifact@v7
         with:
-          name: pkg-${{ matrix.name }}
+          name: pkg-${{ matrix.package || matrix.name }}
           path: _artifacts
           run-id: ${{ needs.resolve.outputs.run_id }}
           github-token: ${{ github.token }}

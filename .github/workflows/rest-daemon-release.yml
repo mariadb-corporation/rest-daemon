@@ -127,7 +127,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: jit-cache
-          key: jit-executor-${{ env.JIT_CACHE_VERSION }}-${{ matrix.jit-platform }}-${{ hashFiles('ext/polyglot/**', 'cmake/bootstrap_jit_executor.cmake') }}
+          # On macOS, the library is built for the deployment target too.
+          key: jit-executor-${{ env.JIT_CACHE_VERSION }}-${{ matrix.jit-platform }}-${{ hashFiles('ext/polyglot/**', 'cmake/bootstrap_jit_executor.cmake') }}${{ runner.os == 'macOS' && format('-{0}', hashFiles('cmake/macos_deployment_target.cmake')) || '' }}
 
       # Saved under a key of its own by every run, failed ones too (see the
       # save step): the ports that did build are kept for the next run.

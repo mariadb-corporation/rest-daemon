@@ -43,6 +43,11 @@ IF(NOT CMAKE_BUILD_TYPE AND NOT _multi_config)
   SET(CMAKE_BUILD_TYPE "RelWithDebInfo" CACHE STRING "Build type" FORCE)
 ENDIF()
 
+# The oldest macOS the build supports, before anything is built: the vcpkg
+# ports (below) and the JIT executor library take it too. See
+# cmake/macos_deployment_target.cmake.
+INCLUDE(${CMAKE_CURRENT_SOURCE_DIR}/cmake/macos_deployment_target.cmake)
+
 # Connector/C and OpenSSL from vcpkg (vcpkg.json), unless MARIADB_CONNECTOR_DIR
 # is given: sets CMAKE_TOOLCHAIN_FILE, so it must come before PROJECT(). See
 # cmake/bootstrap_vcpkg.cmake.

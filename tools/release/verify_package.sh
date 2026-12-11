@@ -30,6 +30,8 @@
 #   EXPECT_VERSION     assert `--version` reports exactly this version
 #   ALLOW_SYSTEM_LIBS  extended regex of further dependencies allowed from the
 #                      system (matched against the whole dependency string)
+#   EXPECT_MACOS_MIN   macOS: the oldest macOS every binary may ask for
+#                      (default: cmake/macos_deployment_target.cmake's)
 #   EXPECT_TEAM_ID     macOS: assert every binary is signed by this team, with
 #                      the hardened runtime, and notarized (Gatekeeper accepts
 #                      it), and that mariadb-restd has the allow-jit entitlement
@@ -441,6 +443,69 @@ else
           printf "%s|%s|%s%s\n", d, label, ex[d], more
         }
       }' | sort)
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# Minimum macOS. Every binary must ask for no macOS newer than the oldest one
+# the packages support: macOS will not start a program stamped with a newer
+# minimum, and a library stamped newer was built against a newer system, so it
+# may need functions an older one lacks. Each component takes its stamp from
+# its own build settings, the build machine's version when it has none, so one
+# missed component shows up here rather than on a user's older Mac. The
+# minimum is EXPECT_MACOS_MIN, or MRSD_MACOS_MIN_VERSION from
+# cmake/macos_deployment_target.cmake next to this script. As in MariaDB
+# Shell's verify_package.sh.
+# ---------------------------------------------------------------------------
+if [ "$(uname -s)" = "Darwin" ]; then
+  section "Minimum macOS"
+  MACOS_MIN="${EXPECT_MACOS_MIN:-}"
+  MDT_CMAKE="$SCRIPT_DIR/../../cmake/macos_deployment_target.cmake"
+  if [ -z "$MACOS_MIN" ] && [ -f "$MDT_CMAKE" ]; then
+    MACOS_MIN="$(sed -n 's/^SET(MRSD_MACOS_MIN_VERSION "\([0-9.]*\)")$/\1/p' "$MDT_CMAKE")"
+  fi
+  if [ -z "$MACOS_MIN" ]; then
+    fail "binaries ask for the supported macOS" \
+         "no EXPECT_MACOS_MIN, and no MRSD_MACOS_MIN_VERSION in $MDT_CMAKE"
+  else
+    MINOS_BAD="$WORK/minos-bad"
+    : > "$MINOS_BAD"
+    CHECKED=0
+    while IFS= read -r bin; do
+      [ -n "$bin" ] || continue
+      # LC_BUILD_VERSION gives "minos X"; binaries built before it was
+      # introduced carry LC_VERSION_MIN_MACOSX's "version X" instead.
+      minos="$(otool -l "$bin" 2>/dev/null | awk '
+        $1 == "cmd" { cmd = $2 }
+        cmd == "LC_BUILD_VERSION"      && $1 == "minos"   { print $2; exit }
+        cmd == "LC_VERSION_MIN_MACOSX" && $1 == "version" { print $2; exit }')"
+      [ -n "$minos" ] || continue
+      CHECKED=$((CHECKED + 1))
+      if [ "$minos" != "$MACOS_MIN" ] \
+         && [ "$(printf '%s\n%s\n' "$minos" "$MACOS_MIN" | sort -V | tail -1)" = "$minos" ]; then
+        printf '%s\t%s\n' "${bin#"$ROOT"/}" "$minos" >> "$MINOS_BAD"
+      fi
+    done < <(list_binaries)
+
+    if [ "$CHECKED" -eq 0 ]; then
+      fail "binaries ask for macOS <= $MACOS_MIN" "found no Mach-O files under $ROOT"
+    elif [ ! -s "$MINOS_BAD" ]; then
+      pass "all $CHECKED binaries ask for macOS $MACOS_MIN or older"
+    else
+      # Grouped by version: a component built without the target usually
+      # leaves many files with its build machine's version.
+      while IFS='|' read -r ver label examples; do
+        fail "binaries ask for macOS <= $MACOS_MIN: $label ask for $ver" "$examples"
+      done < <(sort -k2 "$MINOS_BAD" | awk -F'\t' '
+        { n[$2]++; if (n[$2] <= 3) ex[$2] = ex[$2] (ex[$2] == "" ? "" : ", ") $1 }
+        END {
+          for (v in n) {
+            more = (n[v] > 3) ? sprintf(", +%d more", n[v] - 3) : ""
+            label = (n[v] == 1) ? "1 binary" : sprintf("%d binaries", n[v])
+            printf "%s|%s|%s%s\n", v, label, ex[v], more
+          }
+        }' | sort)
+    fi
   fi
 fi
 
