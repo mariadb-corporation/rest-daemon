@@ -19,6 +19,11 @@
         <maven.compiler.source>23</maven.compiler.source>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <graalvm.version>24.1.1</graalvm.version>
+        <!-- Further native-image arguments for the JIT executor library, from
+             cmake/bootstrap_jit_executor.cmake (-Dnative-image.extra.args=...):
+             on macOS the deployment target, which native-image does not take
+             from MACOSX_DEPLOYMENT_TARGET. Empty for a plain mvn run. -->
+        <native-image.extra.args></native-image.extra.args>
     </properties>
 
     <dependencies>

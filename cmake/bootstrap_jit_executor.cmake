@@ -138,7 +138,19 @@ ENDIF()
 # the build, unless the stamp of its inputs matches
 SET(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/ext/polyglot")
 SET(_out "${_polyglot}/polyglot-nativeapi-native-library/target")
+# On macOS, native-image does not take the deployment target
+# (cmake/macos_deployment_target.cmake) from MACOSX_DEPLOYMENT_TARGET: the
+# library would ask for the build machine's macOS. So it is passed to the C
+# compiler and the linker native-image runs, and recorded in the stamp.
+SET(_native_image_extra_args "")
+IF(CMAKE_HOST_APPLE AND CMAKE_OSX_DEPLOYMENT_TARGET)
+  SET(_native_image_extra_args
+    "--native-compiler-options=-mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET} -H:NativeLinkerOption=-mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+ENDIF()
 SET(_stamp_text "${_graalvm_dir} ${_graalvm_platform} maven ${_maven_version} graal ${_graal_commit}")
+IF(_native_image_extra_args)
+  STRING(APPEND _stamp_text "\nnative-image ${_native_image_extra_args}")
+ENDIF()
 FOREACH(_input pom.xml polyglot-nativeapi/pom.xml
                polyglot-nativeapi-native-library/pom.xml
                polyglot-nativeapi/patches/enhancements.patch)
@@ -172,6 +184,7 @@ IF(NOT _old_stamp STREQUAL _stamp_text OR
             "JAVA_HOME=${_java_home}" "GRAALJDK_ROOT=${_graal_src}"
             "PATH=${_path}"
             "${_mvn}" -B package
+            "-Dnative-image.extra.args=${_native_image_extra_args}"
     WORKING_DIRECTORY "${_polyglot}"
     OUTPUT_FILE "${CMAKE_BINARY_DIR}/jit-executor-build.log"
     ERROR_FILE "${CMAKE_BINARY_DIR}/jit-executor-build.log"
