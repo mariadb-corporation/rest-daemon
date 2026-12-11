@@ -213,14 +213,18 @@ of the `release-build` environment approves it): built on GitHub-hosted runners 
 macOS x64 and arm64, Windows x64 and arm64 and Linux x64 and arm64, each
 uploaded as the artifact `pkg-<os>-<arch>` of the run. The Linux packages are
 built in a Rocky Linux 9 container (`docker/linux-rocky9.Dockerfile`), so they
-run on glibc 2.34 and later (RHEL 9+, Ubuntu 22.04+, Debian 12+). GraalVM has
+run on glibc 2.34 and later (RHEL 9+, Ubuntu 22.04+, Debian 12+). The macOS
+packages run on the two latest macOS releases, macOS 15 and later: every
+component, the vcpkg ports and the JIT executor library included, is built for
+the deployment target in `cmake/macos_deployment_target.cmake`. GraalVM has
 no Windows ARM64 release, so the Windows arm64 leg builds x64 restd and the x64
 JIT executor library on an ARM64 runner (`vcvarsall arm64_amd64`); its package
 is an x64 one that runs on Windows on ARM under emulation. Every leg runs
 `tools/release/build_package.sh`, which takes Connector/C, OpenSSL and ICU
 from vcpkg; the JIT executor library and vcpkg's binary cache are kept with
 `actions/cache`, so the library is rebuilt only when `ext/polyglot` or
-`cmake/bootstrap_jit_executor.cmake` change.
+`cmake/bootstrap_jit_executor.cmake` change (on macOS, also the deployment
+target).
 
 **macOS signing** (`.github/workflows/sign-macos.yml`, called by a build
 started with `sign=true`, as `/release` always starts it): once every platform
@@ -237,12 +241,14 @@ runs on a Mac (`SIGN_IDENTITY=-` signs ad hoc, without notarizing).
 **Package verification** (`.github/workflows/verify-packages.yml`, after every
 successful release run, or started by hand with a run id): each package is
 unpacked on a pristine GitHub-hosted runner of its platform (Ubuntu x64 and
-arm64, macOS x64 and arm64, Windows x64 and, for the x64 package under
-emulation, Windows on ARM) and checked by `tools/release/verify_package.sh`:
+arm64, macOS 15 x64, macOS 15 and 26 arm64, Windows x64 and, for the x64
+package under emulation, Windows on ARM) and checked by
+`tools/release/verify_package.sh`:
 the layout, `--version`, that every plugin loads, the keyring tool, a daemon
 started with the HTTP server and the REST API that serves requests, and that
 no binary depends on anything outside the package except the OS (and on
-Windows the MSVC runtime). For a signed build, the macOS legs also require
+Windows the MSVC runtime). On macOS, no binary may ask for a macOS newer than
+the deployment target. For a signed build, the macOS legs also require
 every binary to carry the signing team's signature with the hardened runtime
 and to be notarized, and `mariadb-restd` to have the `allow-jit` entitlement.
 When every platform passes, the run records an artifact

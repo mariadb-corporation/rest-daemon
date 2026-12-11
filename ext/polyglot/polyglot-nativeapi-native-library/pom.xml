@@ -78,6 +78,7 @@
                                 -H:-DeleteLocalSymbols
                                 -H:+AsyncSignalSafeDiagnostics
                                 -H:+IgnoreMaxHeapSizeWhileInVMOperation
+                                ${native-image.extra.args}
                                 -H:-UnlockExperimentalVMOptions
                                 -R:SpectrePHTBarriers=GuardTargets
                                 -J-Xmx20g
