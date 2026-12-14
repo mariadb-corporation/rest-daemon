@@ -12,9 +12,12 @@ name: Rest-Daemon-Release
 # emulation). Its package is the x64 one, and runs on Windows on ARM under
 # emulation; it shares its JIT executor library with the Windows x64 leg.
 #
-# Every package is uploaded as the artifact pkg-<os>-<arch> of the run. The
-# macOS packages are then signed and notarized (the sign-macos job, see
-# sign-macos.yml), which replaces the two macOS artifacts with signed ones.
+# Every package is uploaded as the artifact pkg-<os>-<arch> of the run. When
+# started with sign=true, the macOS packages are then signed and notarized (the
+# sign-macos job, see sign-macos.yml) and the Windows x64 package is
+# Authenticode-signed (the sign-windows job, see sign-windows.yml), each
+# replacing its artifacts with signed ones. Only the Windows x64 leg's package
+# is published, so the arm64 leg's copy of it is not signed.
 #
 # Connector/C, OpenSSL and ICU come from vcpkg (vcpkg.json, feature icu). Two
 # things are cached with actions/cache, per platform:
@@ -29,7 +32,7 @@ name: Rest-Daemon-Release
 #   hash, so unaffected ports stay warm across a change.
 
 # Started by hand only, nothing builds on a push. /release moves
-# release/candidate and then starts it with the macOS packages signed:
+# release/candidate and then starts it with the packages signed:
 #   gh workflow run rest-daemon-release.yml --ref release/candidate -f sign=true
 # The run builds the branch it is started on; the release-build environment
 # allows release/candidate only.
@@ -37,7 +40,7 @@ on:
   workflow_dispatch:
     inputs:
       sign:
-        description: "Sign and notarize the macOS packages (needs a second release-build approval once the builds finish)"
+        description: "Sign the macOS and Windows packages and notarize the macOS ones (needs a second release-build approval once the builds finish)"
         type: boolean
         default: false
 
@@ -402,3 +405,25 @@ jobs:
     secrets: inherit
     with:
       artifacts: '["pkg-macos-x64", "pkg-macos-arm64"]'
+
+  # ==========================================================================
+  # SIGN THE WINDOWS PACKAGE (only when started with sign=true)
+  #
+  # Replaces pkg-windows-x64 with the signed zip of the same name. Its approval
+  # job waits in release-build at the same time as sign-macos, so one approval
+  # releases both and they sign in parallel; the signing itself runs in the
+  # code-signing environment, which Azure trusts. See sign-windows.yml.
+  # ==========================================================================
+  sign-windows:
+    needs: build
+    if: ${{ inputs.sign }}
+    uses: ./.github/workflows/sign-windows.yml
+    secrets: inherit
+    # A reusable workflow gets no more than its caller grants: id-token for
+    # the Azure login, actions for downloading the artifact.
+    permissions:
+      id-token: write
+      actions: read
+      contents: read
+    with:
+      artifacts: '["pkg-windows-x64"]'

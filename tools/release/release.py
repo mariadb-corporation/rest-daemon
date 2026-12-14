@@ -29,8 +29,8 @@
 #   push-rc SHA          Fast-forwards release/candidate to SHA. Starts no
 #                        build: Rest-Daemon-Release only runs when started.
 #   start-build          Starts Rest-Daemon-Release on release/candidate with
-#                        the macOS packages signed, and prints the run it
-#                        started.
+#                        the macOS and Windows packages signed, and prints the
+#                        run it started.
 #   find-run             Waits for a workflow run matching some filters to
 #                        appear, and prints its id.
 #   approve-build RUN_ID Approves the release-build environment review that
@@ -472,7 +472,7 @@ def cmd_watch(args):
 
         # A run held at an environment review is "waiting". With --approve, the
         # review is approved here (a signed build has a second one, for the
-        # macOS signing, once every platform has built); when the user cannot
+        # macOS and Windows signing, once every platform has built); when the user cannot
         # approve it, say once who can and keep polling, as GitHub keeps the
         # run waiting for 30 days.
         if args.approve and run_info["status"] == "waiting":
@@ -549,7 +549,7 @@ def main():
     p.set_defaults(func=cmd_push_rc)
 
     p = sub.add_parser("start-build",
-                       help="Start Rest-Daemon-Release on release/candidate, macOS signing on, and print its run.")
+                       help="Start Rest-Daemon-Release on release/candidate, signing on, and print its run.")
     p.add_argument("--expect-sha", help="Refuse to start unless release/candidate is at this commit.")
     p.add_argument("--timeout", type=int, default=300, help="Seconds to wait for the run to appear (default 300).")
     p.add_argument("--interval", type=int, default=10)
