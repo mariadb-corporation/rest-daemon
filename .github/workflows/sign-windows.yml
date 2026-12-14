@@ -1,0 +1,307 @@
+name: Sign Windows Packages
+
+# Authenticode-signs every PE file (.exe, .dll) in Windows package zips or
+# tarballs, and puts the signed packages back under the same artifact names, so
+# whatever reads them later -- Verify Packages, Publish Release -- needs no
+# change. The signing is Microsoft's Azure Artifact Signing, reached over
+# GitHub OIDC: GitHub holds no certificate and no secret that could sign
+# anywhere else. The setup, Azure side included, is described on Confluence:
+# "Signing Windows binaries in GitHub Actions with Azure Artifact Signing".
+#
+# Taken from MariaDB Shell's sign-windows.yml; only the build workflow's name,
+# the branches, the default artifact list and the file types (no Python modules
+# here) differ.
+#
+# A separate job, rather than steps in the build legs, so that the signing
+# identity reaches one job and never the build machines, which run vcpkg ports
+# and GraalVM. It runs on x64 Windows, since the signing action does not run
+# on windows-11-arm (and Authenticode does not care where a file is signed).
+#
+# Two environments, two roles:
+#   release-build  the approval. The `approve` job waits in it, at the same time
+#                  as sign-macos.yml's jobs when both are called after the
+#                  builds, so one approval of release-build releases both and
+#                  they sign in parallel.
+#   code-signing   the identity. Azure trusts GitHub tokens only from jobs in
+#                  this environment of this repository (the federated
+#                  credential's subject), and it holds the IDs and settings:
+#                    secrets    AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+#                    variables  SIGNING_ENDPOINT, SIGNING_ACCOUNT, SIGNING_PROFILE,
+#                               SIGNING_SUBJECT (the real profile's certificate
+#                               subject, "CN=<publisher>, O=<publisher>, ...")
+#                  It has no reviewers of its own: `approve` is the gate.
+#
+# The caller grants `id-token: write` and `actions: read` and passes
+# `secrets: inherit`; without it the sign job sees no secrets, not even those
+# of the environment it names.
+#
+# While SIGNING_PROFILE is a Public Trust Test profile, the signatures chain to
+# a root no machine trusts and the publisher reads "<publisher>(TEST ONLY)".
+# This workflow accepts that, so the login and the signing can be proven before
+# the real profile is in use; Verify Packages does not, so a test-signed build
+# can never pass verification and be published.
+#
+# A run that signed leaves a marker artifact, windows-signed, holding the
+# publisher. Verify Packages looks for it and then requires every PE file in
+# the Windows packages to carry a valid signature from that publisher (or from
+# Microsoft, for the Visual C++ runtime DLLs that come signed).
+#
+# Started by hand, it signs the Windows packages of an earlier
+# Rest-Daemon-Release run and uploads them, with the marker, to its own run,
+# leaving that run untouched (an artifact can only be uploaded to the run doing
+# the upload), so Verify Packages and Publish Release do not see them; it is
+# how the signing is tried out without building. Both environments allow
+# release/candidate only, so this file has to be on that branch:
+#   gh workflow run sign-windows.yml --ref release/candidate -f run_id=<release run>
+
+on:
+  workflow_call:
+    inputs:
+      artifacts:
+        description: >-
+          JSON list of artifact names in the calling run, each holding Windows
+          .zip or .tar.gz packages, e.g. '["pkg-windows-x64"]'
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Rest-Daemon-Release run (release/candidate) whose Windows packages to sign"
+        type: string
+        required: true
+      artifacts:
+        description: "JSON list of artifact names in that run"
+        type: string
+        default: '["pkg-windows-x64"]'
+
+jobs:
+  approve:
+    name: Approve Windows Signing
+    runs-on: ubuntu-latest
+    environment: release-build
+    permissions:
+      actions: read   # gh api .../actions/runs/<run_id>
+    steps:
+      # Started by hand, the packages come from another run: only a release
+      # build may be signed, never the artifacts of, say, a pull request's CI.
+      - name: Check The Source Run
+        if: ${{ inputs.run_id }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          read -r path branch < <(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '"\(.path) \(.head_branch)"')
+          echo "Run $RUN_ID: $path on $branch"
+          if [ "${path%%@*}" != ".github/workflows/rest-daemon-release.yml" ]; then
+            echo "::error::run $RUN_ID is $path, not a Rest-Daemon-Release run"
+            exit 1
+          fi
+          if [ "$branch" != release/candidate ]; then
+            echo "::error::run $RUN_ID built $branch; only release/candidate builds are signed"
+            exit 1
+          fi
+      - name: Approved
+        run: echo "Windows signing approved"
+
+  sign:
+    name: Sign (${{ matrix.artifact }})
+    needs: approve
+    # x64 only: the signing action does not run on windows-11-arm.
+    runs-on: windows-2022
+    environment: code-signing
+
+    strategy:
+      # Every package is signed even when one fails, so a run shows every problem.
+      fail-fast: false
+      matrix:
+        artifact: ${{ fromJSON(inputs.artifacts) }}
+
+    permissions:
+      id-token: write   # the GitHub OIDC token azure/login exchanges
+      actions: read     # download-artifact from another run (started by hand)
+
+    env:
+      PROFILE: ${{ vars.SIGNING_PROFILE }}
+      SUBJECT: ${{ vars.SIGNING_SUBJECT }}
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Check Settings
+        id: settings
+        env:
+          CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
+        run: |
+          $missing = 'CLIENT_ID','TENANT_ID','SUBSCRIPTION_ID','ENDPOINT','ACCOUNT','PROFILE','SUBJECT' |
+            Where-Object { -not [Environment]::GetEnvironmentVariable($_) }
+          if ($missing) {
+            "::error::Empty: $($missing -join ', '). The code-signing environment's AZURE_* secrets and SIGNING_* variables are missing, or the caller lacks secrets: inherit."
+            exit 1
+          }
+          # The publisher is the subject's CN. It contains a comma ("MariaDB
+          # USA, Inc."), so it is everything up to the ", O=" that follows it.
+          if ($env:SUBJECT -notmatch '^CN="?(.+?)"?, O=') {
+            "::error::SIGNING_SUBJECT is '$env:SUBJECT'; expected 'CN=<publisher>, O=<publisher>, ...'"
+            exit 1
+          }
+          "PUBLISHER=$($Matches[1])" >> $env:GITHUB_ENV
+          "publisher=$($Matches[1])" >> $env:GITHUB_OUTPUT
+          "Profile:   $env:PROFILE"
+          "Publisher: $($Matches[1])"
+
+      - name: Download Package
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: _in
+          run-id: ${{ inputs.run_id || github.run_id }}
+          github-token: ${{ github.token }}
+
+      # Each package into a directory of its own, named after it, so that it is
+      # packed again exactly as it was. Windows' own bsdtar reads both formats.
+      - name: Unpack
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tar = "$env:SystemRoot\System32\tar.exe"
+          $pkgs = @(Get-ChildItem _in -File | Where-Object { $_.Name -match '\.(tar\.gz|zip)$' })
+          if (-not $pkgs) { "::error::Artifact ${{ matrix.artifact }} holds no .tar.gz or .zip"; exit 1 }
+          foreach ($p in $pkgs) {
+            $dir = New-Item -ItemType Directory -Force "_tree\$($p.Name)"
+            & $tar -xf $p.FullName -C $dir.FullName
+            if ($LASTEXITCODE) { throw "unpacking $($p.Name) failed" }
+            "Unpacked $($p.Name)"
+          }
+
+      # Regular files only, and only those without a valid signature already:
+      # the Visual C++ runtime DLLs keep Microsoft's. The catalog's paths are
+      # relative to the catalog itself, which is what the signing action reads.
+      - name: List Files To Sign
+        id: list
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Resolve-Path _tree).Path
+          $pe = @(Get-ChildItem _tree -Recurse -File -Include *.exe,*.dll | Where-Object { -not $_.LinkType })
+          $todo = @($pe | Where-Object { (Get-AuthenticodeSignature $_.FullName).Status -ne 'Valid' })
+          # Written even when empty (a pipeline into Set-Content with nothing
+          # in it writes no file), since Check Signatures reads it.
+          [IO.File]::WriteAllLines("$root\sign-list.txt", [string[]]@($todo | ForEach-Object { $_.FullName.Substring($root.Length + 1) }))
+          "$($pe.Count) PE files, $($todo.Count) to sign, $($pe.Count - $todo.Count) signed already"
+          "count=$($todo.Count)" >> $env:GITHUB_OUTPUT
+
+      - name: Azure Login
+        if: ${{ steps.list.outputs.count != '0' }}
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # Every signature is timestamped: the certificates are valid for three
+      # days, and the timestamp is what keeps a signature valid after that.
+      - name: Sign
+        if: ${{ steps.list.outputs.count != '0' }}
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-catalog: _tree/sign-list.txt
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      # Every PE file now carries a valid signature: ours on the files it
+      # signed, Microsoft's on those that came signed. A test profile's
+      # signatures chain to an untrusted root and name "<publisher>(TEST ONLY)";
+      # they are accepted here, and only here.
+      - name: Check Signatures
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Resolve-Path _tree).Path
+          $ours = @{}
+          Get-Content _tree\sign-list.txt | Where-Object { $_ } | ForEach-Object { $ours[(Join-Path $root $_)] = $true }
+          $bad = @(); $count = @{}; $shown = $false
+          foreach ($f in Get-ChildItem _tree -Recurse -File -Include *.exe,*.dll | Where-Object { -not $_.LinkType }) {
+            $s = Get-AuthenticodeSignature $f.FullName
+            $rel = $f.FullName.Substring($root.Length + 1)
+            $cn = if ($s.SignerCertificate) { $s.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' }
+            if ($ours[$f.FullName] -and -not $shown -and $s.SignerCertificate) {
+              "Signer subject: $($s.SignerCertificate.Subject)"
+              "Timestamped by: $(if ($s.TimeStamperCertificate) { $s.TimeStamperCertificate.Subject } else { 'NONE' })"
+              $shown = $true
+            }
+            $test = $cn.Replace(' ', '') -eq "$env:PUBLISHER(TESTONLY)".Replace(' ', '')
+            $ok = if ($ours[$f.FullName]) {
+              ($cn -eq $env:PUBLISHER -and $s.Status -eq 'Valid') -or
+              ($test -and $s.Status -in 'Valid','NotTrusted','UnknownError')
+            } else {
+              # Signed before this job: by Microsoft, or by us in an earlier run.
+              $s.Status -eq 'Valid' -and ($cn -like 'Microsoft *' -or $cn -eq $env:PUBLISHER)
+            }
+            if (-not $ok) { $bad += "$rel`t$($s.Status)`t$(if ($cn) { $cn } else { 'unsigned' })" }
+            elseif (-not $s.TimeStamperCertificate -and $ours[$f.FullName]) { $bad += "$rel`tno timestamp`t$cn" }
+            else { $count["$cn ($($s.Status))"]++ }
+          }
+          $count.GetEnumerator() | Sort-Object Name | ForEach-Object { "{0,5}  {1}" -f $_.Value, $_.Name }
+          if ($bad) {
+            "::error::$($bad.Count) PE files are not signed as expected (path, status, signer):"
+            $bad | Select-Object -First 30
+            exit 1
+          }
+
+      - name: Repack
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tar = "$env:SystemRoot\System32\tar.exe"
+          New-Item -ItemType Directory -Force _out | Out-Null
+          foreach ($dir in Get-ChildItem _tree -Directory) {
+            $out = Join-Path (Resolve-Path _out) $dir.Name
+            # -a: the format and compression follow the name (.tar.gz or .zip).
+            $names = @(Get-ChildItem $dir.FullName -Force | ForEach-Object Name)
+            & $tar -a -cf $out -C $dir.FullName @names
+            if ($LASTEXITCODE) { throw "packing $($dir.Name) failed" }
+            "Packed $($dir.Name)"
+          }
+
+      - name: Replace Package Artifact With The Signed One
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: _out/*
+          overwrite: true
+          if-no-files-found: error
+
+    outputs:
+      publisher: ${{ steps.settings.outputs.publisher }}
+
+  # Written only when every package was signed, so its presence means "this
+  # run's Windows packages are signed", which Verify Packages then enforces.
+  record:
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Write Marker
+        env:
+          ARTIFACTS: ${{ inputs.artifacts }}
+          PUBLISHER: ${{ needs.sign.outputs.publisher }}
+        run: |
+          set -euo pipefail
+          [ -n "$PUBLISHER" ] || { echo "::error::no publisher from the sign job"; exit 1; }
+          { echo "publisher=$PUBLISHER"; echo "artifacts=$ARTIFACTS"; } | tee signed.txt
+
+      - name: Upload Marker
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-signed
+          path: signed.txt
+          retention-days: 90
+          if-no-files-found: error

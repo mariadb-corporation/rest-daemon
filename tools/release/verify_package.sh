@@ -35,6 +35,11 @@
 #   EXPECT_TEAM_ID     macOS: assert every binary is signed by this team, with
 #                      the hardened runtime, and notarized (Gatekeeper accepts
 #                      it), and that mariadb-restd has the allow-jit entitlement
+#   EXPECT_WINDOWS_PUBLISHER
+#                      Windows: assert every .exe and .dll carries a valid,
+#                      timestamped Authenticode signature from this publisher
+#                      (the certificate's CN), or Microsoft's for the Visual
+#                      C++ runtime DLLs
 #
 # Every check runs even after one fails, so a single run reports the full
 # picture rather than only the first problem. Exits non-zero if any check
@@ -585,6 +590,72 @@ if [ -n "$EXPECT_TEAM_ID" ]; then
     else
       fail "bin/mariadb-restd has the allow-jit entitlement" \
         "without it MRS scripts run interpreted only (packaging/macos/entitlements.plist)"
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------------------
+# Authenticode signatures, for a signed Windows package (EXPECT_WINDOWS_PUBLISHER
+# set, see .github/workflows/sign-windows.yml). Taken from MariaDB Shell's
+# scripts/verify_package.sh.
+#
+# Windows checks a signature against the machine's trusted roots, so "Valid"
+# here, on a machine that never signed anything, is what a user's machine will
+# say too. A test profile's signatures chain to an untrusted root and fail: a
+# test-signed package is never publishable.
+# ---------------------------------------------------------------------------
+EXPECT_WINDOWS_PUBLISHER="${EXPECT_WINDOWS_PUBLISHER:-}"
+if [ -n "$EXPECT_WINDOWS_PUBLISHER" ]; then
+  section "Authenticode signatures"
+  if [ "$WINDOWS" != 1 ]; then
+    skip "PE files signed by $EXPECT_WINDOWS_PUBLISHER" "Authenticode signatures are only checked on Windows"
+  else
+    PS1="$WORK/signatures.ps1"
+    SIG_LIST="$WORK/signatures.txt"
+    # One line per PE file: path, status, signer CN, timestamped (1/0).
+    cat > "$PS1" <<'PS'
+param([string]$Root)
+$ErrorActionPreference = 'Stop'
+$Root = (Resolve-Path $Root).Path
+Get-ChildItem $Root -Recurse -File -Include *.exe,*.dll | Where-Object { -not $_.LinkType } | ForEach-Object {
+  $s = Get-AuthenticodeSignature $_.FullName
+  $cn = if ($s.SignerCertificate) { $s.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' }
+  $ts = if ($s.TimeStamperCertificate) { 1 } else { 0 }
+  "{0}`t{1}`t{2}`t{3}" -f $_.FullName.Substring($Root.Length + 1).Replace('\', '/'), $s.Status, $cn, $ts
+}
+PS
+    if ! powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$PS1")" \
+           -Root "$(cygpath -w "$ROOT")" | tr -d '\r' > "$SIG_LIST"; then
+      fail "PE files signed by $EXPECT_WINDOWS_PUBLISHER" "listing the signatures failed"
+    else
+      TOTAL=$(grep -c . "$SIG_LIST" || true)
+      OURS=$(awk -F'\t' -v p="$EXPECT_WINDOWS_PUBLISHER" '$3 == p' "$SIG_LIST" | grep -c . || true)
+      SIG_BAD="$WORK/signatures-bad.txt"
+      awk -F'\t' -v p="$EXPECT_WINDOWS_PUBLISHER" '
+        $2 != "Valid"                       { printf "%s\tstatus %s (%s)\n", $1, $2, ($3 == "" ? "unsigned" : $3); next }
+        $3 != p && $3 !~ /^Microsoft /      { printf "%s\tsigned by %s\n", $1, $3; next }
+        $3 == p && $4 != 1                  { printf "%s\tno timestamp\n", $1 }
+      ' "$SIG_LIST" > "$SIG_BAD"
+      if [ "$TOTAL" -eq 0 ]; then
+        fail "PE files signed by $EXPECT_WINDOWS_PUBLISHER" "found no .exe or .dll under $ROOT"
+      elif [ ! -s "$SIG_BAD" ] && [ "$OURS" -eq 0 ]; then
+        fail "PE files signed by $EXPECT_WINDOWS_PUBLISHER" "none of the $TOTAL PE files is"
+      elif [ ! -s "$SIG_BAD" ]; then
+        pass "all $TOTAL PE files validly signed and timestamped ($OURS by $EXPECT_WINDOWS_PUBLISHER, $((TOTAL - OURS)) by Microsoft)"
+      else
+        # grouped by problem: an unsigned build step usually leaves many files
+        while IFS='|' read -r problem count examples; do
+          fail "PE files signed by $EXPECT_WINDOWS_PUBLISHER: $problem" "$count: $examples"
+        done < <(sort "$SIG_BAD" | awk -F'\t' '
+          { n[$2]++; if (n[$2] <= 3) ex[$2] = ex[$2] (ex[$2] == "" ? "" : ", ") $1 }
+          END {
+            for (p in n) {
+              more = (n[p] > 3) ? sprintf(", +%d more", n[p] - 3) : ""
+              label = (n[p] == 1) ? "1 file" : sprintf("%d files", n[p])
+              printf "%s|%s|%s%s\n", p, label, ex[p], more
+            }
+          }' | sort)
+      fi
     fi
   fi
 fi

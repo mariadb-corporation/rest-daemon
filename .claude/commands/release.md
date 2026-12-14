@@ -13,7 +13,7 @@ Takes mariadb-restd from "main is ready" to a published GitHub release of
 
 | Workflow file | Workflow name | Role |
 |---|---|---|
-| `rest-daemon-release.yml` | Rest-Daemon-Release | builds the five packages; started by hand only, never by a push, and by `/release` (`start-build`) always on `release/candidate` with the macOS packages signed and notarized (`sign=true`, `sign-macos.yml`); its first job and its signing jobs run in the `release-build` environment, whose required reviewers (the devtools team) hold the run at each until one of them approves it |
+| `rest-daemon-release.yml` | Rest-Daemon-Release | builds the five packages; started by hand only, never by a push, and by `/release` (`start-build`) always on `release/candidate` with the macOS packages signed and notarized and the Windows package signed (`sign=true`, `sign-macos.yml`, `sign-windows.yml`); its first job and its signing jobs run in the `release-build` environment, whose required reviewers (the devtools team) hold the run at each until one of them approves it |
 | `verify-packages.yml` | Verify Packages | starts by itself when a build succeeds; tests each package on pristine runners and leaves the `verified-build-<build run>` artifact |
 | `publish-release.yml` | Publish Release | started by hand from `main`; refuses a build without that artifact, creates or updates the release `v<VERSION>` |
 
@@ -200,11 +200,12 @@ From a fresh `preflight`:
    `repo.main_sha`
    (`find-run --workflow rest-daemon-release.yml --event workflow_dispatch --sha <sha> --timeout 0`).
    Take the newest one. Only a signed build can be reused. A succeeded run
-   is signed when it carries a `macos-signed-<Team ID>` artifact:
-   `gh api repos/mariadb-corporation/rest-daemon/actions/runs/<run>/artifacts --jq '.artifacts[].name' | grep '^macos-signed-'`.
+   is signed when it carries both a `macos-signed-<Team ID>` and a
+   `windows-signed` artifact:
+   `gh api repos/mariadb-corporation/rest-daemon/actions/runs/<run>/artifacts --jq '.artifacts[].name' | grep -E '^(macos|windows)-signed'`.
    - If it succeeded and is signed, use it as `BUILD` and go to 7.
    - If it is still running, use it as `BUILD` and approve and watch it as
-     in 6. If it then succeeds without the marker, it was started by hand
+     in 6. If it then succeeds without the markers, it was started by hand
      without signing: start a new build as in 5.
    - If there is none, or only failed or unsigned ones, start a build as in
      5 without moving the branch.
@@ -219,8 +220,8 @@ From a fresh `preflight`:
    A push starts nothing: the build is started in 5. If push-rc is refused
    because the user may not update release/candidate (only admins can), stop
    and report it.
-5. **Start the build**, unless 3 found one to reuse. It always signs and
-   notarizes the macOS packages:
+5. **Start the build**, unless 3 found one to reuse. It always signs the
+   macOS and Windows packages, and notarizes the macOS ones:
 
    ```
    python3 tools/release/release.py start-build --expect-sha <repo.main_sha>
@@ -233,8 +234,9 @@ From a fresh `preflight`:
    back to 1 with a fresh `preflight`.
 6. **Approve the build.** The run stops twice in the `release-build`
    environment, whose required reviewers hold it in `waiting` until one of
-   them approves: at its first job (Approval), and at the macOS signing jobs
-   once every platform has built. Approve the first before watching:
+   them approves: at its first job (Approval), and at the signing jobs once
+   every platform has built (macOS signing and the Windows signing approval,
+   which one approval releases together). Approve the first before watching:
 
    ```
    python3 tools/release/release.py approve-build <BUILD>
@@ -252,13 +254,14 @@ From a fresh `preflight`:
    reviewer, it says once who is and keeps polling. It takes about 45
    minutes, longer when the JIT executor library cache misses, plus the
    signing and notarization (minutes, sometimes longer when Apple's notary
-   service is slow).
+   service is slow; the Windows signing, in parallel, takes a few minutes).
 
-   When it succeeds, confirm that it signed: the run carries the marker that
-   makes Verify Packages check the macOS signatures and notarization:
+   When it succeeds, confirm that it signed: the run carries the markers that
+   make Verify Packages check the macOS signatures and notarization
+   (`macos-signed-<Team ID>`) and the Windows signatures (`windows-signed`):
 
    ```
-   gh api repos/mariadb-corporation/rest-daemon/actions/runs/<BUILD>/artifacts --jq '.artifacts[].name' | grep '^macos-signed-'
+   gh api repos/mariadb-corporation/rest-daemon/actions/runs/<BUILD>/artifacts --jq '.artifacts[].name' | grep -E '^(macos|windows)-signed'
    ```
 7. **Verification.** Verify Packages starts by itself when the build
    finishes. Find its run with
