@@ -21,9 +21,11 @@
 
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include <gtest/gtest.h>
 
+#include "http/base/details/owned_buffer.h"
 #include "server_connection_driver.h"
 #include "test/helpers.h"
 
@@ -112,6 +114,34 @@ TEST(ServerConnection, exception_in_handler_closes_the_connection) {
                       512, &handler, 4096, &io_error));
   EXPECT_EQ(reply, "");
   EXPECT_TRUE(http::test::is_callback_exception(io_error)) << io_error;
+}
+
+// restd: data written after part of a buffer was sent goes after the data
+// still to send (it went to the start of the buffer, over unsent data, and
+// data()/size() then reached past the buffer's end).
+TEST(OwnedBuffer, write_after_partial_send) {
+  http::base::details::owned_buffer buffer(16);
+  const auto write = [&buffer](std::string_view s) {
+    return buffer.write(reinterpret_cast<const uint8_t *>(s.data()), s.size());
+  };
+  const auto contents = [&buffer]() {
+    return std::string(static_cast<const char *>(buffer.data()), buffer.size());
+  };
+
+  EXPECT_EQ(write("0123456789"), 10u);
+  buffer += 8;  // a send took 8 bytes
+  EXPECT_EQ(contents(), "89");
+  EXPECT_EQ(buffer.space_left(), 6u);
+
+  EXPECT_EQ(write("abcdefgh"), 6u);  // only what fits after "89"
+  EXPECT_EQ(contents(), "89abcdef");
+  EXPECT_EQ(buffer.space_left(), 0u);
+
+  buffer += 8;  // all sent: the whole buffer is free again
+  EXPECT_TRUE(buffer.empty());
+  EXPECT_EQ(buffer.space_left(), 16u);
+  EXPECT_EQ(write("xy"), 2u);
+  EXPECT_EQ(contents(), "xy");
 }
 
 }  // namespace
