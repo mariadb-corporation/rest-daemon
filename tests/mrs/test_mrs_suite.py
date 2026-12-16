@@ -60,8 +60,39 @@ def shell() -> list[str]:
     return ["bash", "-c"]
 
 
+SANITIZER_OPTIONS = ("ASAN_OPTIONS", "UBSAN_OPTIONS", "TSAN_OPTIONS")
+
+
+@pytest.fixture
+def sanitizer_reports(tmp_path, monkeypatch):
+    """fails the test with what a sanitizer reported in any program it ran.
+
+    The programs of a WITH_ASAN, WITH_UBSAN or WITH_TSAN build (mrsd, the
+    keyring tool, the mrs client, ...) write their reports into the test's
+    folder instead of stderr; a build without the sanitizers ignores the
+    variables. Not on Windows, where the path's drive colon would end the
+    option."""
+    if IS_WINDOWS:
+        yield
+        return
+    folder = tmp_path / "sanitizer"
+    folder.mkdir()
+    for name in SANITIZER_OPTIONS:
+        options = [os.environ.get(name), f"log_path={folder / 'report'}"]
+        monkeypatch.setenv(name, ":".join(filter(None, options)))
+    yield
+    reports = sorted(folder.glob("report.*"))
+    if reports:
+        text = "\n\n".join(
+            f"--- {r.name} ---\n" + "\n".join(
+                r.read_text(encoding="utf-8", errors="replace").splitlines()[:200])
+            for r in reports)
+        pytest.fail(printable(f"sanitizer reports in {folder}:\n{text}"),
+                    pytrace=False)
+
+
 @pytest.mark.parametrize("name", TESTS)
-def test_mrs(name, paths, mysqld, tmp_path, request):
+def test_mrs(name, paths, mysqld, tmp_path, request, sanitizer_reports):
     if name in DISABLED:
         pytest.skip(DISABLED[name])
     if name in KNOWN_FAILURES:

@@ -1,0 +1,9 @@
+ˇGET / HTTP/1.1
+Host: h
+Connection: Uvgradgrade:MAA
+
+%EBk‹ˇGET / HTTP/1.1
+Host: h
+Connection: Upgrade, HTTP2-Settings
+Upgrade:MAA%ABk‹AAQCAAAAAAIAMAA%ABk‹AAQCA
+

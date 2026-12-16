@@ -1,0 +1,7 @@
+gPOST +svc/db/actor HTTP/1.1
+Host: h
+Content-Type: appkication/üjson
+Content-Length: 2nt-Leation/üjson
+Contehngth:3
+
+{"name":"x"}

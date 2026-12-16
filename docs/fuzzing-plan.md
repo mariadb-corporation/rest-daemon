@@ -1,0 +1,231 @@
+# Fuzzing and attack tests (plan)
+
+Status: phase 1 (ASan and UBSan) and fuzz targets 1 to 4 are in; see
+[Status](#status) (2026-12-16). The goal is a daemon that
+survives hostile clients: no crash, no hang, no memory error, no unbounded
+growth and no SQL built from unchecked input, whatever an HTTP client sends.
+
+## Why
+
+Every test we have sends well-formed requests. The unit tests cover valid and
+expected-invalid inputs, and the functional suite (`tests/mrs`) drives the
+daemon through `mariadb-restd-mrs-client`, which cannot send a malformed
+request. Its negative tests are semantic (401, 403, 400), not hostile.
+
+The crash fixed in #27 shows the gap: one unauthenticated POST to the login
+endpoint, a SCRAM response with a nonce no session had, stopped the daemon.
+Nothing in the tests could have sent it.
+
+## What exists today
+
+| Layer | What | Gap |
+|---|---|---|
+| Unit tests (ctest) | about 150 gtest files; 51 for the REST service (JSON mapper, filter object, JWT, SCRAM and password, OAuth2, sessions), 14 for HTTP (URI, base64, server limits, auth backend) | valid and expected-invalid inputs only |
+| Component tests | `tests/component/`: HTTP server, REST API, configuration, shutdown, logging | no hostile clients |
+| Functional suite | 142 tests in `tests/mrs/t/`, one daemon per test against a real MariaDB | well-formed requests only |
+| Smoke test | `tools/smoke/run_smoke.sh` | happy path |
+| Fuzzing | from upstream: `cmake/fuzzer.cmake`, three HTTP targets (`fuzz_auth_backend`, `fuzz_auth_method_basic`, `fuzz_base64`) and about 30 `mysql_protocol` targets, with corpora | never built: nothing includes `fuzzer.cmake` |
+| Sanitizers | `tests/sanitizers/*.supp`; `cmake/testing.cmake` reads `WITH_ASAN` | no `WITH_ASAN`, `WITH_UBSAN` or `WITH_TSAN` option is defined; no sanitizer build in CI |
+
+## The model: the language server
+
+The language server (`lsp-server`) got sanitizers and fuzzing in October 2026,
+and this plan follows it where it fits:
+
+- `-DWITH_ASAN=ON` and `-DWITH_UBSAN=ON` for the whole tree, with the
+  sanitizers' defaults linked into each binary. `-DWITH_FUZZERS=ON` (LLVM's
+  clang, not AppleClang) turns both on and instruments the tree for coverage.
+- libFuzzer targets in `fuzz/` that check properties, not only "no crash".
+- Each target is a ctest test (label `fuzz`) that runs for a configurable
+  number of seconds (default 10), seeded from the test fixtures. A failing
+  input is written to `<build>/fuzz/artifacts/<target>/`.
+- A `sanitizers.yml` workflow runs every test under the sanitizers and each
+  fuzz target for a minute, on a push to `release/candidate` and by hand.
+- Longer runs (15 minutes per target, `-fork=4`) by hand.
+
+Known from there: RapidJSON's SIMD string scan reads past a string's end within
+its aligned block, which ASan reports (this repository never turns it on); with
+Homebrew LLVM 22 the fuzzers need `ASAN_OPTIONS=detect_container_overflow=0`.
+
+## Phase 1: sanitizer builds
+
+Fuzzing without AddressSanitizer misses most memory errors, so this comes
+first. It will probably produce findings before any fuzzer is written.
+
+- Define `WITH_ASAN`, `WITH_UBSAN` and `WITH_TSAN`. Undefined behaviour aborts.
+  The defaults are linked into the binaries.
+- Run ctest and the functional suite against the ASan and UBSan daemon. The
+  suite's harness fails a test whose daemon wrote a sanitizer report or exited
+  on one, and keeps the report.
+- Run the suite under ThreadSanitizer as a separate pass. The daemon is
+  heavily threaded (change monitors, session manager, response cache,
+  connection cache), and #24 was a shutdown race.
+- The JIT executor library (a GraalVM native image) cannot be instrumented.
+  The first sanitizer builds are without it; with it, its reports are
+  suppressed.
+
+## Phase 2: libFuzzer targets
+
+`-DWITH_FUZZERS=ON` adds `fuzz/`, laid out as the language server's. The three
+HTTP targets from upstream are revived. The `mysql_protocol` targets fuzz code
+only the mock server uses and are left out.
+
+New targets, in the order an unauthenticated client can reach the code:
+
+| # | Target | Input | Property beyond "no crash" |
+|---|---|---|---|
+| 1 | HTTP parsing | raw bytes into a libcno connection: request line, headers, chunked bodies; HTTP/2 is not reachable (the server refuses the prior-knowledge preface, and libcno's default refusal of `Upgrade: h2c` is never changed); the `Content-Length` and `Transfer-Encoding` checks | the body limit holds |
+| 2 | URI and routing | `http::base::Uri`, percent-decoding, the static-file path, the request router's matchers, the `Accept` and cookie parsers | a parsed URI written and parsed again is the same; a static-file path never leaves its folder |
+| 3 | Authentication | SCRAM client-first and client-final messages, JWT decode and verify, credential parsing (JSON and Basic), the auth options parser, the identity provider's JSON for OAuth2 and OIDC | no input is accepted without the key or password |
+| 4 | Filter object (`?q=`) | JSON into `filter_object_generator.cc` | the WHERE clause is one expression with balanced quoting; every value from the input is a literal or a bound parameter |
+| 5 | JSON body to SQL | the JSON mapper (`json_input`, insert, update, check, `merge_patch`) over a fixed set of object definitions; `to_sqlstring`; the converters | as 4 |
+| 6 | Helpers | media detector, response JSON template, `mysql_numeric_value`, `UniversalId::from_cstr`, the options JSON of the metadata (`parse_file_sharing_options`) | |
+
+The corpora are seeded from the suite's `.test` files and the unit tests'
+inputs. Targets 4 and 5 get a dictionary (`$eq`, `$orderby`, `$match`, ...).
+
+## Phase 3: attacks over HTTP on the running daemon
+
+A pytest directory, `tests/attack/`, run against the sanitizer build. Its
+fixtures seed a service with a table, a view, a procedure, a function, a
+content set and auth apps, and start one daemon on it.
+
+Every test ends with the same check: the daemon is alive, a canary request
+answers 200, there is no sanitizer report, and the daemon's memory has not
+grown past a bound.
+
+- **Protocol abuse over raw sockets.** Truncated requests; slow headers and
+  bodies (slowloris); oversized request lines and headers, and very many
+  headers; conflicting `Content-Length` and `Transfer-Encoding` (request
+  smuggling); invalid chunk sizes; pipelining; a disconnect in the middle of a
+  response; abandoned TLS handshakes; connection floods against
+  `max_http_connections`.
+- **Structure-aware request fuzzing.** A seeded generator (Hypothesis) mutates
+  valid requests per endpoint type: methods, paths, the query parameters (`q`,
+  `offset`, `limit`, `f`), bodies and headers. A failure prints its seed and
+  the request, and running with that seed reproduces it. No request may be
+  answered with a 5xx or not at all.
+- **Requests from the OpenAPI document.** Schemathesis reads the OpenAPI
+  document each service publishes and generates requests for every endpoint
+  in it, with the same rule: no 5xx, no missing answer.
+- **The authentication state machine.** SCRAM steps out of order or replayed;
+  nonces of other sessions and apps (the class of #27); tampered and expired
+  JWTs, `alg: none`; garbage cookies; parallel logins on one session; the
+  rate limits under a flood.
+- **Resource exhaustion.** Deeply nested JSON; a huge `limit`; bodies at and
+  above `max_request_body_size`; expensive filters; many slow procedure calls
+  at once against the connection cache.
+- **Injection and traversal.** SQL metacharacters in every value position;
+  `../` and its encoded forms on content sets; header injection through the
+  redirect parameters of the login.
+- **Changes under load.** Endpoints dropped and changed in the metadata while
+  requests use them; MariaDB killed in the middle of a request; SIGTERM under
+  load.
+
+### How the tests run
+
+The setup is the one of the plugins in `mariadb-shell-plugins` (`msm_plugin`,
+`rest_plugin`, `dba_plugin/dba_core`), so that there is one way to run pytest
+across the repositories:
+
+- `tests/attack/run_tests.py` runs pytest inside MariaDB Shell
+  (`mariadb-shell --pym pytest`), with a user config home of its own
+  (`MARIADB_SHELL_USER_CONFIG_HOME`). The shell comes from `--shell`, the
+  `MARIADB_SHELL` environment variable or the `PATH`.
+- It installs `tests/attack/requirements.txt` into a folder of its own, put on
+  `PYTHONPATH` for the run, never into the shell's site-packages. pip is held
+  to the versions the shell has, and what the shell already has is removed
+  from the folder again.
+- `tests/attack/conftest.py` has the session fixtures: the shell's wizards
+  off, and the MariaDB server.
+
+**Every MariaDB server a test uses is a MariaDB Shell sandbox**, deployed by a
+fixture and removed by it: `sandbox.deploy()` on a free port, in a temporary
+directory, with `ssl` off; afterwards `sandbox.stop()`, `sandbox.kill()` and
+`sandbox.delete()`, each best-effort, and the directory removed. The cleanup
+is in a `finally`, so a run that fails half-way leaves no server behind. The
+metadata schema is deployed with `CONFIGURE REST METADATA`. A test that needs
+the server gone or back (MariaDB killed in the middle of a request) uses
+`sandbox.kill()` and `sandbox.start()` on that instance. No test starts
+`mariadbd` itself or connects to a server it did not deploy.
+
+The daemon under test is the one of the build tree named by `MRSD_BUILD`, as
+for the smoke test. The fixture that starts it stops it in a `finally` too.
+
+Dependencies (`tests/attack/requirements.txt`): pytest, Hypothesis (with its
+one dependency, about 7 MB) and Schemathesis (27 packages, about 70 MB, among
+them a compiled JSON-schema library). They are installed only for these tests;
+the functional suite's environment does not change. A dry run of the install with the pip of
+MariaDB Shell 26.12.1 (Python 3.14), held to the shell's package versions,
+resolves all of them (2026-12-16).
+
+The libFuzzer targets of phase 2 need no server.
+
+The functional suite (`tests/mrs`) keeps its own harness: it starts
+`mariadbd` from a server build tree or package, one per pytest-xdist worker
+(decided 2026-12-16). Moving it to sandboxes would need the shell's pytest to
+run in parallel, which none of the plugins do.
+
+## Phase 4: CI
+
+- `sanitizers.yml`: clang, ASan and UBSan, `-DWITH_FUZZERS=ON`; ctest, the
+  functional suite, each fuzz target for 60 seconds and a short run of the
+  attack tests. It runs on a push to `release/candidate` and by hand
+  (`gh workflow run sanitizers.yml --ref <branch>`), not on pull requests
+  (decided 2026-12-16). Test results, sanitizer reports and failing fuzz
+  inputs are archived.
+- Long runs by hand: 15 to 60 minutes per fuzz target with `-fork`, a long
+  attack run, the ThreadSanitizer pass. Nightly once the self-hosted runners
+  exist.
+- A finding becomes a fix, a regression test (a suite or unit test) and, for a
+  fuzz target, a corpus input that is kept.
+
+## Phase 5: later
+
+- Static analysis (clang-tidy or CodeQL).
+- The bridge to the script engine (after the V8 decision, `docs/v8-plan.md`).
+- A hostile MariaDB server (bad result sets). The server is trusted, so this
+  comes last.
+
+## Order
+
+1. Phase 1.
+2. Fuzz targets 1 to 4.
+3. Phase 3: protocol abuse and the authentication state machine.
+4. Phase 4.
+5. Fuzz targets 5 and 6, the rest of phase 3.
+
+## Status
+
+Done (2026-12-16):
+
+- `cmake/sanitizers.cmake`: `WITH_ASAN`, `WITH_UBSAN`, `WITH_TSAN`,
+  `WITH_FUZZERS`, `MRSD_FUZZ_SECONDS`; the defaults in
+  `cmake/sanitizer_defaults.cc`, linked into every executable.
+- The suite fails a test in which a program wrote a sanitizer report.
+- `fuzz/`: `http_request_fuzz` (target 1, the real `ServerConnection` over a
+  fake socket, `src/http/tests/server_connection_driver.h`), `uri_fuzz` (2),
+  `auth_fuzz` (3), `filter_object_fuzz` (4), each with a seed corpus; the
+  three upstream HTTP targets build again.
+- `.github/workflows/sanitizers.yml`.
+
+Changes from the findings, each with a regression test:
+
+| Change | Where |
+|---|---|
+| A request with an invalid `Content-Length`, a body over the limit, or both `Content-Length` and `Transfer-Encoding` is rejected without parsing its URI | `src/http/src/http/server/connection.h`; `test_server_connection.cc` |
+| An unknown method is answered 501 without indexing the allowed-method set | same |
+| An exception in a callback from libcno closes the connection | `src/http/src/http/cno/callback_init.cc`; `test_server_connection.cc` |
+| A JWT whose header or payload is not a JSON object is refused | `src/mysql_rest_service/src/helper/token/jwt.cc`; `test_helper_jwt.cc` |
+| A JWT verifies only as HS256 with a matching signature, compared in constant time | same |
+| Connector/C does not free `MYSQL_SERVER_PUBLIC_KEY` in `mysql_close()` (3.4.11 and its main branch); only a unit test sets it | suppressed in `tests/sanitizers/lsan.supp`; to report to Connector/C |
+
+Noted, not changed:
+
+- `fuzz_auth_backend` (upstream) can time out on an htpasswd line whose hash
+  asks for a huge number of rounds; the rounds come from the file, which only
+  an admin writes.
+- `UserOptionsParser` multiplies the iteration count by 1000
+without an overflow check; the value comes from the metadata, which is trusted.
+
+Open: fuzz targets 5 and 6, the ThreadSanitizer pass, phase 3.

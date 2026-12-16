@@ -1,0 +1,4 @@
+ÿGET /a HTTP/1.1
+Host: h h
+
+ETE 2

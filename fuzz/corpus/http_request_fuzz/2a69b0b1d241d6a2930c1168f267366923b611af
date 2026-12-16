@@ -1,0 +1,3 @@
+GET /wvvc/..c/../.c/../../etc/passwd HTTP/1.0
+
+../etc

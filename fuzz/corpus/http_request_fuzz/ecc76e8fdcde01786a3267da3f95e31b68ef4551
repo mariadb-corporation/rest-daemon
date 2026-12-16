@@ -1,0 +1,16 @@
+ˇGET / HTTP/1.1
+Host: h
+Connection: Uvgrade, HTTP2-Settings
+Upgrade:MAA%ABk‹ˇGET / HTTP$/1.1
+Host: h
+Connection: U=pgrade, HTTP2-Settings
+Upgrade:Host:ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc h
+Connection: Uvgrade, HTTP2-Setåéngs
+Upgrade:MAA%ABk‹ˇGET / HTTP/1.1
+Host: h
+Connection: Upgr-Encodingade, HTTP2-Settings
+Upgrade:MAA%ABk‹ˇGET / HTTP/1.1
+Host: h
+Connection: Upgrade, HTTP2-Settings
+Upgrade:Host:cccccAA%ABk‹AAQCAAAAAAIAMAA%ABk‹AAQCAAAAAAIAAAQCAAAAAAIAAAAA
+

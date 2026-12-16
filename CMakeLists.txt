@@ -87,6 +87,7 @@ SET(CMAKE_POSITION_INDEPENDENT_CODE ON)
 OPTION(WITH_UNIT_TESTS "Build the unit and component tests" OFF)
 
 INCLUDE(cmake/compat/build_env.cmake)
+INCLUDE(cmake/sanitizers.cmake)
 INCLUDE(cmake/compat/fileutils.cmake)
 INCLUDE(cmake/compat/configure_checks.cmake)
 # the client library: MariaDB Connector/C, as the MySQL::client target
@@ -157,6 +158,7 @@ INSTALL(FILES ${CMAKE_SOURCE_DIR}/packaging/sample.conf
 
 INCLUDE(cmake/set_rpath.cmake)
 INCLUDE(cmake/testing.cmake)  # does not enable testing
+INCLUDE(cmake/fuzzer.cmake)
 INCLUDE(cmake/configure.cmake)
 INCLUDE(cmake/Plugin.cmake)
 INCLUDE(cmake/install_macros.cmake)
@@ -176,6 +178,9 @@ ADD_SUBDIRECTORY(src)
 
 IF(WITH_UNIT_TESTS)
   ADD_SUBDIRECTORY(tests)
+ENDIF()
+IF(WITH_FUZZERS)
+  ADD_SUBDIRECTORY(fuzz)
 ENDIF()
 
 # ---------------------------------------------------------------------------

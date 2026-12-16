@@ -84,3 +84,8 @@ leak:ndb_sign_keys
 # Originally reported in "Bug#37977799 Memory leak issue with
 #   router.app_specific_metadata_v_latest test on asan build"
 leak:Source*buildSource
+# restd: Connector/C (3.4.11, and its main branch of 2026-11-26) never frees
+# MYSQL_SERVER_PUBLIC_KEY: mysql_close_options() leaves out
+# options.extension->server_public_key. restd never sets it; only the
+# set_and_get test of routertest_router_mysql_session does.
+leak:MysqlSessionOptionTest_set_and_get_Test<mysqlrouter::impl::Option<(mysql_option)35

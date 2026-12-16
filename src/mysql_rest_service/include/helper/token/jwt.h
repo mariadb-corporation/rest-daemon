@@ -47,7 +47,12 @@ class Jwt {
   using Document = rapidjson::Document;
 
  public:
-  Jwt() {}
+  // restd: header_ and payload_ are always JSON objects (the getters read
+  // their members); create() refuses anything else
+  Jwt() {
+    header_.SetObject();
+    payload_.SetObject();
+  }
 
   static void parse(const std::string &token, JwtHolder *out);
   static Jwt create(const JwtHolder &holder);

@@ -165,7 +165,14 @@ add_googletest_file(test_server_limits.cc
   LIB_DEPENDS http_server_lib
   )
 
-IF(LIBFUZZER_COMPILE_FLAGS)
+# restd: requests through ServerConnection on a fake socket
+# (server_connection_driver.h, also used by fuzz/http_request_fuzz.cc)
+add_googletest_file(test_server_connection.cc
+  MODULE http
+  LIB_DEPENDS http_server_lib test-helpers harness-library
+  )
+
+IF(WITH_FUZZERS)
   ## http_auth_backend
   MYSQL_ADD_EXECUTABLE(routertest_fuzz_http_auth_backend
     fuzz_auth_backend.cc

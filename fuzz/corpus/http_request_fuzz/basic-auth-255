@@ -1,0 +1,4 @@
+ÿGET /svc/authentication/login HTTP/1.1
+Host: h
+Authorization: Basic dXNlcjpwYXNz
+

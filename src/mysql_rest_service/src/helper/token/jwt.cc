@@ -25,6 +25,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
+#include <openssl/crypto.h>
 #include <openssl/hmac.h>
 #include <cassert>
 #include <iostream>
@@ -88,13 +89,16 @@ const std::string kHeaderClaimType{"typ"};
 Jwt Jwt::create(const JwtHolder &holder) {
   Jwt result;
 
-  if (!helper::json::text_to(&result.header_, holder.header))
-    throw Error("JWT header is not JSON");
-  auto header_keys = get_payload_names(result.header_);
-  if (!helper::json::text_to(&result.payload_, holder.payload))
-    throw Error("JWT payload is not JSON");
+  // restd: both must be JSON objects (see Jwt()): the claims are read as
+  // their members
+  if (!helper::json::text_to(&result.header_, holder.header) ||
+      !result.header_.IsObject())
+    throw Error("JWT header is not a JSON object");
+  if (!helper::json::text_to(&result.payload_, holder.payload) ||
+      !result.payload_.IsObject())
+    throw Error("JWT payload is not a JSON object");
 
-  header_keys = get_payload_names(result.header_);
+  auto header_keys = get_payload_names(result.header_);
   if (!mysql_harness::utility::container::has(header_keys,
                                               kHeaderClaimAlgorithm))
     throw Error("JWT header doesn't specifies the algorithm");
@@ -117,6 +121,7 @@ Jwt Jwt::create(const std::string &algorithm, Document &payload) {
   Jwt result;
   // No other supported.
   assert(algorithm == "HS256" || algorithm == "none");
+  if (!payload.IsObject()) return {};  // restd: see Jwt()
   result.header_.SetObject();
   doc_set_member(result.header_, kHeaderClaimType, "JWT");
   doc_set_member(result.header_, kHeaderClaimAlgorithm, algorithm);
@@ -188,22 +193,20 @@ std::string encode_HS256(const std::string &secret,
 }
 
 bool Jwt::verify(const std::string &secret) const {
-  if (get_header_claim_algorithm() == "none") return true;
+  // restd: only an HS256 token with its signature verifies; an unsigned
+  // ("none") token or any other algorithm does not, whatever the caller
+  // checked before. The signature is compared in constant time.
+  if (get_header_claim_algorithm() != "HS256") return false;
   if (signature_.empty()) return false;
 
-  // This class only supports HS256 !
-  if (get_header_claim_algorithm() != "HS256") return false;
   auto message = holder_.parts[0] + "." + holder_.parts[1];
   auto result = encode_HS256(secret, message);
 
-  if (result.length() != holder_.signature.length()) return false;
+  if (result.empty() || result.length() != holder_.signature.length())
+    return false;
 
-  for (unsigned int i = 0; i < result.length(); ++i)
-    if (result[i] != holder_.signature[i]) {
-      return false;
-    }
-
-  return true;
+  return CRYPTO_memcmp(result.data(), holder_.signature.data(),
+                       result.length()) == 0;
 }
 
 std::string Jwt::sign(const std::string &secret) const {

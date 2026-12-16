@@ -1,0 +1,23 @@
+ÿPOST /svc/n HTTP/1.1
+Host: h
+Transfer-Encoding:1.1
+HoTransfer-Encoding:1.1
+Host: h
+Transfer-Encoding: H0
+st: h
+Transfer-Encoding: H0
+
+EAlD ed
+
+1D ed
+
+hullo
+ H0
+
+EAlD ed
+
+1D ed
+
+hullo
+0
+

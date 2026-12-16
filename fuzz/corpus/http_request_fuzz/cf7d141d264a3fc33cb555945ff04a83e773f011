@@ -1,0 +1,18 @@
+ÿGET /a HTTP/1.0
+Host: h
+
+GET /b HTTP/1.1
+Host: h
+
+DELETE /c HTTP/1.1
+HostGEet: h
+
+GET /b HTTP/1.1
+Host: h
+
+DELETE /c HTTP/1.1
+HostGEet: h
+Content-Leng: 0
+
+Content-Leng: 0
+

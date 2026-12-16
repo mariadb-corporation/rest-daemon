@@ -28,6 +28,7 @@
 #include "http/cno/callback_init.h"
 
 #include <cstdio>
+#include <exception>
 
 namespace http::cno {
 
@@ -35,19 +36,40 @@ CnoInterface *get_cno(void *cb_data) {
   return reinterpret_cast<CnoInterface *>(cb_data);
 }
 
-int on_writev(void *cb_data, const struct cno_buffer_t *buffer, size_t count) {
-  return get_cno(cb_data)->on_cno_writev(buffer, count);
+namespace {
+
+// restd: libcno is C and calls these from cno_consume() and cno_write_*();
+// an exception unwinding through it ends the process. Turn it into a libcno
+// error instead: the connection reports an I/O error and closes.
+template <class F>
+int guarded(F f) noexcept {
+  try {
+    return f();
+  } catch (const std::exception &e) {
+    return CNO_ERROR(ASSERTION, "exception in a callback: %s", e.what());
+  } catch (...) {
+    return CNO_ERROR(ASSERTION, "exception in a callback");
+  }
 }
 
-int on_close(void *cb_data) { return get_cno(cb_data)->on_cno_close(); }
+}  // namespace
+
+int on_writev(void *cb_data, const struct cno_buffer_t *buffer, size_t count) {
+  return guarded(
+      [&] { return get_cno(cb_data)->on_cno_writev(buffer, count); });
+}
+
+int on_close(void *cb_data) {
+  return guarded([&] { return get_cno(cb_data)->on_cno_close(); });
+}
 
 int on_stream_start(void *cb_data, uint32_t id) {
-  return get_cno(cb_data)->on_cno_stream_start(id);
+  return guarded([&] { return get_cno(cb_data)->on_cno_stream_start(id); });
 }
 
 int on_stream_end(void *cb_data, uint32_t id, uint32_t /*code*/,
                   enum CNO_PEER_KIND) {
-  return get_cno(cb_data)->on_cno_stream_end(id);
+  return guarded([&] { return get_cno(cb_data)->on_cno_stream_end(id); });
 }
 
 int on_flow_increase(void * /*cb_data*/, uint32_t /*id*/) { return 0; }
@@ -57,7 +79,8 @@ int on_message_head(void *cb_data, uint32_t id,
   //  cb_data,
   //         (int)id, (int)msg->method.size, msg->method.data,
   //         (int)msg->path.size, msg->path.data);
-  return get_cno(cb_data)->on_cno_message_head(id, msg);
+  return guarded(
+      [&] { return get_cno(cb_data)->on_cno_message_head(id, msg); });
 }
 
 int on_message_push(void * /*cb_data*/, uint32_t /*id*/,
@@ -66,11 +89,13 @@ int on_message_push(void * /*cb_data*/, uint32_t /*id*/,
 }
 
 int on_message_data(void *cb_data, uint32_t id, const char *data, size_t size) {
-  return get_cno(cb_data)->on_cno_message_body(id, data, size);
+  return guarded(
+      [&] { return get_cno(cb_data)->on_cno_message_body(id, data, size); });
 }
 
 int on_message_tail(void *cb_data, uint32_t id, const struct cno_tail_t *tail) {
-  return get_cno(cb_data)->on_cno_message_tail(id, tail);
+  return guarded(
+      [&] { return get_cno(cb_data)->on_cno_message_tail(id, tail); });
 }
 
 int on_frame(void * /*cb_data*/, const struct cno_frame_t *) { return 0; }
@@ -79,7 +104,9 @@ int on_frame_send(void * /*cb_data*/, const struct cno_frame_t *) { return 0; }
 
 int on_pong(void * /*cb_data*/, const char[8]) { return 0; }
 
-int on_settings(void *cb_data) { return get_cno(cb_data)->on_settings(); }
+int on_settings(void *cb_data) {
+  return guarded([&] { return get_cno(cb_data)->on_settings(); });
+}
 
 int on_upgrade(void * /*cb_data*/, uint32_t /*id*/) { return 0; }
 

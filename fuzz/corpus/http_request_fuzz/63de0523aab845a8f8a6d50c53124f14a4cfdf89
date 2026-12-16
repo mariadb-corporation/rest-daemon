@@ -1,0 +1,12 @@
+ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿGET / HTTP/1.1
+Host: h
+Connection: Upgrade, HTTP2-Setting
+Connection: Up
+Connection:0 UpgraÿÿGET /HTTP/1.1
+Host: h
+Connection: Upgrade, HTTP2-Setting
+Connection: Up
+Connection:0 Upgrade, HTTP2-Settion: Up
+Connection:0 Upgrade, HTTP2-SettinAIAAA2-Settinction: Up
+Connection:0 Upgrade, HTTP2-SettinAIAAAAAA
+

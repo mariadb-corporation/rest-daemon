@@ -105,9 +105,13 @@ class owned_buffer {
     data_size_ = 0;
   }
 
+  // restd: what was sent is dropped from the front; once all of it is sent,
+  // the whole buffer is free again
   owned_buffer &operator+=(size_t n) {
-    data_movable_ = data_movable_ + n;
-    data_size_ = data_size_ > n ? data_size_ - n : 0;
+    n = std::min(n, data_size_);
+    data_movable_ += n;
+    data_size_ -= n;
+    if (data_size_ == 0) data_movable_ = buffer_.get();
     return *this;
   }
 
@@ -116,12 +120,17 @@ class owned_buffer {
   }
 
  public:  // Other methods
-  size_t space_left() const { return buffer_size_ - data_size_; }
+  // restd: the space after the data still to send (data() + size()), not
+  // buffer_size_ - size(): after a partial send the data starts further in
+  size_t space_left() const {
+    return buffer_size_ - static_cast<size_t>(data_movable_ - buffer_.get()) -
+           data_size_;
+  }
   bool empty() const { return 0 == data_size_; }
 
   size_t write(const uint8_t *source, size_t source_size) {
     const auto bytes_to_copy = std::min(source_size, space_left());
-    memcpy(buffer_.get() + data_size_, source, bytes_to_copy);
+    memcpy(data_movable_ + data_size_, source, bytes_to_copy);
     data_size_ += bytes_to_copy;
 
     return bytes_to_copy;

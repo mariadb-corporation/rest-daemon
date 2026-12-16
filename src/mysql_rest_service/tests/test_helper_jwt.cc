@@ -69,8 +69,28 @@ TEST(Jwt, verivy_payload_marked_none) {
   auto jwt = helper::Jwt::create(holder);
   ASSERT_TRUE(jwt.is_valid());
 
-  // The payload is valid, because alg is set to none.
-  ASSERT_TRUE(jwt.verify("secret"));
+  // restd: the token is valid, but an unsigned token never verifies
+  ASSERT_FALSE(jwt.verify("secret"));
+}
+
+// restd: a header or payload that is JSON but not an object is refused
+TEST(Jwt, header_not_an_object_is_refused) {
+  for (const char *token : {"MjI0.e30",            // header: 224
+                            "WzEsMl0.e30",         // header: [1,2]
+                            "InN0ciI.e30",         // header: "str"
+                            "bnVsbA.e30"}) {       // header: null
+    SCOPED_TRACE(token);
+    helper::JwtHolder holder;
+    helper::Jwt::parse(token, &holder);
+    ASSERT_THROW(helper::Jwt::create(holder), std::exception);
+  }
+}
+
+TEST(Jwt, payload_not_an_object_is_refused) {
+  helper::JwtHolder holder;
+  //  {"alg":"HS256","typ":"JWT"} . [1]
+  helper::Jwt::parse("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.WzFd.AAAA", &holder);
+  ASSERT_THROW(helper::Jwt::create(holder), std::exception);
 }
 
 TEST(Jwt, generate_token) {

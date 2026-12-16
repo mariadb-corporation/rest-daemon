@@ -1,0 +1,70 @@
+(ÿGET / HTTP/1.1
+Host: h
+Conn: Uc
+HTTP: h
+kAt: h
+Conn: Uc
+HTTP: h
+kAAQC: h2c
+HTTP: h
+CCongsectn: Uc
+HTTP: h
+kAAQC: h2c
+HTTP: h
+CConAQC: h2c
+HTTP: h
+CCongsectn: Uc
+HTTP: h
+kAAQC: h2c
+HTTP: h
+CCongs: AAkA AAMAAABkAAQCAAKKKKKAAAAIAA h
+Conn: Uc
+HTTP: h
+kAt:Uc
+HTTP: h
+kAAQC: h2c
+HTTP: h
+CConAQC: h2c
+HTTP: h
+CCongsectn: Uc
+HTTP: h
+kAAQC: h2c
+HTTP: h
+CCongs: AAk h
+Conn: Uc
+HTTP: h
+kAAQC: h2c
+HTTP: h
+CCongsectn: Uc
+HTTP: h
+kAAQC: h2c
+HTTP: h
+CConAQC: h2c
+HTTP: h
+CCongsectn: Uc
+HTTP: h
+kAAQC: h2c
+HTTP: h
+CCongs: AAkA AAMAAABkAAQCAAKKKKKAAAAIAAúÿ
+Host: h
+Conn: Uc
+HTTP: h
+kAt:0h
+Conn: Uc
+HTTP: úÿ
+Host: h
+Conn: Uc
+HTTP: h
+kAt:0h
+Conn: Uc
+HTTP: h
+kAAQC: h2c
+HTTP: h
+CCongsectn: Uc
+HTTP: hHTTP: h
+CCongsectn: Uc
+HTTP: h
+kAAQC: h2c
+HTTP: h
+CCongs: AAkA AAMÿÿAAA
+

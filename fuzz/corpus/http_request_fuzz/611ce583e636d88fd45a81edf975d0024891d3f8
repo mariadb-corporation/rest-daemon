@@ -1,0 +1,10 @@
+ÿGET /a%2e%2e HTTP/1.1
+Host: h
+
+GET /b HTTP/1.1
+Host: h
+
+DELETE /c HTTP/1.1
+nt-Length: 0
+
+‚

@@ -1,0 +1,9 @@
+ÿPOST /svc/n HTTP/1.1
+Host: h
+Transfer-Encoding: HEAD ed
+
+1D ed
+
+hello
+0
+

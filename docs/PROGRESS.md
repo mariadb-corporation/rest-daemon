@@ -1041,3 +1041,17 @@ See `.claude/PROJECT_CONTEXT.md` (`/read-checkpoint`), kept up to date by `/chec
   against SCRAM's stored key; SDK `mechanism` option in mariadb-shell-plugins; the
   `mariadb-rest-service-authorization` skill in ai-plugins describes it. First release
   with it: 26.12.0 (`VERSION`).
+
+### 2026-12-16: session 15 (sanitizers, fuzzing, hardening)
+
+- Plan for resilience testing, modelled on the language server's: `docs/fuzzing-plan.md`.
+  Sanitizer builds (`WITH_ASAN`, `WITH_UBSAN`, `WITH_TSAN`), libFuzzer targets in `fuzz/`
+  (`WITH_FUZZERS`), the suite failing on sanitizer reports, `sanitizers.yml` (#31).
+- Found by the fuzzers and fixed with regression tests (#31): rejected requests no longer
+  parse an invalid URI; an unknown method gets 501 without an out-of-range index; libcno
+  callbacks catch exceptions; JWTs whose header or payload is not an object are refused,
+  and `verify()` accepts only signed HS256 tokens; `owned_buffer` writes after the data
+  still to send. A Connector/C leak is suppressed.
+- Connections keep backslash escapes on when the server's global `sql_mode` has
+  `NO_BACKSLASH_ESCAPES` (#32), confirmed live on a shell sandbox first; suite test
+  `sql_mode_no_backslash_escapes`.

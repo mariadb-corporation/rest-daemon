@@ -1,0 +1,5 @@
+ÿGET /a HTTP/1.1
+Host: h
+
+,,,ET /b HTTP/1.1
+

@@ -1,0 +1,6 @@
+)GET /a HTTP/1.1
+Host: h
+
+GÿÿÿÿýÿÿÿÿET /b HTTP/1.1
+Host:e//-Length: 0
+
