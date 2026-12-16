@@ -1,0 +1,2 @@
+{"$match":{"$params":["c1"], "$against":{"$expr":"q1",
+                      "$modifier":""}}}

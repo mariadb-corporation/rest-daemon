@@ -86,6 +86,9 @@ wait for each other. The scripts work like MariaDB Shell's installers.
 | `RESTD_DEPS_DIR` | where `WITH_JIT_EXECUTOR` puts GraalVM, Maven and the Graal sources (`../restd-deps`) |
 | `WITH_UNIT_TESTS` | build the unit tests and the test tools (`OFF`) |
 | `WITH_COMPONENT_TESTS` | build the component tests, needs `WITH_UNIT_TESTS` (`OFF`) |
+| `WITH_ASAN`, `WITH_UBSAN`, `WITH_TSAN` | build the whole tree with AddressSanitizer, UndefinedBehaviorSanitizer (both may be on) or ThreadSanitizer, for testing; see [Testing](#testing) (`OFF`) |
+| `WITH_FUZZERS` | build the libFuzzer targets of `fuzz/` as ctest tests (label `fuzz`); LLVM's clang only, needs `WITH_UNIT_TESTS`, turns on `WITH_ASAN` and `WITH_UBSAN` (`OFF`) |
+| `MRSD_FUZZ_SECONDS` | how long each fuzz test runs (`10`) |
 | `VCPKG_MANIFEST_FEATURES` | `icu`: ICU from vcpkg too, instead of the system's |
 | `OPENSSL_ROOT_DIR`, `ICU_ROOT` | where to find OpenSSL / ICU, if not in a default location |
 | `INSTALL_GIT_HOOKS` | link the hooks in `.githooks/` into the clone at configure time (`ON`) |
@@ -431,6 +434,25 @@ to run serially). `-k <test>` runs single tests and `--record` rewrites the
 On Windows, use `venv\Scripts\python`, put the DLL directories and a `perl` on
 `PATH` (Git for Windows' `usr\bin` has one), and expect the tests' `exec`
 commands to run through `cmd.exe`, as they do under mtr.
+
+**Sanitizers**: `-DWITH_ASAN=ON -DWITH_UBSAN=ON` (clang or GCC; MSVC has
+AddressSanitizer only) or `-DWITH_TSAN=ON` builds every target with the
+sanitizers, in a build directory of its own and without the JIT executor
+library (`-DWITH_JIT_EXECUTOR=OFF`, no `MRS_JIT_EXECUTOR_LIB`), which cannot be
+instrumented. Undefined behaviour aborts, and leaks are reported, also on
+macOS with LLVM's clang (not with Xcode's). CTest and the functional suite then
+run under them; the suite fails a test in which any program it ran (restd, the
+keyring tool, the REST client) wrote a sanitizer report, and shows the report.
+
+**Fuzzing**: `-DWITH_FUZZERS=ON` with LLVM's clang (on macOS Homebrew's
+`llvm`; Xcode's clang has no libFuzzer) builds the targets of `fuzz/` (raw HTTP
+requests into the server connection, URIs, the authentication parsers, the
+`?q=` filter) and upstream's three HTTP targets. Each is a ctest test that runs
+for `MRSD_FUZZ_SECONDS`, seeded from `fuzz/corpus/<target>`:
+`ctest --test-dir <build> -L fuzz`. A failing input is written to
+`artifacts/<target>/` in its build folder (`<build>/fuzz/` for the targets of
+`fuzz/`); the target replays it when given the file
+(`runtime_output_directory/<target> <file>`). See `docs/fuzzing-plan.md`.
 
 **Smoke test** (`tools/smoke/run_smoke.sh`): starts `mariadbd`, deploys the
 metadata schema with MariaDB Shell's `CONFIGURE REST METADATA` (shell 26.10.2

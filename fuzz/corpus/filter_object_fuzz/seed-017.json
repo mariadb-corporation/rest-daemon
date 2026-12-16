@@ -1,0 +1,1 @@
+{"$match":{"$params":["name"],"$against":{"$expr":"word","$modifier":"IN BOOLEAN MODE"}}}

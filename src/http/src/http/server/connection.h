@@ -221,6 +221,14 @@ class ServerConnection : public http::base::Connection<Socket> {
     first_request_ = false;
     const auto method_pos =
         base::method::from_string_to_post(cno::to_string(msg->method));
+    // restd: a method the server doesn't know is Unknown, which as a position
+    // is out of range for the shift and for the allowed-methods bitset
+    // (undefined behaviour); such a request gets 501 like a method that isn't
+    // allowed.
+    const bool known_method = method_pos <= base::method::Pos::_LAST;
+    const auto method_key =
+        known_method ? static_cast<base::method::key_type>(1 << method_pos)
+                     : base::method::key_type{0};
 
     http::base::Headers input_headers;
     const auto path = cno::to_string(msg->path);
@@ -237,11 +245,15 @@ class ServerConnection : public http::base::Connection<Socket> {
       update_body_related_header(header_name, header_value, body_headers);
       input_headers.add(std::move(header_name), std::move(header_value));
     }
+    // restd: the rejections below reply without the request's URI, as the
+    // one for a method that isn't allowed does: parsing the path can throw
+    // (mysqlrouter::URIError, e.g. for "/%zz"), and an exception here, outside
+    // the try below, leaves libcno's callback and ends the process.
     if (body_headers.has_transfer_encoding && body_headers.has_content_length) {
       connection_handler_->log_invalid_request_body_headers_rejection(
           "both Content-Length and Transfer-Encoding are present");
-      ServerRequest(this, session_id, (base::method::key_type)(1 << method_pos),
-                    path, std::move(input_headers))
+      ServerRequest(this, session_id, method_key,
+                    "", std::move(input_headers))
           .send_reply(base::status_code::BadRequest);
       Parent::keep_alive_ = false;
       return 1;
@@ -250,8 +262,8 @@ class ServerConnection : public http::base::Connection<Socket> {
     if (body_headers.invalid_content_length) {
       connection_handler_->log_invalid_request_body_headers_rejection(
           "invalid Content-Length");
-      ServerRequest(this, session_id, (base::method::key_type)(1 << method_pos),
-                    path, std::move(input_headers))
+      ServerRequest(this, session_id, method_key,
+                    "", std::move(input_headers))
           .send_reply(base::status_code::BadRequest);
       Parent::keep_alive_ = false;
       return 1;
@@ -263,15 +275,15 @@ class ServerConnection : public http::base::Connection<Socket> {
         *body_headers.content_length > max_request_body_size) {
       connection_handler_->log_max_request_body_size_rejection(
           max_request_body_size, body_headers.content_length);
-      ServerRequest(this, session_id, (base::method::key_type)(1 << method_pos),
-                    path, std::move(input_headers))
+      ServerRequest(this, session_id, method_key,
+                    "", std::move(input_headers))
           .send_reply(base::status_code::PayloadTooLarge);
       Parent::keep_alive_ = false;
       return 1;
     }
 
-    if (!(*Parent::allowed_method_)[method_pos]) {
-      ServerRequest(this, session_id, (base::method::key_type)(1 << method_pos),
+    if (!known_method || !(*Parent::allowed_method_)[method_pos]) {
+      ServerRequest(this, session_id, method_key,
                     "", std::move(input_headers))
           .send_error(base::status_code::NotImplemented);
       return 1;
@@ -281,7 +293,7 @@ class ServerConnection : public http::base::Connection<Socket> {
     try {
       auto pair = sessions_.try_emplace(
           session_id, this, session_id,
-          (base::method::key_type)(1 << method_pos), path,
+          method_key, path,
           std::move(input_headers), max_request_body_size);
 
       char buffer[90];
@@ -292,7 +304,7 @@ class ServerConnection : public http::base::Connection<Socket> {
           "Content-Type", "text/html; charset=ISO-8859-1");
 
     } catch (...) {
-      ServerRequest(this, session_id, (base::method::key_type)(1 << method_pos),
+      ServerRequest(this, session_id, method_key,
                     "", std::move(input_headers))
           .send_error(base::status_code::BadRequest);
       return 1;

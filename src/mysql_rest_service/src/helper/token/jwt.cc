@@ -88,13 +88,17 @@ const std::string kHeaderClaimType{"typ"};
 Jwt Jwt::create(const JwtHolder &holder) {
   Jwt result;
 
-  if (!helper::json::text_to(&result.header_, holder.header))
-    throw Error("JWT header is not JSON");
-  auto header_keys = get_payload_names(result.header_);
-  if (!helper::json::text_to(&result.payload_, holder.payload))
-    throw Error("JWT payload is not JSON");
+  // restd: both must be JSON objects; the claims are read as members, and
+  // the members of any other value are garbage (a header of "224" crashed
+  // the daemon)
+  if (!helper::json::text_to(&result.header_, holder.header) ||
+      !result.header_.IsObject())
+    throw Error("JWT header is not a JSON object");
+  if (!helper::json::text_to(&result.payload_, holder.payload) ||
+      !result.payload_.IsObject())
+    throw Error("JWT payload is not a JSON object");
 
-  header_keys = get_payload_names(result.header_);
+  auto header_keys = get_payload_names(result.header_);
   if (!mysql_harness::utility::container::has(header_keys,
                                               kHeaderClaimAlgorithm))
     throw Error("JWT header doesn't specifies the algorithm");
@@ -133,7 +137,7 @@ Jwt Jwt::create(const std::string &algorithm, Document &payload) {
 }
 
 std::string Jwt::get_header_claim_algorithm() const {
-  if (!header_.HasMember(kHeaderClaimAlgorithm.c_str())) return {};
+  if (!header_.IsObject() || !header_.HasMember(kHeaderClaimAlgorithm.c_str())) return {};
   const auto &value = header_[kHeaderClaimAlgorithm.c_str()];
 
   if (!value.IsString()) return {};
@@ -142,7 +146,7 @@ std::string Jwt::get_header_claim_algorithm() const {
 }
 
 std::string Jwt::get_header_claim_type() const {
-  if (!header_.HasMember(kHeaderClaimType.c_str())) return {};
+  if (!header_.IsObject() || !header_.HasMember(kHeaderClaimType.c_str())) return {};
   const auto &value = header_[kHeaderClaimType.c_str()];
 
   if (!value.IsString()) return {};
@@ -152,6 +156,7 @@ std::string Jwt::get_header_claim_type() const {
 
 std::vector<std::string> Jwt::get_payload_names(const Value &v) {
   std::vector<std::string> result;
+  if (!v.IsObject()) return result;  // restd: MemberCount() needs an object
   result.reserve(v.MemberCount());
 
   for (auto field : helper::json::member_iterator(v)) {
@@ -166,7 +171,7 @@ std::vector<std::string> Jwt::get_payload_claim_names() const {
 }
 
 const Jwt::Value *Jwt::get_payload_claim_custom(const std::string &name) const {
-  if (!payload_.HasMember(name.c_str())) return {};
+  if (!payload_.IsObject() || !payload_.HasMember(name.c_str())) return {};
   const auto &value = payload_[name.c_str()];
 
   return &value;

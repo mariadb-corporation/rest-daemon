@@ -23,181 +23,55 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
-INCLUDE(CMakePushCheckState)
+# restd: the libFuzzer targets of a WITH_FUZZERS build (cmake/sanitizers.cmake
+# compiles the whole tree with -fsanitize=fuzzer-no-link and the
+# sanitizers). Upstream probed for old LLVM versions and set LIBFUZZER_* flags
+# per target; the targets that still use IF(LIBFUZZER_COMPILE_FLAGS) (the
+# mysql_protocol ones, which only the mock server's code needs) stay unbuilt.
 
-# Only supported for Clang/llvm
-IF(NOT MY_COMPILER_IS_CLANG)
-  RETURN()
-ENDIF()
-
-# Some of the fuzzed target dependencies are not supported by Xcode.
-IF(APPLE_XCODE)
-  RETURN()
-ENDIF()
-
-# ld.lld: error:
-# /usr/lib64/clang/7.0.1/lib/linux/libclang_rt.fuzzer-x86_64.a
-# (FuzzerLoop.cpp.o): unsupported SHT_GROUP format
-IF(USING_LD_LLD)
-  FOREACH(flag
-      CMAKE_EXE_LINKER_FLAGS
-      CMAKE_MODULE_LINKER_FLAGS
-      CMAKE_SHARED_LINKER_FLAGS
-      )
-    STRING(REPLACE "-fuse-ld=lld" "" ${flag} "${${flag}}")
-    STRING(REPLACE "-Wl,--gdb-index" "" ${flag} "${${flag}}")
-  ENDFOREACH()
-ENDIF()
-
-# check if clang knows about the coverage and trace-pc-guard
+# LIBFUZZER_ADD_TEST(<target> [INITIAL_CORPUS_DIR <dir>]... [DICT <file>]
+#                    [MAX_LEN <bytes>])
 #
-# compiler  | CFLAGS                             | LDFLAGS
-# ----------|------------------------------------|------------------
-# llvm 6.0+ | -fsanitize=fuzzer                  | -fsanitize=fuzzer
-# llvm 4.0  | -fsanitize-coverage=trace-pc-guard | -lFuzzer
-# llvm 3.9  | -fsanitize-coverage=trace-cmp      | -lFuzzer
-# llvm 3.7  | -fsanitize-coverage=edge           | -lFuzzer
-
-# llvm 4.0+
-CMAKE_PUSH_CHECK_STATE(RESET)
-SET(CMAKE_REQUIRED_FLAGS "-fsanitize-coverage=trace-pc-guard")
-CHECK_CXX_COMPILER_FLAG("-fsanitize-coverage=trace-pc-guard"
-  COMPILER_HAS_SANITIZE_COVERAGE_TRACE_PC_GUARD)
-CMAKE_POP_CHECK_STATE()
-
-# llvm 3.8+
-CMAKE_PUSH_CHECK_STATE(RESET)
-SET(CMAKE_REQUIRED_FLAGS "-fsanitize-coverage=edge")
-CHECK_CXX_COMPILER_FLAG("-fsanitize-coverage=edge"
-  COMPILER_HAS_SANITIZE_COVERAGE_TRACE_EDGE)
-CMAKE_POP_CHECK_STATE()
-
-# http://llvm.org/docs/LibFuzzer.html#tracing-cmp-instructions
-CMAKE_PUSH_CHECK_STATE(RESET)
-SET(CMAKE_REQUIRED_FLAGS "-fsanitize-coverage=trace-cmp")
-CHECK_CXX_COMPILER_FLAG("-fsanitize-coverage=trace-cmp"
-  COMPILER_HAS_SANITIZE_COVERAGE_TRACE_CMP)
-CMAKE_POP_CHECK_STATE()
-
-CMAKE_PUSH_CHECK_STATE(RESET)
-CHECK_CXX_COMPILER_FLAG("-fprofile-instr-generate"
-  COMPILER_HAS_PROFILE_INSTR_GENERATE)
-CMAKE_POP_CHECK_STATE()
-
-CMAKE_PUSH_CHECK_STATE(RESET)
-# invalid argument '-fcoverage-mapping' only allowed
-# with '-fprofile-instr-generate'
-SET(CMAKE_REQUIRED_FLAGS "-fprofile-instr-generate")
-CHECK_CXX_COMPILER_FLAG("-fcoverage-mapping" COMPILER_HAS_COVERAGE_MAPPING)
-CMAKE_POP_CHECK_STATE()
-
-CMAKE_PUSH_CHECK_STATE(RESET)
-SET(CMAKE_REQUIRED_LIBRARIES "-fsanitize=fuzzer")
-SET(CMAKE_REQUIRED_FLAGS "-fsanitize=fuzzer")
-CHECK_CXX_SOURCE_COMPILES("
-extern \"C\" int LLVMFuzzerTestOneInput (void *, int)
-{ return 0; }"
-COMPILER_HAS_SANITIZE_FUZZER)
-CMAKE_POP_CHECK_STATE()
-
-
-IF(COMPILER_HAS_SANITIZE_FUZZER)
-  SET(SANITIZE_COVERAGE_FLAGS "-fsanitize=fuzzer")
-ELSEIF(COMPILER_HAS_SANITIZE_COVERAGE_TRACE_PC_GUARD)
-  SET(SANITIZE_COVERAGE_FLAGS "-fsanitize-coverage=trace-pc-guard")
-ELSEIF(COMPILER_HAS_SANITIZE_COVERAGE_TRACE_EDGE)
-  SET(SANITIZE_COVERAGE_FLAGS "-fsanitize-coverage=edge")
-ENDIF()
-
-# check that libFuzzer is found
-#
-# check_library_exists() doesn't work here as it would provide a main() which
-# calls a test-function ... which collides with libFuzzer's main():
-#
-# if the libFuzzer is found by the compiler it will provide a 'main()' and
-# require that we provide a 'LLVMFuzzerTestOneInput' at link-time.
-IF(SANITIZE_COVERAGE_FLAGS)
-  CMAKE_PUSH_CHECK_STATE(RESET)
-  SET(CMAKE_REQUIRED_LIBRARIES Fuzzer)
-  SET(CMAKE_REQUIRED_FLAGS ${SANITIZE_COVERAGE_FLAGS})
-  CHECK_CXX_SOURCE_COMPILES("
-      extern \"C\" int LLVMFuzzerTestOneInput (void *, int)
-      { return 0; }"
-      CLANG_HAS_LIBFUZZER)
-  CMAKE_POP_CHECK_STATE()
-ENDIF()
-
-IF(COMPILER_HAS_SANITIZE_FUZZER OR CLANG_HAS_LIBFUZZER)
-  IF(CLANG_HAS_LIBFUZZER)
-    SET(LIBFUZZER_LIBRARIES Fuzzer)
-  ENDIF()
-  SET(LIBFUZZER_LINK_FLAGS ${SANITIZE_COVERAGE_FLAGS})
-  SET(LIBFUZZER_COMPILE_FLAGS)
-  LIST(APPEND LIBFUZZER_COMPILE_FLAGS ${SANITIZE_COVERAGE_FLAGS})
-
-  IF(COMPILER_HAS_PROFILE_INSTR_GENERATE)
-    LIST(APPEND LIBFUZZER_COMPILE_FLAGS -fprofile-instr-generate)
-    SET(LIBFUZZER_LINK_FLAGS
-      "${LIBFUZZER_LINK_FLAGS} -fprofile-instr-generate")
-    LIST(APPEND LIBFUZZER_COMPILE_FLAGS -fcoverage-mapping)
-  ENDIF()
-ENDIF()
-
-
+# Links the executable <target> with libFuzzer and registers it as a ctest
+# test (label fuzz) that runs for MRSD_FUZZ_SECONDS from the corpus in the
+# build directory (corpus/<target>, kept between runs: what earlier runs
+# found) and the given initial corpus directories. A failing input is written
+# to artifacts/<target>/; running the target on that file reproduces it.
 FUNCTION(LIBFUZZER_ADD_TEST TARGET)
-  SET(OPTS)
-  SET(ONE_VAL_ARGS INITIAL_CORPUS_DIR MAX_TOTAL_TIME TIMEOUT)
-  SET(MULTI_VAL_ARGS)
-  CMAKE_PARSE_ARGUMENTS(ARG "${OPTS}" "${ONE_VAL_ARGS}" "${MULTI_VAL_ARGS}" ${ARGN})
-
-
-  IF(NOT DEFINED ARG_MAX_TOTAL_TIME)
-    SET(ARG_MAX_TOTAL_TIME 1)
+  CMAKE_PARSE_ARGUMENTS(ARG "" "DICT;MAX_LEN;TIMEOUT"
+    "INITIAL_CORPUS_DIR" ${ARGN})
+  IF(NOT WITH_FUZZERS)
+    RETURN()
   ENDIF()
-  IF(NOT DEFINED ARG_TIMEOUT)
-    SET(ARG_TIMEOUT 0.1)
+  IF(NOT ARG_MAX_LEN)
+    SET(ARG_MAX_LEN 65536)
   ENDIF()
-
-  SET(BINARY_CORPUS_DIR "${CMAKE_CURRENT_BINARY_DIR}/corpus/${TARGET}")
-  SET(BINARY_ARTIFACT_DIR "${CMAKE_CURRENT_BINARY_DIR}/artifacts/${TARGET}")
-
-  SET_TARGET_PROPERTIES(
-    ${TARGET}
-    PROPERTIES
-    COMPILE_OPTIONS "${LIBFUZZER_COMPILE_FLAGS}"
-    LINK_FLAGS "${LIBFUZZER_LINK_FLAGS}"
-    )
-
-  IF(LIBFUZZER_LIBRARIES)
-    TARGET_LINK_LIBRARIES(${TARGET} ${LIBFUZZER_LIBRARIES})
+  IF(NOT ARG_TIMEOUT)
+    SET(ARG_TIMEOUT 10)
   ENDIF()
 
-  # reset the artifact and corpus dir if the binary changed.
-  ADD_CUSTOM_COMMAND(TARGET ${TARGET}
-    POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E remove_directory "${BINARY_CORPUS_DIR}"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${BINARY_CORPUS_DIR}"
-    COMMAND ${CMAKE_COMMAND} -E remove_directory "${BINARY_ARTIFACT_DIR}"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${BINARY_ARTIFACT_DIR}"
-  )
+  TARGET_LINK_OPTIONS(${TARGET} PRIVATE -fsanitize=fuzzer)
 
-  IF(ARG_INITIAL_CORPUS_DIR)
-    # prepare the corpus in the build-dir based on samples from the source-dir
-    ADD_CUSTOM_COMMAND(TARGET ${TARGET}
-      POST_BUILD
-      COMMAND $<TARGET_FILE:${TARGET}>
-        -merge=1
-        -verbosity=0
-        -merge_control_file="${CMAKE_CURRENT_BINARY_DIR}/${TARGET}.control"
-        "${ARG_INITIAL_CORPUS_DIR}" "${BINARY_CORPUS_DIR}" 2> /dev/null
-      COMMENT "Preparing corpus for ${TARGET}"
-      )
+  SET(_corpus "${CMAKE_CURRENT_BINARY_DIR}/corpus/${TARGET}")
+  SET(_artifacts "${CMAKE_CURRENT_BINARY_DIR}/artifacts/${TARGET}")
+  FILE(MAKE_DIRECTORY "${_corpus}" "${_artifacts}")
+
+  SET(_args -max_total_time=${MRSD_FUZZ_SECONDS} -timeout=${ARG_TIMEOUT}
+    -max_len=${ARG_MAX_LEN} -artifact_prefix=${_artifacts}/)
+  IF(ARG_DICT)
+    LIST(APPEND _args -dict=${ARG_DICT})
   ENDIF()
-
   ADD_TEST(NAME ${TARGET}
-    COMMAND ${TARGET}
-            -max_total_time=${ARG_MAX_TOTAL_TIME} -timeout=${ARG_TIMEOUT}
-            -artifact_prefix=${BINARY_ARTIFACT_DIR}/
-            ${BINARY_CORPUS_DIR}
-  )
+    COMMAND ${TARGET} ${_args} "${_corpus}" ${ARG_INITIAL_CORPUS_DIR})
+  SET(_env)
+  IF(APPLE)
+    # Homebrew's LLVM: libFuzzer's own corpus handling trips the container
+    # overflow check
+    LIST(APPEND _env "ASAN_OPTIONS=detect_container_overflow=0")
+  ENDIF()
+  MATH(EXPR _timeout "${MRSD_FUZZ_SECONDS} + 300")
+  SET_TESTS_PROPERTIES(${TARGET} PROPERTIES
+    LABELS fuzz
+    TIMEOUT ${_timeout}
+    ENVIRONMENT "${_env}")
 ENDFUNCTION()

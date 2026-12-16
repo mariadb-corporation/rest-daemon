@@ -1,0 +1,139 @@
+name: Rest-Daemon-Sanitizers
+
+# Builds mariadb-restd with clang, AddressSanitizer (leaks too),
+# UndefinedBehaviorSanitizer and the libFuzzer targets (-DWITH_FUZZERS=ON),
+# without the JIT executor library, which cannot be instrumented. Runs CTest
+# (the unit and component tests, and each fuzz target for fuzz_seconds) and
+# the MRS functional suite under the sanitizers; the suite fails a test in
+# which any program wrote a sanitizer report. See docs/fuzzing-plan.md.
+#
+# On a push to release/candidate and by hand, on any branch
+# (gh workflow run sanitizers.yml --ref <branch>); not on pull requests.
+#
+# Runs on the self-hosted runner of rest-daemon-ci.yml and takes the MariaDB
+# server package from its ~/.cache/ci.
+
+on:
+  push:
+    branches: [ "release/candidate" ]
+  workflow_dispatch:
+    inputs:
+      fuzz_seconds:
+        description: 'How long each fuzz target runs, in seconds'
+        type: string
+        required: false
+        default: '60'
+
+jobs:
+  ensure-runner:
+    uses: ./.github/workflows/devtools-ci-start.yml
+    secrets: inherit
+
+  build:
+    name: Rest-Daemon-Sanitizers
+    needs: ensure-runner
+    runs-on: self-hosted
+
+    env:
+      BUILD_DIR: build-sanitizers
+      FUZZ_SECONDS: ${{ inputs.fuzz_seconds || '60' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # clang with its runtime libraries (libFuzzer, the sanitizers); ICU is
+      # the one library restd takes from the system.
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          missing=()
+          command -v ccache >/dev/null 2>&1 || missing+=(ccache)
+          command -v clang++ >/dev/null 2>&1 || missing+=(clang)
+          ls /usr/lib/llvm-*/lib/clang/*/lib/linux/libclang_rt.fuzzer-*.a >/dev/null 2>&1 \
+            || missing+=(libclang-rt-dev)
+          [ -e /usr/include/unicode/uchar.h ] || missing+=(libicu-dev)
+          python3 -c 'import ensurepip' 2>/dev/null || missing+=(python3-venv)
+          if [ ${#missing[@]} -gt 0 ]; then
+            sudo apt-get update && sudo apt-get install -y "${missing[@]}"
+          fi
+          clang++ --version | head -1
+
+      # A ccache tree of its own: the sanitizer objects never match those of
+      # rest-daemon-ci.yml.
+      - name: Setup ccache
+        run: echo "CCACHE_DIR=$HOME/.cache/ci/ccache-restd-sanitizers" >> "$GITHUB_ENV"
+
+      - name: Prime ccache
+        run: |
+          set -euo pipefail
+          mkdir -p "$CCACHE_DIR"
+          ccache --set-config=max_size=5G
+          ccache --zero-stats
+
+      - name: Configure
+        run: |
+          cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DWITH_UNIT_TESTS=ON -DWITH_JIT_EXECUTOR=OFF \
+            -DWITH_FUZZERS=ON -DMRSD_FUZZ_SECONDS="$FUZZ_SECONDS"
+
+      # A job count, never a bare --parallel.
+      - name: Build
+        id: build
+        run: cmake --build "$BUILD_DIR" --parallel "$(nproc)"
+
+      - name: Report ccache statistics
+        if: always()
+        run: ccache --show-stats || true
+
+      - name: Setup test environment
+        id: testenv
+        if: steps.build.outcome == 'success'
+        run: |
+          set -euo pipefail
+          SERVER=$(find ~/.cache/ci -mindepth 1 -maxdepth 1 -type d -name 'mariadb*' | head -n 1)
+          [ -x "$SERVER/bin/mariadbd" ] || { echo "No MariaDB server package in ~/.cache/ci" >&2; exit 1; }
+          echo "MARIADB_PACKAGE_DIR=$SERVER" >> "$GITHUB_ENV"
+          echo "Server: $SERVER ($("$SERVER/bin/mariadbd" --version))"
+          python3 -m venv "$BUILD_DIR/mrs-venv"
+          "$BUILD_DIR/mrs-venv/bin/pip" install -q -r tests/mrs/requirements.txt
+
+      # The unit and component tests in parallel, then the fuzz targets one at
+      # a time: each keeps a core busy for FUZZ_SECONDS.
+      - name: Unit and component tests (CTest)
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          ctest --test-dir "$BUILD_DIR" --output-on-failure -j "$(nproc)" \
+            --label-exclude fuzz --output-junit ctest-junit.xml
+
+      - name: Fuzz targets (CTest)
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          ctest --test-dir "$BUILD_DIR" --output-on-failure \
+            --label-regex fuzz --no-tests=error --output-junit fuzz-junit.xml
+
+      - name: MRS functional suite (pytest)
+        if: always() && steps.testenv.outcome == 'success'
+        run: |
+          MRSD_BUILD="$PWD/$BUILD_DIR" \
+            "$BUILD_DIR/mrs-venv/bin/python" -m pytest tests/mrs -q -n 4 \
+            --junitxml=mrs-suite.xml
+
+      # always(), so the results are there when a failure is what to look at;
+      # also the inputs a fuzz target failed on.
+      - name: Archive test results
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-sanitizers
+          path: |
+            ${{ env.BUILD_DIR }}/ctest-junit.xml
+            ${{ env.BUILD_DIR }}/fuzz-junit.xml
+            ${{ env.BUILD_DIR }}/Testing/Temporary/LastTest*.log
+            ${{ env.BUILD_DIR }}/fuzz/artifacts/
+            ${{ env.BUILD_DIR }}/src/http/tests/artifacts/
+            mrs-suite.xml
+          if-no-files-found: warn
+          retention-days: 7
