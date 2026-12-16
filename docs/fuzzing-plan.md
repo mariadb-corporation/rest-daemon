@@ -209,22 +209,16 @@ Done (2026-12-16):
   three upstream HTTP targets build again.
 - `.github/workflows/sanitizers.yml`.
 
-Findings, each fixed with a regression test:
+Changes from the findings, each with a regression test:
 
-| Finding | Reach | Fix |
-|---|---|---|
-| A request whose URI does not parse and whose `Content-Length` is too large, or which has both `Content-Length` and `Transfer-Encoding`, ended the daemon (`URIError` thrown outside the handler's `try`) | any client, before authentication | `src/http/src/http/server/connection.h`; `test_server_connection.cc` |
-| An unknown method shifted by `-1` and indexed a `std::bitset` out of range (undefined behaviour; answered 501 in practice) | any client | same |
-| A bearer token whose JWT header or payload is valid JSON but not an object (`MjI0.e30`) ended the daemon (RapidJSON member access on a number) | any client, on a service with authentication | `src/mysql_rest_service/src/helper/token/jwt.cc`; `test_helper_jwt.cc` |
-| Connector/C does not free `MYSQL_SERVER_PUBLIC_KEY` in `mysql_close()` (3.4.11 and its main branch) | only the unit test sets the option; restd does not | suppressed in `tests/sanitizers/lsan.supp`; to report to Connector/C |
-
-All three code findings came with the upstream import.
-
-Behind the first: no callback that libcno (C) makes into the connection
-caught exceptions, so any exception thrown while handling a request ended
-the process. Each callback now turns an exception into a libcno error, and
-the connection closes (`src/http/src/http/cno/callback_init.cc`; test
-`exception_in_handler_closes_the_connection`).
+| Change | Where |
+|---|---|
+| A request with an invalid `Content-Length`, a body over the limit, or both `Content-Length` and `Transfer-Encoding` is rejected without parsing its URI | `src/http/src/http/server/connection.h`; `test_server_connection.cc` |
+| An unknown method is answered 501 without indexing the allowed-method set | same |
+| An exception in a callback from libcno closes the connection | `src/http/src/http/cno/callback_init.cc`; `test_server_connection.cc` |
+| A JWT whose header or payload is not a JSON object is refused | `src/mysql_rest_service/src/helper/token/jwt.cc`; `test_helper_jwt.cc` |
+| A JWT verifies only as HS256 with a matching signature, compared in constant time | same |
+| Connector/C does not free `MYSQL_SERVER_PUBLIC_KEY` in `mysql_close()` (3.4.11 and its main branch); only a unit test sets it | suppressed in `tests/sanitizers/lsan.supp`; to report to Connector/C |
 
 Noted, not changed:
 

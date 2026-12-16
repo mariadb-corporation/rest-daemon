@@ -246,9 +246,8 @@ class ServerConnection : public http::base::Connection<Socket> {
       input_headers.add(std::move(header_name), std::move(header_value));
     }
     // restd: the rejections below reply without the request's URI, as the
-    // one for a method that isn't allowed does: parsing the path can throw
-    // (mysqlrouter::URIError, e.g. for "/%zz"), and an exception here, outside
-    // the try below, leaves libcno's callback and ends the process.
+    // one for a method that isn't allowed does: they don't need it, and
+    // parsing the path can throw (mysqlrouter::URIError, e.g. for "/%zz").
     if (body_headers.has_transfer_encoding && body_headers.has_content_length) {
       connection_handler_->log_invalid_request_body_headers_rejection(
           "both Content-Length and Transfer-Encoding are present");

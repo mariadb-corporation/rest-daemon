@@ -69,12 +69,11 @@ TEST(Jwt, verivy_payload_marked_none) {
   auto jwt = helper::Jwt::create(holder);
   ASSERT_TRUE(jwt.is_valid());
 
-  // The payload is valid, because alg is set to none.
-  ASSERT_TRUE(jwt.verify("secret"));
+  // restd: the token is valid, but an unsigned token never verifies
+  ASSERT_FALSE(jwt.verify("secret"));
 }
 
-// restd: a header or payload that is JSON but not an object is refused;
-// reading its claims crashed the daemon (found by fuzz/auth_fuzz)
+// restd: a header or payload that is JSON but not an object is refused
 TEST(Jwt, header_not_an_object_is_refused) {
   for (const char *token : {"MjI0.e30",            // header: 224
                             "WzEsMl0.e30",         // header: [1,2]

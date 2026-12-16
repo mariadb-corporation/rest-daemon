@@ -163,8 +163,8 @@ inline bool is_callback_exception(const std::error_code &ec) {
  * Feeds `input` to a server connection in reads of `read_size` bytes and
  * returns what the server wrote back. Every method the server knows is
  * allowed. The connection's last I/O error goes to `io_error`, if given: an
- * exception in its callbacks no longer leaves them (it ended the process),
- * it closes the connection with an error that is_callback_exception() tells.
+ * exception in its callbacks closes the connection with an error that
+ * is_callback_exception() tells.
  */
 inline std::string run_server_connection(
     std::string_view input, size_t read_size,

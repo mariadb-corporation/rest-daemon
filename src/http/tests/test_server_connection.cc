@@ -67,10 +67,8 @@ TEST_P(ServerConnectionRequest, reply) {
   }
 }
 
-// restd: the requests with an invalid URI and a rejected body ended the
-// process with an uncaught mysqlrouter::URIError (found by
-// fuzz/http_request_fuzz); an unknown method was shifted and indexed out of
-// range (undefined behaviour).
+// restd: a rejected body is answered without parsing an invalid URI; an
+// unknown method is answered 501.
 INSTANTIATE_TEST_SUITE_P(
     Spec, ServerConnectionRequest,
     ::testing::Values(

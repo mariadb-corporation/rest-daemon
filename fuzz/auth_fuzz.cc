@@ -31,8 +31,7 @@
 // Checked: no crash, no undefined behaviour; a rejected input is a
 // std::exception or an mrs::interface::HttpResult (a forced reply, which
 // RestRequestHandler catches: a failed login for the client); no token verifies
-// with a secret that no input was signed with (HS256, the one algorithm the
-// daemon takes).
+// with a secret that no input was signed with, whatever its algorithm.
 
 #include <cstddef>
 #include <cstdint>
@@ -73,11 +72,7 @@ void fuzz_jwt(const std::string &token) {
     for (const auto &name : jwt.get_payload_claim_names()) {
       (void)jwt.get_payload_claim_custom(name);
     }
-    // AuthorizeManager::authorize_jwt() takes only HS256 tokens, and checks
-    // that before verify(), which also accepts an unsigned "none" token.
-    if (jwt.get_header_claim_algorithm() == "HS256") {
-      MRSD_FUZZ_CHECK(!jwt.verify(kSecret), "token: " + token);
-    }
+    MRSD_FUZZ_CHECK(!jwt.verify(kSecret), "token: " + token);
   });
 }
 
