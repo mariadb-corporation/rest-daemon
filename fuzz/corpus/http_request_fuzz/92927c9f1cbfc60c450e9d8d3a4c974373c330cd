@@ -1,0 +1,7 @@
+ÿPOST /r?svc/Edb/actor?Aut/login HTTP/1.1
+Hosv:"h
+Tg: chunked
+
+5
+hello
+0actö

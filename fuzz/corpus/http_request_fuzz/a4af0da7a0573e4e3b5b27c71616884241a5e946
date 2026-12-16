@@ -1,0 +1,12 @@
+ÿGET /a HTTP/1.1
+Host: h
+
+GET /b HTTP/1.1
+Host: h
+
+DEE /c HTTP/1.1
+Host: h
+Contst: h
+
+DELEent-L0ngth: 0
+

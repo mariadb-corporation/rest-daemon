@@ -20,12 +20,8 @@
 // functional suite and a binary run by hand behave alike. ASAN_OPTIONS,
 // LSAN_OPTIONS, UBSAN_OPTIONS and TSAN_OPTIONS still override them.
 
-#if defined(__clang__)
 #define MRSD_SANITIZER_DEFAULT \
   extern "C" __attribute__((visibility("default"), used))
-#else
-#define MRSD_SANITIZER_DEFAULT extern "C" __attribute__((visibility("default")))
-#endif
 
 // Leaks are reported on macOS too, where LeakSanitizer is off by default;
 // not with Xcode's clang, whose runtime aborts at startup on detect_leaks=1

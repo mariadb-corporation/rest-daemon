@@ -26,15 +26,17 @@
 // too. The input is delivered in reads of the size its first byte gives
 // (1..256 bytes), the way a socket returns what has arrived.
 //
-// Checked: no crash, no undefined behaviour, no exception that leaves the
-// connection (in the server it ends the process: libcno's callbacks catch
-// nothing); a request reaches the handler with at most max_request_body_size
-// body bytes.
+// Checked: no crash, no undefined behaviour, no exception in the
+// connection's callbacks (they catch it and close the connection without a
+// reply, see src/http/src/http/cno/callback_init.cc; a client should get a
+// 4xx instead); a request reaches the handler with at most
+// max_request_body_size body bytes.
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #include "fuzz_util.h"
 #include "server_connection_driver.h"
@@ -49,10 +51,7 @@ class Handler : public http::server::RequestHandlerInterface {
   void route(http::base::Request &request) override {
     const auto &uri = request.get_uri();
     (void)uri.get_path();
-    for (const auto &[key, value] : uri.get_query_elements()) {
-      (void)key;
-      (void)value;
-    }
+    (void)uri.get_query_elements();
     (void)request.get_input_headers().find_cstr("Authorization");
     (void)request.get_input_headers().find_cstr("Cookie");
     const auto &body = request.get_input_body();
@@ -69,18 +68,17 @@ class Handler : public http::server::RequestHandlerInterface {
 
 }  // namespace
 
-extern "C" int LLVMFuzzerInitialize(int *, char ***) {
-  mrsd::fuzz::init_quiet_logging();
-  return 0;
-}
-
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   if (size < 1) return 0;
   const size_t read_size = static_cast<size_t>(data[0]) + 1;
   const std::string_view input(reinterpret_cast<const char *>(data + 1),
                                size - 1);
   Handler handler;
+  std::error_code io_error;
   (void)http::test::run_server_connection(input, read_size, &handler,
-                                          kMaxRequestBody);
+                                          kMaxRequestBody, &io_error);
+  MRSD_FUZZ_CHECK(!http::test::is_callback_exception(io_error),
+                  std::string("exception in a libcno callback: ") +
+                      cno_error()->text);
   return 0;
 }

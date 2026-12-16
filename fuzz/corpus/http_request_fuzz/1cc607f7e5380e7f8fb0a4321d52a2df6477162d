@@ -1,0 +1,12 @@
+ÿGET / HTTP/1.1
+Host: h
+Connecti: Upgrade, HTTPgrade, HTTP3-Setÿdngs
+Upgrade: h2c
+HT: h3-Setÿdngs
+Upgrade: h2c
+HT: h
+Connecti: Upgrade, HTTP3-Settings
+Upgrade: h2c
+HTTP: hgs: AAMAAABkATP: h
+Congs: AAMAAABkAAQCAAAAAAIHEAD 
+

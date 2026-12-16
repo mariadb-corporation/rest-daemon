@@ -30,9 +30,9 @@
 //
 // Checked: no crash, no undefined behaviour; a rejected input is a
 // std::exception or an mrs::interface::HttpResult (a forced reply, which
-// RestRequestHandler catches: a failed login for the client); no token verifies with a
-// secret that no input was signed with (HS256, the one algorithm the daemon
-// takes).
+// RestRequestHandler catches: a failed login for the client); no token verifies
+// with a secret that no input was signed with (HS256, the one algorithm the
+// daemon takes).
 
 #include <cstddef>
 #include <cstdint>
@@ -51,9 +51,20 @@ namespace {
 // No corpus input is signed with it.
 const std::string kSecret = "restd-fuzz-secret-in-no-corpus-input";
 
-void fuzz_jwt(const std::string &token) {
-  helper::JwtHolder holder;
+// Runs f; a rejection of the input is fine: a std::exception, or an
+// HttpResult (a forced reply, which RestRequestHandler catches).
+template <class F>
+void tolerate_rejection(F f) {
   try {
+    f();
+  } catch (const std::exception &) {
+  } catch (const mrs::interface::HttpResult &) {
+  }
+}
+
+void fuzz_jwt(const std::string &token) {
+  tolerate_rejection([&] {
+    helper::JwtHolder holder;
     helper::Jwt::parse(token, &holder);
     const auto jwt = helper::Jwt::create(holder);
     if (!jwt.is_valid()) return;
@@ -67,10 +78,7 @@ void fuzz_jwt(const std::string &token) {
     if (jwt.get_header_claim_algorithm() == "HS256") {
       MRSD_FUZZ_CHECK(!jwt.verify(kSecret), "token: " + token);
     }
-  } catch (const std::exception &) {
-  } catch (const mrs::interface::HttpResult &) {
-    // a forced reply, which RestRequestHandler catches
-  }
+  });
 }
 
 void fuzz_scram(bool is_json, const std::string &input) {
@@ -78,8 +86,8 @@ void fuzz_scram(bool is_json, const std::string &input) {
   const auto first = input.substr(0, nul);
   const auto second = nul == std::string::npos ? "" : input.substr(nul + 1);
 
-  auto parser = mrs::authentication::create_scram_parser(is_json);
-  try {
+  tolerate_rejection([&] {
+    auto parser = mrs::authentication::create_scram_parser(is_json);
     const auto initial = parser->set_initial_request(first);
     mrs::authentication::ScramServerAuthChallange challenge;
     challenge.salt = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
@@ -88,40 +96,26 @@ void fuzz_scram(bool is_json, const std::string &input) {
     (void)parser->set_challange(challenge, "session-id");
     (void)parser->set_continue(second);
     (void)parser->get_auth_message();
-  } catch (const std::exception &) {
-  } catch (const mrs::interface::HttpResult &) {
-    // a forced reply, which RestRequestHandler catches
-  }
+  });
 }
 
 void fuzz_credentials(const std::string &input) {
-  try {
+  tolerate_rejection([&] {
     (void)mrs::authentication::credentials_from_basic_authorization(input);
     (void)mrs::authentication::credentials_from_basic_authorization("Basic " +
                                                                     input);
     (void)mrs::authentication::credentials_from_json(input);
-  } catch (const std::exception &) {
-  } catch (const mrs::interface::HttpResult &) {
-    // a forced reply, which RestRequestHandler catches
-  }
+  });
 }
 
 void fuzz_user_options(const std::string &input) {
-  try {
+  tolerate_rejection([&] {
     mrs::authentication::UserOptionsParser parser(input);
     if (parser.is_valid()) (void)parser.decode();
-  } catch (const std::exception &) {
-  } catch (const mrs::interface::HttpResult &) {
-    // a forced reply, which RestRequestHandler catches
-  }
+  });
 }
 
 }  // namespace
-
-extern "C" int LLVMFuzzerInitialize(int *, char ***) {
-  mrsd::fuzz::init_quiet_logging();
-  return 0;
-}
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   if (size < 1) return 0;

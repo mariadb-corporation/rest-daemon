@@ -1,0 +1,9 @@
+\GET /a HTTP/1.1
+Host: 
+
+GET /b HTTP/1.1
+Ho: h
+
+DBLETE /c HTTP/1.1
+ntent-Length: 0
+

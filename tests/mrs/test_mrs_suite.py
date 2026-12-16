@@ -78,9 +78,8 @@ def sanitizer_reports(tmp_path, monkeypatch):
     folder = tmp_path / "sanitizer"
     folder.mkdir()
     for name in SANITIZER_OPTIONS:
-        old = os.environ.get(name, "")
-        monkeypatch.setenv(name, f"{old}:log_path={folder / 'report'}" if old
-                           else f"log_path={folder / 'report'}")
+        options = [os.environ.get(name), f"log_path={folder / 'report'}"]
+        monkeypatch.setenv(name, ":".join(filter(None, options)))
     yield
     reports = sorted(folder.glob("report.*"))
     if reports:

@@ -23,39 +23,21 @@
 #include <string>
 #include <string_view>
 
-#include "test/helpers.h"  // init_test_logger, from the test-helpers library
-
 namespace mrsd {
 namespace fuzz {
 
 // A property that must hold whatever the input: abort, so that libFuzzer
-// keeps the input and reports it.
-#define MRSD_FUZZ_CHECK(cond, ...)                                           \
-  do {                                                                       \
-    if (!(cond)) {                                                           \
-      std::fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, \
-                   #cond);                                                   \
-      ::mrsd::fuzz::print_context(__VA_ARGS__);                              \
-      std::abort();                                                          \
-    }                                                                        \
+// keeps the input and reports it. context: what to print with it.
+#define MRSD_FUZZ_CHECK(cond, context)                                    \
+  do {                                                                    \
+    if (!(cond)) {                                                        \
+      const std::string mrsd_ctx{context};                                \
+      std::fprintf(stderr, "%s:%d: check failed: %s\n  %.*s\n", __FILE__, \
+                   __LINE__, #cond, static_cast<int>(mrsd_ctx.size()),    \
+                   mrsd_ctx.data());                                      \
+      std::abort();                                                       \
+    }                                                                     \
   } while (0)
-
-inline void print_context() {}
-inline void print_context(std::string_view what) {
-  std::fprintf(stderr, "  %.*s\n", static_cast<int>(what.size()), what.data());
-}
-
-/**
- * The logger registry the daemon's code logs through, with nothing below
- * fatal written: without one, the first log_debug() dereferences a null
- * registry. For LLVMFuzzerInitialize().
- */
-inline void init_quiet_logging() {
-  init_test_logger({"http_common", "http_server", "io", "mrs_db",
-                    "mrs_endpoint", "mrs_helper", "mrs_json",
-                    "mariadb_rest_service"},
-                   "", "", "fatal");
-}
 
 /**
  * Why a generated SQL fragment is unsafe, or empty when it is safe.
@@ -82,14 +64,11 @@ inline std::string sql_quoting_problem(std::string_view sql) {
           quote = c;
         } else if (c == '`') {
           state = State::kIdentifier;
-        } else if (c == ';') {
-          return "';' outside of a literal at " + std::to_string(i);
-        } else if (c == '#') {
-          return "'#' outside of a literal at " + std::to_string(i);
-        } else if (c == '/' && next == '*') {
-          return "'/*' outside of a literal at " + std::to_string(i);
-        } else if (c == '-' && next == '-') {
-          return "'--' outside of a literal at " + std::to_string(i);
+        } else if (c == ';' || c == '#' || (c == '/' && next == '*') ||
+                   (c == '-' && next == '-')) {
+          const size_t len = (c == ';' || c == '#') ? 1 : 2;
+          return "'" + std::string(sql.substr(i, len)) +
+                 "' outside of a literal at " + std::to_string(i);
         }
         break;
       case State::kString:

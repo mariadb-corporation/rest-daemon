@@ -34,6 +34,7 @@
 #include <system_error>
 
 #include "http/base/request.h"
+#include "http/cno/error_code.h"
 #include "http/server/connection.h"
 #include "http/server/request_handler_interface.h"
 #include "mysql/harness/net_ts/internet.h"
@@ -49,7 +50,7 @@ namespace test {
 // recurse once per read).
 struct FakeIo {
   std::string_view input;
-  size_t read_size{512};
+  size_t read_size;
   std::string output;
   std::deque<std::function<void()>> completions;
 };
@@ -128,12 +129,10 @@ class FakeConnectionCallbacks
   explicit FakeConnectionCallbacks(uint64_t max_request_body_size)
       : max_request_body_size_{max_request_body_size} {}
 
-  void on_connection_close(FakeServerConnection::Parent *) override {
-    closed = true;
-  }
+  void on_connection_close(FakeServerConnection::Parent *) override {}
   void on_connection_io_error(FakeServerConnection::Parent *,
-                              const std::error_code &) override {
-    closed = true;
+                              const std::error_code &ec) override {
+    io_error = ec;
   }
   uint64_t max_request_body_size() const override {
     return max_request_body_size_;
@@ -143,22 +142,34 @@ class FakeConnectionCallbacks
                                            std::optional<uint64_t>) override {}
   void log_max_response_body_size_rejection(uint64_t, uint64_t) override {}
 
-  bool closed{false};
+  std::error_code io_error;
 
  private:
   uint64_t max_request_body_size_;
 };
 
 /**
+ * Whether `ec`, as the connection reports it to on_connection_io_error(), is
+ * an exception that a libcno callback caught (cno/callback_init.cc turns it
+ * into a libcno assertion error and the connection closes without a reply).
+ */
+inline bool is_callback_exception(const std::error_code &ec) {
+  cno_error_t assertion{};
+  assertion.code = CNO_ERRNO_ASSERTION;
+  return ec && ec == make_error_code(&assertion);
+}
+
+/**
  * Feeds `input` to a server connection in reads of `read_size` bytes and
  * returns what the server wrote back. Every method the server knows is
- * allowed. An exception that leaves the connection's callbacks leaves this
- * function too (in the server it ends the process).
+ * allowed. The connection's last I/O error goes to `io_error`, if given: an
+ * exception in its callbacks no longer leaves them (it ended the process),
+ * it closes the connection with an error that is_callback_exception() tells.
  */
 inline std::string run_server_connection(
     std::string_view input, size_t read_size,
     http::server::RequestHandlerInterface *handler,
-    uint64_t max_request_body_size = 4096) {
+    uint64_t max_request_body_size, std::error_code *io_error = nullptr) {
   FakeIo io;
   io.input = input;
   io.read_size = std::max<size_t>(read_size, 1);
@@ -167,8 +178,8 @@ inline std::string run_server_connection(
   allowed_methods.set();
   FakeConnectionCallbacks callbacks(max_request_body_size);
   {
-    FakeServerConnection connection(FakeSocket{&io}, &allowed_methods,
-                                    handler, &callbacks);
+    FakeServerConnection connection(FakeSocket{&io}, &allowed_methods, handler,
+                                    &callbacks);
     connection.start();
     // at most one read per input byte, plus the sends and the end
     size_t steps = 4 * input.size() + 64;
@@ -180,6 +191,7 @@ inline std::string run_server_connection(
     // the completions left refer to the connection: drop them first
     io.completions.clear();
   }
+  if (io_error) *io_error = callbacks.io_error;
   return io.output;
 }
 

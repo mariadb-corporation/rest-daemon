@@ -38,16 +38,9 @@
 # found) and the given initial corpus directories. A failing input is written
 # to artifacts/<target>/; running the target on that file reproduces it.
 FUNCTION(LIBFUZZER_ADD_TEST TARGET)
-  CMAKE_PARSE_ARGUMENTS(ARG "" "DICT;MAX_LEN;TIMEOUT"
-    "INITIAL_CORPUS_DIR" ${ARGN})
-  IF(NOT WITH_FUZZERS)
-    RETURN()
-  ENDIF()
+  CMAKE_PARSE_ARGUMENTS(ARG "" "DICT;MAX_LEN" "INITIAL_CORPUS_DIR" ${ARGN})
   IF(NOT ARG_MAX_LEN)
     SET(ARG_MAX_LEN 65536)
-  ENDIF()
-  IF(NOT ARG_TIMEOUT)
-    SET(ARG_TIMEOUT 10)
   ENDIF()
 
   TARGET_LINK_OPTIONS(${TARGET} PRIVATE -fsanitize=fuzzer)
@@ -56,7 +49,7 @@ FUNCTION(LIBFUZZER_ADD_TEST TARGET)
   SET(_artifacts "${CMAKE_CURRENT_BINARY_DIR}/artifacts/${TARGET}")
   FILE(MAKE_DIRECTORY "${_corpus}" "${_artifacts}")
 
-  SET(_args -max_total_time=${MRSD_FUZZ_SECONDS} -timeout=${ARG_TIMEOUT}
+  SET(_args -max_total_time=${MRSD_FUZZ_SECONDS} -timeout=10
     -max_len=${ARG_MAX_LEN} -artifact_prefix=${_artifacts}/)
   IF(ARG_DICT)
     LIST(APPEND _args -dict=${ARG_DICT})

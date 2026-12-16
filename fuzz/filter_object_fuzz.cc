@@ -30,7 +30,9 @@
 #include <memory>
 #include <string>
 
-#include <gtest/gtest.h>  // test_mrs_object_utils.h relies on it
+// test_mrs_object_utils.h relies on both
+#include <gtest/gtest.h>
+
 #include <iostream>
 
 #include "fuzz_util.h"
@@ -64,8 +66,8 @@ std::shared_ptr<mrs::database::entry::Object> object_metadata() {
 
 void check_sql(const std::string &sql, const std::string &input) {
   const auto problem = mrsd::fuzz::sql_quoting_problem(sql);
-  MRSD_FUZZ_CHECK(problem.empty(), problem + "\n  sql: " + sql +
-                                       "\n  filter: " + input);
+  MRSD_FUZZ_CHECK(problem.empty(),
+                  problem + "\n  sql: " + sql + "\n  filter: " + input);
 }
 
 void run(std::shared_ptr<mrs::database::entry::Object> object, bool joins,
@@ -81,11 +83,6 @@ void run(std::shared_ptr<mrs::database::entry::Object> object, bool joins,
 }
 
 }  // namespace
-
-extern "C" int LLVMFuzzerInitialize(int *, char ***) {
-  mrsd::fuzz::init_quiet_logging();
-  return 0;
-}
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   static const auto object = object_metadata();

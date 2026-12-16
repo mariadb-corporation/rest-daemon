@@ -100,8 +100,8 @@ jobs:
           python3 -m venv "$BUILD_DIR/mrs-venv"
           "$BUILD_DIR/mrs-venv/bin/pip" install -q -r tests/mrs/requirements.txt
 
-      # The unit and component tests in parallel, then the fuzz targets one at
-      # a time: each keeps a core busy for FUZZ_SECONDS.
+      # The unit and component tests, then the fuzz targets, each in parallel:
+      # a fuzz target keeps one core busy for FUZZ_SECONDS.
       - name: Unit and component tests (CTest)
         if: always() && steps.build.outcome == 'success'
         run: |
@@ -111,7 +111,7 @@ jobs:
       - name: Fuzz targets (CTest)
         if: always() && steps.build.outcome == 'success'
         run: |
-          ctest --test-dir "$BUILD_DIR" --output-on-failure \
+          ctest --test-dir "$BUILD_DIR" --output-on-failure -j "$(nproc)" \
             --label-regex fuzz --no-tests=error --output-junit fuzz-junit.xml
 
       - name: MRS functional suite (pytest)

@@ -220,7 +220,18 @@ Findings, each fixed with a regression test:
 
 All three code findings came with the upstream import.
 
-Noted, not changed: `UserOptionsParser` multiplies the iteration count by 1000
+Behind the first: no callback that libcno (C) makes into the connection
+caught exceptions, so any exception thrown while handling a request ended
+the process. Each callback now turns an exception into a libcno error, and
+the connection closes (`src/http/src/http/cno/callback_init.cc`; test
+`exception_in_handler_closes_the_connection`).
+
+Noted, not changed:
+
+- `fuzz_auth_backend` (upstream) can time out on an htpasswd line whose hash
+  asks for a huge number of rounds; the rounds come from the file, which only
+  an admin writes.
+- `UserOptionsParser` multiplies the iteration count by 1000
 without an overflow check; the value comes from the metadata, which is trusted.
 
 Open: fuzz targets 5 and 6, the ThreadSanitizer pass, phase 3.

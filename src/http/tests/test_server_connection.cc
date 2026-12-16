@@ -19,6 +19,7 @@
 // fake socket (server_connection_driver.h): the reply, and no exception out
 // of the connection, which in the server ends the process.
 
+#include <stdexcept>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -75,8 +76,7 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Values(
         RequestCase{"get", "GET /a?b=c HTTP/1.1\r\nHost: h\r\n\r\n",
                     "HTTP/1.1 200 Ok", 1},
-        RequestCase{"invalid_uri",
-                    "GET /%zz HTTP/1.1\r\nHost: h\r\n\r\n",
+        RequestCase{"invalid_uri", "GET /%zz HTTP/1.1\r\nHost: h\r\n\r\n",
                     "HTTP/1.1 400 Bad Request", 0},
         RequestCase{"invalid_uri_body_too_large",
                     "GET /%zz HTTP/1.1\r\nHost: h\r\n"
@@ -93,6 +93,28 @@ INSTANTIATE_TEST_SUITE_P(
         RequestCase{"unknown_method", "FOO /a HTTP/1.1\r\nHost: h\r\n\r\n",
                     "HTTP/1.1 501 Not Implemented", 0}),
     [](const auto &info) { return std::string(info.param.name); });
+
+class ThrowingHandler : public http::server::RequestHandlerInterface {
+ public:
+  void route(http::base::Request &) override {
+    throw std::runtime_error("handler failed");
+  }
+};
+
+// restd: an exception from a handler (or anything else libcno calls back)
+// closes the connection instead of unwinding through libcno, which ends the
+// process.
+TEST(ServerConnection, exception_in_handler_closes_the_connection) {
+  ThrowingHandler handler;
+  std::string reply;
+  std::error_code io_error;
+  ASSERT_NO_THROW(reply = http::test::run_server_connection(
+                      "GET /a HTTP/1.1\r\nHost: h\r\n\r\n"
+                      "GET /b HTTP/1.1\r\nHost: h\r\n\r\n",
+                      512, &handler, 4096, &io_error));
+  EXPECT_EQ(reply, "");
+  EXPECT_TRUE(http::test::is_callback_exception(io_error)) << io_error;
+}
 
 }  // namespace
 

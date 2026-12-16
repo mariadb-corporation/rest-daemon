@@ -1,0 +1,11 @@
+ˇGET / HTTP/1.1
+Hpgrade:MAA%ABk‹ˇGET / HTTP/1.1
+Host: h
+Connection: Upgrade, HTTP2-Settings
+Upgrade:MAA%ABk‹AAQost: h
+Connection: Upgrade, HTTP2-Settings
+Upgrade:MAA%ABk‹ˇGET / HTTP/1.1
+Host: h
+Connection: Upgrade, HTTP2-Settings
+Upgrade:MAA%ABk‹AAQCAAAAAAIAAAQCAAAAAAIAAAAA
+

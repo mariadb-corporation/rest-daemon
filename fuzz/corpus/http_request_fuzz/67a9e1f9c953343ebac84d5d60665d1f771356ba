@@ -1,0 +1,12 @@
+ÿGET / HTTP/1.1
+Host: h
+Conn: Uc
+HTTP: h
+kAAQC: h2c
+HTTP: h
+CCongsectn: Uc
+HTTP: h
+kAAQC: h2c
+HTTP: h
+CCongs: AAkA AAMAAABkAAQCÿÿAAA
+
