@@ -1,0 +1,59 @@
+# The REST service writes values into SQL with backslash escapes, so its
+# connections turn NO_BACKSLASH_ESCAPES off when the server's global sql_mode
+# has it: filter values with quotes, backslashes and SQL in them are matched
+# as they are.
+--source include/have_router.inc
+
+--source ../include/predefined_setup/configure_router_mrs_root.inc
+
+create database test_schema;
+create table test_schema.tab(id int unsigned NOT NULL, name VARCHAR(30), PRIMARY KEY (id));
+insert into test_schema.tab values(1, 'public'), (2, 'other'), (3, 'a\\b\'c');
+
+--source ../include/mrs/start_object_definition.inc
+
+--let $mrs_add_service_path="/svc"
+--let $mrs_add_host_name=""
+--source ../include/mrs/service/add.inc
+
+--let $mrs_add_schema=test_schema
+--let $mrs_add_schema_path=/test_schema
+--source ../include/mrs/db_schema/add.inc
+
+--let $mrs_add_db_object_type=TABLE
+--let $mrs_add_db_object=tab
+--let $mrs_add_db_object_path=/tab
+--source ../include/mrs/db_object/add.inc
+
+--source ../include/mrs/end_object_definition.inc
+
+--echo # Set NO_BACKSLASH_ESCAPES; restart, so that every connection is new
+SET @saved_sql_mode = @@GLOBAL.sql_mode;
+SET GLOBAL sql_mode = CONCAT(@@GLOBAL.sql_mode, ',NO_BACKSLASH_ESCAPES');
+--source ../include/mysqlrouter_restart.inc
+
+exec $MRS_CLIENT_ARGS
+  --path /svc/test_schema/tab
+  --display none
+  --wait-until-status 60;
+
+--echo # A value that matches a row
+exec $MRS_CLIENT_ARGS --json-pointer /count,/items/*/name
+  --path /svc/test_schema/tab?q=%7B%22name%22%3A%22public%22%7D;
+
+--echo # A value with a backslash and a quote is matched as it is
+exec $MRS_CLIENT_ARGS --json-pointer /count,/items/*/name
+  --path /svc/test_schema/tab?q=%7B%22name%22%3A%22a%5C%5Cb%27c%22%7D;
+
+--echo # A value with SQL in it is matched as it is: no row has it
+exec $MRS_CLIENT_ARGS --json-pointer /count,/items/*/name
+  --path /svc/test_schema/tab?q=%7B%22name%22%3A%22x%27%29%20OR%201%3D1%20%23%22%7D;
+
+--echo # Another value with SQL in it
+exec $MRS_CLIENT_ARGS --json-pointer /count,/items/*/name
+  --path /svc/test_schema/tab?q=%7B%22name%22%3A%22x%27%29%20UNION%20SELECT%20JSON_OBJECT%28CHAR%28110%2C97%2C109%2C101%29%2C1%29%20%23%22%7D;
+
+# Cleanup
+SET GLOBAL sql_mode = @saved_sql_mode;
+DROP SCHEMA test_schema;
+--source ../include/mrs/cleanup.inc

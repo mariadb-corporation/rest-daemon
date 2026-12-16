@@ -1,0 +1,60 @@
+# MySQL Rest Service schema created.
+# MySQL Rest Service, server accounts configured.
+create database test_schema;
+create table test_schema.tab(id int unsigned NOT NULL, name VARCHAR(30), PRIMARY KEY (id));
+insert into test_schema.tab values(1, 'public'), (2, 'other'), (3, 'a\\b\'c');
+# Registred SERVICE at path: /svc
+# Registred DB_SCHEMA at path: /svc/test_schema
+# Registred DB_OBJECT at path: /svc/test_schema/tab
+# Set NO_BACKSLASH_ESCAPES; restart, so that every connection is new
+SET @saved_sql_mode = @@GLOBAL.sql_mode;
+SET GLOBAL sql_mode = CONCAT(@@GLOBAL.sql_mode, ',NO_BACKSLASH_ESCAPES');
+# restart
+# A value that matches a row
+GET /svc/test_schema/tab?q=%7B%22name%22%3A%22public%22%7D
+{
+    "items": [
+        {
+            "name": "public"
+        }
+    ],
+    "count": 1
+}
+OK
+# A value with a backslash and a quote is matched as it is
+GET /svc/test_schema/tab?q=%7B%22name%22%3A%22a%5C%5Cb%27c%22%7D
+{
+    "items": [
+        {
+            "name": "a\\b'c"
+        }
+    ],
+    "count": 1
+}
+OK
+# A value with SQL in it is matched as it is: no row has it
+GET /svc/test_schema/tab?q=%7B%22name%22%3A%22x%27%29%20OR%201%3D1%20%23%22%7D
+{
+    "items": [
+        []
+    ],
+    "count": 0
+}
+OK
+# Another value with SQL in it
+GET /svc/test_schema/tab?q=%7B%22name%22%3A%22x%27%29%20UNION%20SELECT%20JSON_OBJECT%28CHAR%28110%2C97%2C109%2C101%29%2C1%29%20%23%22%7D
+{
+    "items": [
+        []
+    ],
+    "count": 0
+}
+OK
+SET GLOBAL sql_mode = @saved_sql_mode;
+DROP SCHEMA test_schema;
+DROP SCHEMA mariadb_rest_service;
+DROP ROLE mariadb_rest_service_admin;
+DROP ROLE mariadb_rest_service_schema_admin;
+DROP ROLE mariadb_rest_service_meta_provider;
+DROP ROLE mariadb_rest_service_data_provider;
+DROP ROLE mariadb_rest_service_dev;

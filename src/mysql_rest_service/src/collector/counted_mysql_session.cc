@@ -32,6 +32,16 @@
 
 namespace collector {
 
+// restd: the server's sql_mode without NO_BACKSLASH_ESCAPES. Values are
+// written into the SQL text with backslash escapes (escape_sql_string(),
+// sqlstring), which the server reads only with backslash escapes on. Every
+// connection runs it, also after a reset or a change of user (both restore
+// the global sql_mode). The statement has no backslash: it parses in either
+// mode.
+static const char kSetSqlModeWithBackslashEscapes[] =
+    "SET @@SESSION.sql_mode = TRIM(BOTH ',' FROM REPLACE(CONCAT(',', "
+    "@@GLOBAL.sql_mode, ','), ',NO_BACKSLASH_ESCAPES,', ','))";
+
 static bool did_server_disconnect(unsigned int code) {
   switch (code) {
     case CR_SERVER_GONE_ERROR:
@@ -154,6 +164,11 @@ void CountedMySQLSession::connect(
                         connection_params.conn_opts.connect_timeout,
                         connection_params.conn_opts.read_timeout,
                         connection_params.conn_opts.extra_client_flags);
+  enable_backslash_escapes();
+}
+
+void CountedMySQLSession::enable_backslash_escapes() {
+  MySQLSession::execute(kSetSqlModeWithBackslashEscapes);
 }
 
 void CountedMySQLSession::connect(const std::string &host, unsigned int port,
@@ -181,6 +196,7 @@ void CountedMySQLSession::connect(const std::string &host, unsigned int port,
   connection_params_.conn_opts.connect_timeout = connect_timeout;
   connection_params_.conn_opts.read_timeout = read_timeout;
   connection_params_.conn_opts.extra_client_flags = extra_client_flags;
+  enable_backslash_escapes();
 }
 
 void CountedMySQLSession::connect(const MySQLSession &other,
@@ -201,12 +217,18 @@ void CountedMySQLSession::change_user(
     const std::string &db) {
   mrs::Counter<kEntityCounterMySQLChangeUser>::increment();
   CHECK_DISCONNECTION_VOID(MySQLSession::change_user(user, password, db));
+  // restd: record the new account first, so that a failing SET still leaves
+  // the parameters matching the account the session runs as
   connection_params_.conn_opts.username = user;
   connection_params_.conn_opts.password = password;
   connection_params_.conn_opts.default_schema = db;
+  enable_backslash_escapes();
 }
 
-void CountedMySQLSession::reset() { MySQLSession::reset(); }
+void CountedMySQLSession::reset() {
+  MySQLSession::reset();
+  enable_backslash_escapes();
+}
 
 uint64_t CountedMySQLSession::prepare(const std::string &query) {
   mrs::Counter<kEntityCounterMySQLPrepare>::increment();

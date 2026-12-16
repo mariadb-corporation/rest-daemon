@@ -115,7 +115,9 @@ using Object = MysqlCacheManager::Object;
 Object MysqlCacheManager::MysqlCacheCallbacks::object_allocate(bool wait) {
   using namespace std::string_literals;
   std::unique_ptr<CountedMySQLSession> obj{new CountedMySQLSession()};
-  std::vector<std::string> sqls{"SET @@SESSION.sql_mode=DEFAULT;"};
+  // restd: no "SET @@SESSION.sql_mode=DEFAULT": connect() sets the global
+  // sql_mode itself, without NO_BACKSLASH_ESCAPES (counted_mysql_session.cc)
+  std::vector<std::string> sqls;
 
   if (!role_.empty()) {
     sqls.push_back("SET ROLE "s + role_);
