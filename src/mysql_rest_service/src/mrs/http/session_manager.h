@@ -137,7 +137,9 @@ class SessionManager {
 
     SessionManager *owner{nullptr};
     bool generate_token{false};
-    State state{kUninitialized};
+    // restd: atomic, as AuthorizeManager::update_users_cache() reads it from
+    // the schema monitor's thread while a request signs in
+    std::atomic<State> state{kUninitialized};
     std::optional<std::string> users_on_complete_url_redirection;
     std::string users_on_complete_timeout;
     std::string handler_name;

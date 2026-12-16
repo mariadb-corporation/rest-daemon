@@ -73,7 +73,10 @@ bool WwwAuthenticationHandler::authorize(RequestContext &ctxt,
     credentials_opt = authorize_method_post(ctxt, session.get());
 
   if (verify_credential(credentials_opt, &ctxt.sql_session_cache, out_user)) {
-    session->user = *out_user;
+    {
+      std::lock_guard<std::mutex> lck{session->user_mutex};
+      session->user = *out_user;
+    }
     session->state = Session::kUserVerified;
 
     init_session(session, credentials_opt);

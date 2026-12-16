@@ -51,7 +51,7 @@ DataTypeInText get_type_inside_text(const std::string &value) {
     ++numbers;
   }
 
-  if (it == value.end() && numbers) return kDataInteger;
+  if (it == value.end()) return numbers ? kDataInteger : kDataString;
 
   if (!has(std::string("eE."), *it)) return kDataString;
 

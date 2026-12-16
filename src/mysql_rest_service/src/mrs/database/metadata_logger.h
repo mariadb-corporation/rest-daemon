@@ -28,6 +28,7 @@
 #ifndef ROUTER_SRC_MYSQL_REST_SERVICE_SRC_MRS_DATABASE_METADATA_LOGGER_H_
 #define ROUTER_SRC_MYSQL_REST_SERVICE_SRC_MRS_DATABASE_METADATA_LOGGER_H_
 
+#include <atomic>
 #include <list>
 #include <memory>
 #include <queue>
@@ -68,7 +69,9 @@ class BufferedLogger {
   std::condition_variable buffer_not_full_cv_;
   std::condition_variable flush_thread_cv_;
   std::thread flush_thread_;
-  bool flush_thread_is_running_{false};
+  // restd: atomic, as it is read without mtx_ (the flush loop, the checks
+  // before start and stop)
+  std::atomic<bool> flush_thread_is_running_{false};
 
   uint64_t dropped_logs_{0};
 };

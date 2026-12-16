@@ -78,3 +78,14 @@ MRSD_ADD_FUZZER(filter_object_fuzz
   INCLUDE_DIRECTORIES ${_mrs_includes}
   DICT filter_object.dict
   MAX_LEN 8192)
+
+MRSD_ADD_FUZZER(json_mapper_fuzz
+  LINK_LIBRARIES mysql_rest_service extra::rapidjson
+  INCLUDE_DIRECTORIES ${_mrs_includes}
+  DICT json_mapper.dict
+  MAX_LEN 8192)
+
+MRSD_ADD_FUZZER(helpers_fuzz
+  LINK_LIBRARIES mysql_rest_service extra::rapidjson
+  INCLUDE_DIRECTORIES ${_mrs_includes}
+  MAX_LEN 4096)

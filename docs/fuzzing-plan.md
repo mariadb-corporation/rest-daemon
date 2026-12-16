@@ -205,8 +205,10 @@ Done (2026-12-16):
 - The suite fails a test in which a program wrote a sanitizer report.
 - `fuzz/`: `http_request_fuzz` (target 1, the real `ServerConnection` over a
   fake socket, `src/http/tests/server_connection_driver.h`), `uri_fuzz` (2),
-  `auth_fuzz` (3), `filter_object_fuzz` (4), each with a seed corpus; the
-  three upstream HTTP targets build again.
+  `auth_fuzz` (3), `filter_object_fuzz` (4), `json_mapper_fuzz` (5: insert
+  and update through `JsonMappingUpdater` over a session that records the
+  statements; not yet `check` and `merge_patch`), `helpers_fuzz` (6), each
+  with a seed corpus; the three upstream HTTP targets build again.
 - `.github/workflows/sanitizers.yml`.
 
 Changes from the findings, each with a regression test:
@@ -218,6 +220,9 @@ Changes from the findings, each with a regression test:
 | An exception in a callback from libcno closes the connection | `src/http/src/http/cno/callback_init.cc`; `test_server_connection.cc` |
 | A JWT whose header or payload is not a JSON object is refused | `src/mysql_rest_service/src/helper/token/jwt.cc`; `test_helper_jwt.cc` |
 | A JWT verifies only as HS256 with a matching signature, compared in constant time | same |
+| A sign-in writes the session's user under its lock, and the session state is atomic, as the schema monitor reads both from its thread (ThreadSanitizer) | `src/mysql_rest_service/src/mrs/http/session_manager.h`, `www_authentication_handler.cc`, `handler_authorize_user.cc` |
+| The metadata logger's flush thread is started and stopped under its lock, so that two threads stopping it at once do not both join it (ThreadSanitizer) | `src/mysql_rest_service/src/mrs/database/metadata_logger.cc` |
+| `get_type_inside_text()` reads no further than the end of a value that is only a sign | `src/mysql_rest_service/src/helper/mysql_numeric_value.cc`; `test_helper_mysql_numeric_value.cc` |
 | Connector/C does not free `MYSQL_SERVER_PUBLIC_KEY` in `mysql_close()` (3.4.11 and its main branch); only a unit test sets it | suppressed in `tests/sanitizers/lsan.supp`; to report to Connector/C |
 
 Noted, not changed:
@@ -228,4 +233,7 @@ Noted, not changed:
 - `UserOptionsParser` multiplies the iteration count by 1000
 without an overflow check; the value comes from the metadata, which is trusted.
 
-Open: fuzz targets 5 and 6, the ThreadSanitizer pass, phase 3.
+- ThreadSanitizer: ctest and the functional suite against a `-DWITH_TSAN=ON`
+  build, with `TSAN_OPTIONS=suppressions=tests/sanitizers/tsan.supp`.
+
+Open: phase 3.
