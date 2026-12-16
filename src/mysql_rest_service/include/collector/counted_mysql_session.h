@@ -79,6 +79,9 @@ class CountedMySQLSession : public mysqlrouter::MySQLSession {
   // after every (re)connect). Upstream's MySQL mechanism, parked: the SET is
   // skipped on MariaDB (GTID read-your-writes is Milestone 4, see PLAN.md).
   void set_track_own_gtids(bool track) { track_own_gtids_ = track; }
+  // restd: the server's sql_mode without NO_BACKSLASH_ESCAPES, which the
+  // quoting of values needs; run on every connect, reset and change of user
+  void enable_backslash_escapes();
   virtual void connect(const ConnectionParameters &connection_params);
 
   void connect(const MySQLSession &other, const std::string &username,
