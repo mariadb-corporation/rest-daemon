@@ -43,7 +43,11 @@ MRSD_SANITIZER_DEFAULT const char *__tsan_default_options() {
 }
 
 // libFuzzer's RSS monitor, a thread it detaches: what std::thread allocated
-// for it is still in use when the process exits.
+// for it is still in use when the process exits. And libFuzzer's report of a
+// newly covered function (-print_pcs, -print_funcs): on macOS the sanitizer
+// symbolizes it with dladdr() and __cxa_demangle(), and keeps the buffer;
+// reported at exit, it fails a fuzz run without a failing input.
 MRSD_SANITIZER_DEFAULT const char *__lsan_default_suppressions() {
-  return "leak:fuzzer::StartRssThread\n";
+  return "leak:fuzzer::StartRssThread\n"
+         "leak:fuzzer::DescribePC\n";
 }

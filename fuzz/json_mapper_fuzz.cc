@@ -39,7 +39,6 @@
 #include <iostream>
 
 #include "fuzz_util.h"
-#include "mrs/database/json_mapper/insert.h"
 #include "mrs/database/query_rest_table_updater.h"
 #include "mrs/interface/http_result.h"
 #include "test_mrs_object_utils.h"

@@ -39,29 +39,29 @@
 
 #include <my_rapidjson_size_t.h>
 #include <rapidjson/document.h>
-#include <rapidjson/stringbuffer.h>
-#include <rapidjson/writer.h>
 
 #include "fuzz_util.h"
+#include "helper/json/rapid_json_to_text.h"
 #include "helper/json/text_to.h"
 #include "helper/media_detector.h"
 #include "helper/mysql_numeric_value.h"
 #include "mrs/database/entry/universal_id.h"
 #include "mrs/json/parse_file_sharing_options.h"
 #include "mrs/json/response_json_template.h"
+#include "mysql/harness/string_utils.h"
 
 namespace {
 
 void numeric_text(const std::string &value) {
   if (helper::get_type_inside_text(value) == helper::kDataString) return;
-  bool digit = false;
-  for (const char c : value) {
-    MRSD_FUZZ_CHECK(std::string_view("0123456789+-.eE").find(c) !=
-                        std::string_view::npos,
-                    "written unquoted: '" + value + "'");
-    digit |= c >= '0' && c <= '9';
-  }
-  MRSD_FUZZ_CHECK(digit, "number without digits: '" + value + "'");
+  MRSD_FUZZ_CHECK(
+      value.find_first_not_of("0123456789+-.eE") == std::string::npos,
+      "written unquoted: '" + value + "'");
+  // a digit before any exponent, or MariaDB reads an identifier
+  const size_t start = value[0] == '+' || value[0] == '-' ? 1 : 0;
+  MRSD_FUZZ_CHECK(start < value.size() && value[start] >= '0' &&
+                      value[start] <= '9',
+                  "number without a leading digit: '" + value + "'");
 }
 
 void media(const std::string &payload) {
@@ -96,27 +96,19 @@ void file_sharing_options(const std::string &json) {
 
 void response_template(const std::string &input) {
   // URL \0 items-name \0 document \0 document ...
-  std::vector<std::string> parts;
-  size_t begin = 0;
-  for (size_t end; (end = input.find('\0', begin)) != std::string::npos;
-       begin = end + 1)
-    parts.push_back(input.substr(begin, end - begin));
-  parts.push_back(input.substr(begin));
+  const auto parts = mysql_harness::split_string(input, '\0');
   if (parts.size() < 2) return;
 
   mrs::json::ResponseJsonTemplate response;
   response.begin_resultset(parts[0], parts[1], {});
   for (size_t i = 2; i < parts.size(); ++i) {
-    // The documents come from the server: well-formed JSON objects. As
-    // rapidjson's parser lets a few malformed inputs through (a stray byte
-    // before the document), push what its writer makes of them.
+    // The documents come from the server: well-formed JSON objects. Parsing
+    // from a pointer and a length, rapidjson skips the bytes of a UTF-8 BOM
+    // (EF BB BF), each on its own; push what its writer makes of them.
     rapidjson::Document doc;
     doc.Parse(parts[i].data(), parts[i].size());
     if (doc.HasParseError() || !doc.IsObject()) continue;
-    rapidjson::StringBuffer text;
-    rapidjson::Writer<rapidjson::StringBuffer> writer(text);
-    doc.Accept(writer);
-    response.push_json_document(text.GetString());
+    response.push_json_document(helper::json::to_string(doc).c_str());
   }
   response.end_resultset();
   const std::string result = response.get_result();

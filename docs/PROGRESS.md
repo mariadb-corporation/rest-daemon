@@ -1055,3 +1055,10 @@ See `.claude/PROJECT_CONTEXT.md` (`/read-checkpoint`), kept up to date by `/chec
 - Connections keep backslash escapes on when the server's global `sql_mode` has
   `NO_BACKSLASH_ESCAPES` (#32), confirmed live on a shell sandbox first; suite test
   `sql_mode_no_backslash_escapes`.
+- Fuzz targets 5 and 6 (#33): `json_mapper_fuzz`, `helpers_fuzz`. `get_type_inside_text()`
+  no longer reads past a value that is only a sign, and quotes a value with no digit
+  before its exponent.
+- ThreadSanitizer pass (#33): ctest and the suite against a TSan build. Fixed: the
+  session state is atomic and a verified session's user is replaced under its lock; the
+  metadata logger's flush thread starts and stops under one lock (no double join, a start
+  waits for a stop). A libFuzzer symbolizer leak on macOS is suppressed.

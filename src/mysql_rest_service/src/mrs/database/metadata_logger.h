@@ -66,6 +66,11 @@ class BufferedLogger {
 
   LogRecordBuffer buffered_records_;
   std::mutex mtx_;
+  // restd: held across stop_flush_thread(), so that it returns only once
+  // the flush thread is gone, for every caller; start_flush_thread() takes
+  // it too, so that it starts no thread while the old one is being joined
+  // (taken before mtx_)
+  std::mutex stop_mtx_;
   std::condition_variable buffer_not_full_cv_;
   std::condition_variable flush_thread_cv_;
   std::thread flush_thread_;

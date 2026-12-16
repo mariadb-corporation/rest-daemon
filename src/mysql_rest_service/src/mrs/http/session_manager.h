@@ -138,7 +138,10 @@ class SessionManager {
     SessionManager *owner{nullptr};
     bool generate_token{false};
     // restd: atomic, as AuthorizeManager::update_users_cache() reads it from
-    // the schema monitor's thread while a request signs in
+    // the schema monitor's thread while a request signs in; it reads `user`
+    // (under user_mutex) only once this is kUserVerified. So `user` may be
+    // filled without the lock before kUserVerified is set; the user of a
+    // verified session must be replaced under user_mutex.
     std::atomic<State> state{kUninitialized};
     std::optional<std::string> users_on_complete_url_redirection;
     std::string users_on_complete_timeout;

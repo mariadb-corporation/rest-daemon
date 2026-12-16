@@ -105,7 +105,11 @@ void BufferedLogger::log(const LogRecord &record) {
   }
 }
 
+// restd: waits for a stop_flush_thread() in progress; started while the old
+// thread is being joined, that thread would see the flag set again, keep
+// running, and the join would never return
 void BufferedLogger::start_flush_thread() {
+  std::lock_guard<std::mutex> stop_lock(stop_mtx_);
   std::lock_guard<std::mutex> lock(mtx_);
   if (flush_thread_is_running_) return;
   flush_thread_is_running_ = true;
@@ -113,8 +117,9 @@ void BufferedLogger::start_flush_thread() {
 }
 
 // restd: may be called from two threads at once (the schema monitor and the
-// REST control's stop); only the first one joins the thread
+// REST control's stop); the first one joins the thread, the second waits
 void BufferedLogger::stop_flush_thread() {
+  std::lock_guard<std::mutex> stop_lock(stop_mtx_);
   std::thread flush_thread;
   {
     std::lock_guard<std::mutex> lock(mtx_);
