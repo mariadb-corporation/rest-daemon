@@ -135,13 +135,21 @@ class SessionManager {
 
     void enable_db_session_pool(uint32_t passthrough_pool_size);
 
+    // restd: replaces `user` under user_mutex. A sign-in may come with the
+    // cookie of a session that is signed in already: call this only once the
+    // new account's credentials are checked.
+    void set_user(AuthUser new_user) {
+      std::lock_guard<std::mutex> lck{user_mutex};
+      user = std::move(new_user);
+    }
+
     SessionManager *owner{nullptr};
     bool generate_token{false};
     // restd: atomic, as AuthorizeManager::update_users_cache() reads it from
     // the schema monitor's thread while a request signs in; it reads `user`
     // (under user_mutex) only once this is kUserVerified. So `user` may be
     // filled without the lock before kUserVerified is set; the user of a
-    // verified session must be replaced under user_mutex.
+    // verified session must be replaced with set_user().
     std::atomic<State> state{kUninitialized};
     std::optional<std::string> users_on_complete_url_redirection;
     std::string users_on_complete_timeout;

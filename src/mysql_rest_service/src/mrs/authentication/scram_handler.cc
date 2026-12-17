@@ -60,7 +60,24 @@ class ScramSessionData : public ScramHandler::SaslSessionData {
   std::string nonce;
   std::unique_ptr<ScramParser> scram;
   KeyStoredInformations ksi;
+  // the account of the initial response; it becomes the session's user once
+  // the client's proof matches
+  AuthUser user;
 };
+
+/**
+ * Puts the account whose credentials were checked on the session and marks it
+ * signed in. A session that was signed in already as another account isn't
+ * flagged by a change of users seen meanwhile (that checks the old user), so
+ * the new one is reloaded on its next use.
+ */
+static void sign_in(ScramHandler::Session *session, AuthUser user) {
+  using Session = ScramHandler::Session;
+  const bool was_verified = session->state == Session::kUserVerified;
+  session->set_user(std::move(user));
+  if (was_verified) session->user_stale = true;
+  session->state = Session::kUserVerified;
+}
 
 static std::string string_array(const std::string &s) {
   std::string result;
@@ -149,37 +166,36 @@ std::string ScramHandler::get_salt_for_the_user(
 }
 
 /**
- * Looks the account up by name, then by email, into `session->user` and its
- * keys into `ksi`.
+ * Looks the account up by name, then by email, into `user` and its keys into
+ * `ksi`.
  *
  * @returns false for an account that doesn't exist or may not sign in; `ksi`
  * holds a fake salt then, so that the answer doesn't tell
  */
 bool ScramHandler::find_user(RequestContext &ctxt, const std::string &account,
-                             Session *session, KeyStoredInformations *ksi) {
+                             AuthUser *user, KeyStoredInformations *ksi) {
   pre_authorize_account(this, account);
-  session->user = AuthUser();
-  session->user.name = account;
-  session->user.app_id = entry_.id;
+  *user = AuthUser();
+  user->name = account;
+  user->app_id = entry_.id;
   // Do not update user, because we are passing partial user entry to
   // the search procedure.
   const bool k_allow_user_update = false;
 
-  bool found = um_.user_get(&session->user, &ctxt.sql_session_cache,
-                            k_allow_user_update);
+  bool found =
+      um_.user_get(user, &ctxt.sql_session_cache, k_allow_user_update);
 
   if (!found) {
-    session->user.name.clear();
-    session->user.email = account;
-    found = um_.user_get(&session->user, &ctxt.sql_session_cache,
-                         k_allow_user_update);
+    user->name.clear();
+    user->email = account;
+    found = um_.user_get(user, &ctxt.sql_session_cache, k_allow_user_update);
   }
 
   if (!found) {
     log_debug("User doesn't exists, generate fake salt.");
     // In this case we could randomize something to
     // make other side believe that the user exists (even if not).
-    session->user.has_user_id = false;
+    user->has_user_id = false;
     *ksi = KeyStoredInformations{};
     ksi->iterations = 5000;
     ksi->salt = get_salt_for_the_user(account);
@@ -187,7 +203,7 @@ bool ScramHandler::find_user(RequestContext &ctxt, const std::string &account,
     return false;
   }
 
-  *ksi = UserOptionsParser(session->user.auth_string).decode();
+  *ksi = UserOptionsParser(user->auth_string).decode();
   return true;
 }
 
@@ -219,8 +235,9 @@ bool ScramHandler::authorize(RequestContext &ctxt, const SessionPtr &session,
   if (!credentials) return SaslHandler::authorize(ctxt, session, out_user);
 
   log_debug("ScramHandler::authorize with a password");
+  AuthUser user;
   KeyStoredInformations ksi;
-  const bool found = find_user(ctxt, credentials->user, session.get(), &ksi);
+  const bool found = find_user(ctxt, credentials->user, &user, &ksi);
 
   // the stored key from the password, also for an unknown user, so that
   // the time taken doesn't tell whether it exists
@@ -235,8 +252,8 @@ bool ScramHandler::authorize(RequestContext &ctxt, const SessionPtr &session,
   if (!found || !matches)
     throw get_problem_description(HttpStatusCode::Unauthorized);
 
-  session->state = Session::kUserVerified;
-  *out_user = session->user;
+  sign_in(session.get(), user);
+  *out_user = std::move(user);
   return true;
 }
 
@@ -253,8 +270,10 @@ SaslResult ScramHandler::client_initial_response(RequestContext &ctxt,
   auto ireq = session_data->scram->set_initial_request(auth_data);
   session_data->nonce = ireq.nonce;
 
-  find_user(ctxt, ireq.user, session, &session_data->ksi);
-  session->state = Session::kWaitingForCode;
+  find_user(ctxt, ireq.user, &session_data->user, &session_data->ksi);
+  // a signed-in session stays signed in until the client's proof matches
+  if (session->state != Session::kUserVerified)
+    session->state = Session::kWaitingForCode;
 
   session_manager_->set_unique_session_secondary_id(
       session, [&session_data]() -> auto{
@@ -316,8 +335,10 @@ SaslResult ScramHandler::client_response(RequestContext &ctxt, Session *session,
   if (stored_key_from_client != session_data->ksi.stored_key)
     return SaslResult(get_problem_description(HttpStatusCode::Unauthorized));
 
-  *out_user = session->user;
-  session->state = Session::kUserVerified;
+  // copied, not moved: a replay of this message passes the proof again and
+  // must not put an emptied user on the session
+  *out_user = session_data->user;
+  sign_in(session, session_data->user);
   ctxt.post_authentication = is_json ? true : ctxt.post_authentication;
 
   return {};

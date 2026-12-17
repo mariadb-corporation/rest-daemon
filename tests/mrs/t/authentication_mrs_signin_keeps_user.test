@@ -1,0 +1,127 @@
+# A sign-in may come with the cookie of a session that is signed in already.
+# With an MRS (SCRAM) app, the session keeps its user until the credentials of
+# the new account are checked: a failed sign-in as another account (with a
+# password or a SCRAM exchange), or as an unknown one, leaves the session as it
+# was. A sign-in with the right password switches the session to that account.
+--source include/have_router.inc
+
+--let $extra_mrs_router_id=10000000-0000-7000-8000-000000000001
+--source ../include/predefined_setup/configure_router_mrs_root.inc
+--source ../include/schema/basic_schema.sql
+
+--source ../include/mrs/start_object_definition.inc
+
+--let $mrs_add_service_path="/svc1"
+--let $mrs_add_host_name=""
+--source ../include/mrs/service/add.inc
+
+--let $mrs_add_schema=basic_schema
+--let $mrs_add_schema_path=/basic1
+--let $mrs_add_schema_auth=TRUE
+--source ../include/mrs/db_schema/add.inc
+
+--let $mrs_add_db_object=table1
+--let $mrs_add_db_object_path=/o1
+--source ../include/mrs/db_object/add.inc
+
+--let $mrs_add_auth_app=Auth1
+--let $mrs_add_auth_vendor=MRS
+--let $mrs_add_auth_service=/svc1
+--source ../include/mrs/auth_app/add.inc
+
+# Auth-string generated for "test" password, for both accounts
+--let $mrs_add_user_name="alice"
+--let $mrs_add_user_ext_uid=1000
+--let $mrs_add_user_auth_string="JEEkMDA1JFZ4bUhScy9rbk9YSGxzckIwb25zWWw4WW1YMD0kekJNS25UOUZDZXAwSWF5SDZhRjVSSTQxejlFSUdab1lhbHpEMk1SOTcxbz0="
+--source ../include/mrs/user/add.inc
+
+--let $mrs_add_user_name="bob"
+--let $mrs_add_user_ext_uid=1001
+--let $mrs_add_user_auth_string="JEEkMDA1JFZ4bUhScy9rbk9YSGxzckIwb25zWWw4WW1YMD0kekJNS25UOUZDZXAwSWF5SDZhRjVSSTQxejlFSUdab1lhbHpEMk1SOTcxbz0="
+--source ../include/mrs/user/add.inc
+
+--source ../include/mrs/end_object_definition.inc
+
+exec $MRS_CLIENT_ARGS
+  --wait-until-status 60
+  --expected-status Unauthorized
+  --path /svc1/basic1/o1;
+
+--echo
+--echo # alice signs in
+exec $MRS_CLIENT_ARGS
+  -a basic
+  --path /svc1/authentication/login?authApp=Auth1
+  -u alice
+  -p test
+  --session-file $MYSQL_TMP_DIR/session.dat;
+
+exec $MRS_CLIENT_ARGS
+  --path /svc1/authentication/user
+  --json-pointer /name
+  --session-file $MYSQL_TMP_DIR/session.dat;
+
+--echo
+--echo # With her cookie, a sign-in as bob with a wrong password fails ...
+exec $MRS_CLIENT_ARGS
+  -a basic
+  --path /svc1/authentication/login?authApp=Auth1
+  -u bob
+  -p wrong
+  --expected-status Unauthorized
+  --session-file $MYSQL_TMP_DIR/session.dat;
+
+--echo # ... and the session is still hers
+exec $MRS_CLIENT_ARGS
+  --path /svc1/authentication/user
+  --json-pointer /name
+  --session-file $MYSQL_TMP_DIR/session.dat;
+
+--echo
+--echo # The same for an account that doesn't exist
+exec $MRS_CLIENT_ARGS
+  -a basic
+  --path /svc1/authentication/login?authApp=Auth1
+  -u nobody
+  -p wrong
+  --expected-status Unauthorized
+  --session-file $MYSQL_TMP_DIR/session.dat;
+
+exec $MRS_CLIENT_ARGS
+  --path /svc1/authentication/user
+  --json-pointer /name
+  --session-file $MYSQL_TMP_DIR/session.dat;
+
+--echo
+--echo # The same for a SCRAM exchange as bob with a wrong password
+exec $MRS_CLIENT_ARGS
+  -a scram_post
+  --path /svc1/authentication/login
+  -u bob
+  -p wrong
+  --auth-app=Auth1
+  --expected-status Unauthorized
+  --session-file $MYSQL_TMP_DIR/session.dat;
+
+exec $MRS_CLIENT_ARGS
+  --path /svc1/authentication/user
+  --json-pointer /name
+  --session-file $MYSQL_TMP_DIR/session.dat;
+
+--echo
+--echo # With bob's password, the session becomes bob's
+exec $MRS_CLIENT_ARGS
+  -a basic
+  --path /svc1/authentication/login?authApp=Auth1
+  -u bob
+  -p test
+  --session-file $MYSQL_TMP_DIR/session.dat;
+
+exec $MRS_CLIENT_ARGS
+  --path /svc1/authentication/user
+  --json-pointer /name
+  --session-file $MYSQL_TMP_DIR/session.dat;
+
+# Cleanup
+--remove_file $MYSQL_TMP_DIR/session.dat
+--source ../include/mrs/cleanup.inc

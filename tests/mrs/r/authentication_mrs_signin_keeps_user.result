@@ -1,0 +1,73 @@
+# MySQL Rest Service schema created.
+# MySQL Rest Service, server accounts configured.
+# DB `basic_schema` - created
+# Registred SERVICE at path: /svc1
+# Registred DB_SCHEMA at path: /svc1/basic1
+# Registred DB_OBJECT at path: /svc1/basic1/o1
+# Registred AUTH APP at path: /svc1
+# Registred MRS USER: "alice"
+# Registred MRS USER: "bob"
+GET /svc1/basic1/o1
+{
+    "message": "Unauthorized",
+    "status": 401
+}
+OK
+
+# alice signs in
+GET /svc1/authentication/login?authApp=Auth1
+{}
+OK
+GET /svc1/authentication/user
+{
+    "name": "alice"
+}
+OK
+
+# With her cookie, a sign-in as bob with a wrong password fails ...
+GET /svc1/authentication/login?authApp=Auth1
+{"message":"Unauthorized","status":"401"}
+OK
+# ... and the session is still hers
+GET /svc1/authentication/user
+{
+    "name": "alice"
+}
+OK
+
+# The same for an account that doesn't exist
+GET /svc1/authentication/login?authApp=Auth1
+{"message":"Unauthorized","status":"401"}
+OK
+GET /svc1/authentication/user
+{
+    "name": "alice"
+}
+OK
+
+# The same for a SCRAM exchange as bob with a wrong password
+GET /svc1/authentication/login
+{"message":"Unauthorized","status":"401"}
+OK
+GET /svc1/authentication/user
+{
+    "name": "alice"
+}
+OK
+
+# With bob's password, the session becomes bob's
+GET /svc1/authentication/login?authApp=Auth1
+{}
+OK
+GET /svc1/authentication/user
+{
+    "name": "bob"
+}
+OK
+DROP SCHEMA basic_schema;
+DROP SCHEMA mariadb_rest_service;
+DROP ROLE mariadb_rest_service_admin;
+DROP ROLE mariadb_rest_service_schema_admin;
+DROP ROLE mariadb_rest_service_meta_provider;
+DROP ROLE mariadb_rest_service_data_provider;
+DROP ROLE mariadb_rest_service_dev;

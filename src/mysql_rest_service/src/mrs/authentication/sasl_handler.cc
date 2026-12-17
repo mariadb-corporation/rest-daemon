@@ -203,11 +203,8 @@ bool SaslHandler::authorize(RequestContext &ctxt, const SessionPtr &session,
   if (response.response_type == SaslResult::SaslHttpStatusCode)
     throw response.http_result;
 
-  if (response.response_type == SaslResult::SaslOk) {
-    session->state = Session::kUserVerified;
-    *out_user = session->user;
-    return true;
-  }
+  // on SaslOk, the handler has put the verified user on the session
+  if (response.response_type == SaslResult::SaslOk) return true;
 
   return false;
 }

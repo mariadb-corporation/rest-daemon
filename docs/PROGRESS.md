@@ -1062,3 +1062,7 @@ See `.claude/PROJECT_CONTEXT.md` (`/read-checkpoint`), kept up to date by `/chec
   session state is atomic and a verified session's user is replaced under its lock; the
   metadata logger's flush thread starts and stops under one lock (no double join, a start
   waits for a stop). A libFuzzer symbolizer leak on macOS is suppressed.
+- MRS-app sign-in with the cookie of a signed-in session: the account is looked up into
+  a local value and put on the session only after the password or proof checks out
+  (`Session::set_user()`), confirmed live first; suite test
+  `authentication_mrs_signin_keeps_user`.

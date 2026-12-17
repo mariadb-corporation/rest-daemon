@@ -105,7 +105,9 @@ struct AuthUser {
 
   AuthUser() = default;
   AuthUser(const AuthUser &) = default;
+  AuthUser(AuthUser &&) = default;
   AuthUser &operator=(const AuthUser &) = default;
+  AuthUser &operator=(AuthUser &&) = default;
 
   ~AuthUser() = default;
 
