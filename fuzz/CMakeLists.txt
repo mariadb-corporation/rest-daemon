@@ -50,7 +50,7 @@ ADD_DEFINITIONS(-DRAPIDJSON_HAS_STDSTRING=1)
 # --- HTTP --------------------------------------------------------------------
 
 MRSD_ADD_FUZZER(http_request_fuzz
-  LINK_LIBRARIES http_server_lib http_common cno
+  LINK_LIBRARIES http_server_lib http_common
   INCLUDE_DIRECTORIES
     ${PROJECT_SOURCE_DIR}/src/http/src
     ${PROJECT_SOURCE_DIR}/src/http/tests  # server_connection_driver.h

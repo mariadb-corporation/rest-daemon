@@ -116,6 +116,32 @@ TEST(ServerConnection, exception_in_handler_closes_the_connection) {
   EXPECT_TRUE(http::test::is_callback_exception(io_error)) << io_error;
 }
 
+// restd: a request the server refuses itself (here for its URI) closes the
+// connection with an error of its own. It used to leave libcno's last error
+// as it was: an invalid Content-Length of an earlier connection on the thread
+// made the connection answer the refused request again (libcno refuses the
+// second response), and that refusal was reported for the next refused
+// request, as if a callback had thrown.
+TEST(ServerConnection, refused_request_reports_its_own_error) {
+  OkHandler handler;
+  (void)http::test::run_server_connection(
+      "GET /a HTTP/1.1\r\nHost: h\r\nContent-Length: 1\r\n"
+      "Content-Length: 2\r\n\r\n",
+      512, &handler, 4096);
+  for (int i = 0; i < 2; ++i) {
+    SCOPED_TRACE("refused request " + std::to_string(i + 1));
+    std::string reply;
+    std::error_code io_error;
+    ASSERT_NO_THROW(reply = http::test::run_server_connection(
+                        "GET /%zz HTTP/1.1\r\nHost: h\r\n\r\n", 512,
+                        &handler, 4096, &io_error));
+    EXPECT_EQ(status_line(reply), "HTTP/1.1 400 Bad Request") << reply;
+    EXPECT_EQ(reply.find("HTTP/1.1", 1), std::string::npos) << reply;
+    EXPECT_FALSE(http::test::is_callback_exception(io_error)) << io_error;
+  }
+  EXPECT_EQ(handler.calls, 0);
+}
+
 // restd: data written after part of a buffer was sent goes after the data
 // still to send (it went to the start of the buffer, over unsent data, and
 // data()/size() then reached past the buffer's end).

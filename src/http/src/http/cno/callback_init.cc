@@ -41,10 +41,18 @@ namespace {
 // restd: libcno is C and calls these from cno_consume() and cno_write_*();
 // an exception unwinding through it ends the process. Turn it into a libcno
 // error instead: the connection reports an I/O error and closes.
+//
+// A callback that refuses a message (it has answered it, e.g. with 400, and
+// the connection is to close) returns 1 without setting an error; libcno then
+// fails with the thread's last error, which is stale: one of an earlier
+// connection made Connection::on_net_receive() answer the refused request a
+// second time. Such a refusal gets an error of its own.
 template <class F>
 int guarded(F f) noexcept {
   try {
-    return f();
+    const int result = f();
+    if (result > 0) return CNO_ERROR(DISCONNECT, "the message was refused");
+    return result;
   } catch (const std::exception &e) {
     return CNO_ERROR(ASSERTION, "exception in a callback: %s", e.what());
   } catch (...) {

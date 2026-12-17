@@ -32,6 +32,8 @@
 
 #include <mysql.h>  // SSL_MODE_DISABLED, ...
 
+#include <type_traits>
+
 class MySQLSessionTest : public ::testing::Test {};
 
 using mysqlrouter::MySQLSession;
@@ -213,6 +215,13 @@ TYPED_TEST(MysqlSessionOptionTest, set_and_get) {
     ASSERT_TRUE(res);
 
     ExpectEq(opt.value(), set_value);
+  }
+
+  // restd: Connector/C (3.4.11) doesn't free MYSQL_SERVER_PUBLIC_KEY in
+  // mysql_close(); setting it again frees the value. restd never sets it.
+  if constexpr (std::is_same_v<option_type, MySQLSession::ServerPluginKey>) {
+    const auto res = sess.set_option(option_type(nullptr));
+    ASSERT_TRUE(res) << res.error().message();
   }
 }
 
