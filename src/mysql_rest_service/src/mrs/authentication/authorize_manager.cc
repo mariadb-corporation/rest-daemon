@@ -948,11 +948,8 @@ bool AuthorizeManager::refresh_session_user(rest::RequestContext &ctxt,
   }
 
   log_debug("Reloaded the privileges of the session's user");
-  {
-    std::lock_guard<std::mutex> lck{session->user_mutex};
-    session->user = fresh;
-  }
-  *out_user = fresh;
+  session->set_user(fresh);
+  *out_user = std::move(fresh);
   return true;
 }
 

@@ -68,7 +68,7 @@ class ScramHandler : public SaslHandler {
  private:
   std::string get_salt_for_the_user(const std::string &user_name) const;
   bool find_user(RequestContext &ctxt, const std::string &account,
-                 Session *session, KeyStoredInformations *ksi);
+                 AuthUser *user, KeyStoredInformations *ksi);
   std::optional<UserCredentials> get_password_credentials(
       RequestContext &ctxt) const;
   const std::string random_data_;

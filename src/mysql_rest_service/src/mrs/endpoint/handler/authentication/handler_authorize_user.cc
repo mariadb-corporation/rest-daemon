@@ -101,10 +101,7 @@ HttpResult HandlerAuthorizeUser::handle_put(RequestContext *ctxt) {
 
   authorization_manager_->update_users_cache({{ctxt->user.user_id, "UPDATE"}});
 
-  {
-    std::lock_guard<std::mutex> lck{ctxt->session->user_mutex};
-    ctxt->session->user = ctxt->user;
-  }
+  ctxt->session->set_user(ctxt->user);
 
   return {"{}"};
 }
