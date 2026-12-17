@@ -1066,3 +1066,10 @@ See `.claude/PROJECT_CONTEXT.md` (`/read-checkpoint`), kept up to date by `/chec
   a local value and put on the session only after the password or proof checks out
   (`Session::set_user()`), confirmed live first; suite test
   `authentication_mrs_signin_keeps_user`.
+
+### 2026-12-17: session 16 (attack tests, client errors as 4xx)
+
+- Phase 3 of the resilience plan, first part: `tests/attack/` (MariaDB Shell sandbox, pytest inside the shell as in the plugins), protocol abuse over raw sockets, Hypothesis per kind of endpoint, Schemathesis from the OpenAPI document; `sanitizers.yml` runs them. No crash and no sanitizer report.
+- They found client input answered 500; the user decided on 400 with a fixed text: MariaDB data, NULL/missing and duplicate/foreign-key errors (`err_to_http_error()`), DELETE without a usable filter; a PUT of a missing row on an object without `@INSERT` is 404. Suite tests `json_view`, `function_item`, `response_cache` and two unit tests changed with them.
+- Noted, not changed: no read/idle timeout (slow clients), `Transfer-Encoding` lists read as chunked, control characters in a header field close the connection, the shell's back-reference field without a column.
+- The mariadb-shell-plugins runners left their temporary folders behind; fixed there (mariadb-shell-plugins #218).

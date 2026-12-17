@@ -600,8 +600,8 @@ OK
 # IX.1
 PUT /svc/func/sum (payload-size:18)
 {
-    "message": "Internal Error",
-    "status": 500
+    "message": "Invalid value.",
+    "status": 400
 }
 OK
 
@@ -609,8 +609,8 @@ OK
 # IX.2
 PUT /svc/func/sum (payload-size:30)
 {
-    "message": "Internal Error",
-    "status": 500
+    "message": "Invalid value.",
+    "status": 400
 }
 OK
 drop user user1@'%';

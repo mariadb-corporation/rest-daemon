@@ -455,6 +455,27 @@ for `MRSD_FUZZ_SECONDS`, seeded from `fuzz/corpus/<target>`:
 `fuzz/`); the target replays it when given the file
 (`runtime_output_directory/<target> <file>`). See `docs/fuzzing-plan.md`.
 
+**Attack tests** (`tests/attack`): attacks over HTTP on a running restd, best
+a sanitizer build: malformed and abusive HTTP over raw sockets (framing,
+oversized requests, slow clients, connection floods), requests generated with
+Hypothesis per kind of endpoint, and requests Schemathesis generates from the
+service's OpenAPI document. After each test, restd must be alive, answer a
+canary request, have written no sanitizer report and not have grown in memory
+past a bound; no request may get a server error. As for the mariadb-shell-plugins,
+pytest runs inside MariaDB Shell, which deploys the test server as a sandbox
+(a `mariadbd` on the `PATH`) and removes it afterwards:
+
+```sh
+MRSD_BUILD=$PWD/build-asan python3 tests/attack/run_tests.py
+```
+
+The script installs `tests/attack/requirements.txt` into a temporary folder
+of its own, never into the shell. `-k <pattern>` selects tests, a file name
+runs that file, `ATTACK_EXAMPLES` sets the number of generated requests per
+test (300) and `MRSD_LOG_LEVEL=debug` logs the exception behind each error
+answer. A Hypothesis failure prints the request and the seed that reproduces
+it (`--pytest=--hypothesis-seed=<n>`).
+
 **Smoke test** (`tools/smoke/run_smoke.sh`): starts `mariadbd`, deploys the
 metadata schema with MariaDB Shell's `CONFIGURE REST METADATA` (shell 26.10.2
 or later; through the mariadb-shell-plugins' msm plugin when `SHELL_PLUGINS`

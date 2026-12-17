@@ -33,6 +33,7 @@
 
 #include "helper/mysql_column.h"
 #include "mrs/endpoint/handler/handler_db_object_table.h"
+#include "mrs/http/error.h"
 #include "mrs/rest/request_context.h"
 #include "mysql/harness/make_shared_ptr.h"
 
@@ -67,6 +68,17 @@ using RowUserOwnership = mrs::database::entry::RowUserOwnership;
 using RowGroupOwnership = mrs::database::entry::RowGroupOwnership;
 using VectorOfRowGroupOwnership = std::vector<RowGroupOwnership>;
 using HandlerConfiguration = mrs::interface::RestHandler::Configuration;
+
+// restd: a DELETE without a usable filter is the client's fault, a 400
+static void expect_bad_request(HandlerDbObjectTable &object,
+                               RequestContext &ctxt) {
+  try {
+    object.handle_delete(&ctxt);
+    FAIL() << "handle_delete() did not throw";
+  } catch (const mrs::http::Error &e) {
+    EXPECT_EQ(HttpStatusCode::BadRequest, e.status);
+  }
+}
 
 class HandleObjectTests : public Test {
  public:
@@ -300,7 +312,7 @@ TEST_F(HandleObjectTests, delete_single_object_throws_without_filter) {
   //                               "column2`,'column3',`column3`, 'links'"),
   //                    _, _));
 
-  ASSERT_THROW(object.handle_delete(&ctxt), std::exception);
+  expect_bad_request(object, ctxt);
 }
 
 TEST_F(HandleObjectTests, delete_single_object) {
@@ -334,5 +346,5 @@ TEST_F(HandleObjectTests, delete_single_object) {
   //                               "column2`,'column3',`column3`, 'links'"),
   //                    _, _));
 
-  ASSERT_THROW(object.handle_delete(&ctxt), std::exception);
+  expect_bad_request(object, ctxt);
 }

@@ -1,0 +1,15 @@
+# Copyright (c) 2026, MariaDB plc.
+
+# The test dependencies. run_tests.py installs them into a folder of its own
+# and puts it on PYTHONPATH for the run; never install them into the shell's
+# own site-packages (mariadb-shell --pym pip install ...): pip may then replace
+# a package the shell bundles with a version that breaks it.
+
+# pytest 7.0 crashes on the shell's Python 3.14 (its assertion rewriter uses
+# ast.Str, removed in Python 3.12), so the floor is 7.4, as for the plugins.
+pytest >= 7.4
+# the structure-aware request generator (test_requests.py)
+hypothesis >= 6.100
+# requests from the services' OpenAPI documents (test_openapi.py); 4.0
+# changed the Python API the tests use
+schemathesis >= 4.0

@@ -273,7 +273,7 @@ exec $MRS_CLIENT_ARGS
 --let $mrs_client_arg_path='/svc/sakila/city'
 --let $mrs_client_arg_request_type=POST
 --let $mrs_client_arg_payload='{}'
---let $mrs_client_arg_expected_status=500
+--let $mrs_client_arg_expected_status=400
 --let $mrs_client_arg_session_file=$MYSQL_TMP_DIR/user_session.dat
 --source ../include/mrs/mrs_client.inc
 
@@ -290,7 +290,7 @@ exec $MRS_CLIENT_ARGS
 --let $mrs_client_arg_path='/svc/sakila/city'
 --let $mrs_client_arg_request_type=POST
 --let $mrs_client_arg_payload='{}'
---let $mrs_client_arg_expected_status=500
+--let $mrs_client_arg_expected_status=400
 --let $mrs_client_arg_session_file=$MYSQL_TMP_DIR/user_session.dat
 --source ../include/mrs/mrs_client.inc
 
@@ -446,11 +446,11 @@ insert into sakila.city (city_id, city, country_id) values (3000, 'Capital City'
 # DR3 - If the object endpoint is not marked to allow the DELETE operation, all DELETE requests to the endpoint must be rejected with status 403 Forbidden
 # (in json_view_access.test)
 
---echo # R2 - Requests that fail because of a database error (e.g. foreign key constraint errors) must return status 500
+--echo # R2 - Requests that fail because of the client's data (e.g. foreign key constraint errors) must return status 400; other database errors 500
 
 --let $mrs_client_arg_path='/svc/sakila/city?q={"city_id":{"\\\$eq":1}}'
 --let $mrs_client_arg_request_type=DELETE
---let $mrs_client_arg_expected_status=500
+--let $mrs_client_arg_expected_status=400
 --let $mrs_client_arg_session_file=$MYSQL_TMP_DIR/user_session.dat
 --source ../include/mrs/mrs_client.inc
 

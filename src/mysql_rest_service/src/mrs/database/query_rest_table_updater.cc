@@ -168,6 +168,9 @@ PrimaryKeyColumnValues JsonMappingUpdater::update(
     // someone else locked the row (e.g. another user updating the same row
     // at the same time via MRS)
     if (e.code() == ER_LOCK_WAIT_TIMEOUT) throw interface::ETagMismatch();
+    // restd: any other error (a lost or killed connection, a query timeout)
+    // must not pass for a missing row, which would answer it 404
+    throw;
   }
 
   if (current_doc.empty()) {
@@ -183,7 +186,9 @@ PrimaryKeyColumnValues JsonMappingUpdater::update(
       return root_insert->primary_key();
     }
 
-    throw std::runtime_error("Row not found");
+    // restd: a PUT of a row that does not exist, on an object that cannot
+    // insert one
+    throw http::Error(HttpStatusCode::NotFound);
   } else {
     if (!is_owned) throw http::Error(HttpStatusCode::Forbidden);
   }
@@ -241,10 +246,13 @@ uint64_t JsonMappingUpdater::delete_(MySQLSession *session,
   const bool is_consistent_snapshot = false;
 
   auto result = filter.get_result();
+  // restd: the client's request is at fault, a 400
   if (result.is_empty())
-    throw std::runtime_error("Filter must contain valid JSON object.");
+    throw http::Error(HttpStatusCode::BadRequest,
+                      "Filter must contain valid JSON object.");
   if (filter.has_order())
-    throw std::runtime_error("Filter must not contain ordering informations.");
+    throw http::Error(HttpStatusCode::BadRequest,
+                      "Filter must not contain ordering informations.");
   // Note: user given filter may try to filter by the owner_id to access rows
   // they're not allowed, but since the row_owner check is also done, worst
   // case the WHERE will match nothing
