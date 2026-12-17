@@ -257,5 +257,28 @@ changed:
   a nested object (`country` in `city`); the daemon disables it with
   "Unknown datatype".
 
-Phase 3, open: the authentication state machine, resource exhaustion,
-injection and traversal, changes under load.
+Phase 3, the authentication state machine, done (`test_auth.py`, against a
+second daemon over HTTPS, `conftest.auth_daemon`, as the auth apps need it):
+SCRAM steps out of order, repeated and replayed, proofs with the nonce or
+session of another exchange or app, tampered and forged JWTs (signed with
+the daemon's secret, too), garbage cookies, generated login messages,
+parallel sign-ins and sign-outs on one session, and sign-in floods while the
+rate limits change. Changed by it: the sign-in requests of one session run
+one at a time (`Session::sign_in_mutex`, held by `RequestContext` until the
+answer), as parallel SCRAM messages on one session raced on its exchange
+state; a JWT whose `user_id` or `iss` is not 32 hex digits is refused
+instead of answered with 500. Noted by it, not changed:
+
+- Every first message of a sign-in creates a session, signed in or not,
+  kept for `session.expiration` (15 minutes by default) with no limit on
+  their number; the session manager looks sessions up by a linear search
+  under one lock.
+- A change of the global configuration (`config.data`) rebuilds every
+  endpoint (`EndpointManager::configure`), and a request in between is
+  answered 404.
+- The final SCRAM message names its session: whoever sends it completes
+  that exchange and gets the session's cookie, whatever cookie it carries
+  itself. (The message is the client's own and travels over HTTPS only.)
+
+Phase 3, open: resource exhaustion, injection and traversal, changes under
+load.

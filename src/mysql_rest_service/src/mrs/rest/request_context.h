@@ -29,6 +29,7 @@
 #define ROUTER_SRC_REST_MRS_SRC_MRS_REST_HANDLER_REQUESTCONTEXT_H_
 
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 
@@ -66,6 +67,10 @@ struct RequestContext {
 
   Request *request{nullptr};
   std::shared_ptr<Session> session;
+  // restd: the session's sign_in_mutex, held from the moment a sign-in request
+  // has chosen its session until the request is answered. Declared after
+  // `session`, so that it is released before the session can go.
+  std::unique_lock<std::mutex> sign_in_lock;
   http::Cookie cookies{request};
   SqlSessionCached sql_session_cache;
   interface::AuthorizeManager *auth_manager_;

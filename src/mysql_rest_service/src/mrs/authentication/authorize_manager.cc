@@ -41,7 +41,6 @@
 #include "my_macros.h"
 
 #include "mrs/authentication/auth_handler_factory.h"
-#include "mrs/authentication/helper/universal_id_container.h"
 #include "mrs/authentication/track_authorize_handler.h"
 #include "mrs/authentication/www_authentication_handler.h"
 #include "mrs/http/error.h"
@@ -575,12 +574,19 @@ SessionPtr AuthorizeManager::authorize_jwt(const UniversalId service_id,
   if (!json_exp->IsString()) return nullptr;
   if (!json_aid->IsString()) return nullptr;
 
-  auto user_id =
-      helper::string::unhex<UniversalIdContainer>(json_uid->GetString())
-          .get_user_id();
+  // restd: the ids are the 32 hex digits get_jwt_token() writes; a token
+  // with anything else is refused (unhex() threw on other characters and
+  // overran the id on more digits)
+  UniversalId user_id;
+  UniversalId aid;
+  if (!UniversalId::from_text(&user_id, json_uid->GetString(),
+                              json_uid->GetStringLength()) ||
+      !UniversalId::from_text(&aid, json_aid->GetString(),
+                              json_aid->GetStringLength())) {
+    log_debug("Invalid user or application id.");
+    return nullptr;
+  }
   auto exp = json_exp->GetString();
-  auto aid = helper::string::unhex<UniversalIdContainer>(json_aid->GetString())
-                 .get_user_id();
 
   if (aid.empty()) {
     log_debug("Invalid application id.");
@@ -849,6 +855,8 @@ bool AuthorizeManager::authorize(const std::string &proto,
   }
 
   assert(nullptr != ctxt.session);
+  // restd: one sign-in request of a session at a time, until it is answered
+  ctxt.sign_in_lock = std::unique_lock<std::mutex>{ctxt.session->sign_in_mutex};
   ctxt.session->handler_name = selected_handler->get_entry().app_name;
 
   if (passthrough_db_user &&

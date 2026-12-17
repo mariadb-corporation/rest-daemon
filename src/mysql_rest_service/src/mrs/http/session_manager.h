@@ -162,6 +162,12 @@ class SessionManager {
     // restd: guards `user` where a request may replace it while another
     // request of the same session reads it (the reload of a stale user)
     std::mutex user_mutex;
+    // restd: serializes the sign-in requests of one session
+    // (AuthorizeManager::authorize, RequestContext::sign_in_lock): the
+    // handlers keep the state of an exchange in the session's data and in
+    // the fields above without a lock, and a client may send several
+    // sign-in requests with the same cookie, session id or nonce at once
+    std::mutex sign_in_mutex;
     std::string proto;
     std::string host;
 
