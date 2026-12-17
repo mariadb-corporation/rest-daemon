@@ -604,11 +604,39 @@ void RestRequestHandler::handle_request(::http::base::Request &req) {
 
 http::Error RestRequestHandler::err_to_http_error(
     const mysqlrouter::MySQLSession::Error &err) {
-  if (ER_WRONG_VALUE == err.code()) {
-    // Its safe to forward this message:
-    //     ER_WRONG_VALUE_MSG
-    //     "Incorrect %-.32s value: \'%-.128s\'"
-    return {HttpStatusCode::BadRequest, err.message()};
+  switch (err.code()) {
+    case ER_WRONG_VALUE:
+      // Its safe to forward this message:
+      //     ER_WRONG_VALUE_MSG
+      //     "Incorrect %-.32s value: \'%-.128s\'"
+      return {HttpStatusCode::BadRequest, err.message()};
+
+    // restd: errors the client's data causes are the client's: a 400. With
+    // a fixed text, not the server's, which names schemas, tables, columns
+    // and constraints (detailed_errors still sends it). Decided by the code
+    // alone: a metadata write of the daemon's own that hits one of these
+    // (two first sign-ins of a user at once) is answered 400 too.
+    case ER_TRUNCATED_WRONG_VALUE_FOR_FIELD:
+    case ER_TRUNCATED_WRONG_VALUE:
+    case ER_ILLEGAL_VALUE_FOR_TYPE:
+    case ER_WRONG_VALUE_FOR_TYPE:
+    case ER_WARN_DATA_OUT_OF_RANGE:
+    case ER_DATA_OUT_OF_RANGE:
+    case ER_DATA_TOO_LONG:
+    case WARN_DATA_TRUNCATED:
+    case ER_DIVISION_BY_ZERO:
+    case ER_CONSTRAINT_FAILED:
+      return {HttpStatusCode::BadRequest, "Invalid value."};
+    case ER_BAD_NULL_ERROR:
+    case ER_NO_DEFAULT_FOR_FIELD:
+      return {HttpStatusCode::BadRequest, "Missing or NULL value."};
+    case ER_DUP_ENTRY:
+    case ER_DUP_ENTRY_WITH_KEY_NAME:
+    case ER_ROW_IS_REFERENCED:
+    case ER_ROW_IS_REFERENCED_2:
+    case ER_NO_REFERENCED_ROW:
+    case ER_NO_REFERENCED_ROW_2:
+      return {HttpStatusCode::BadRequest, "Duplicate or conflicting row."};
   }
 
   return {HttpStatusCode::InternalError};

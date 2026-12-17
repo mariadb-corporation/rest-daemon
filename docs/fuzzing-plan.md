@@ -225,6 +225,9 @@ Changes from the findings, each with a regression test:
 | `get_type_inside_text()` reads no further than the end of a value that is only a sign, and calls a value with no digit before its exponent (`e+5`) a string, so it is quoted | `src/mysql_rest_service/src/helper/mysql_numeric_value.cc`; `test_helper_mysql_numeric_value.cc` |
 | An MRS-app sign-in that comes with the cookie of a signed-in session leaves the session's user as it is until the new account's password or proof checks out (code review) | `scram_handler.cc`, `Session::set_user()` in `session_manager.h` |
 | Connector/C does not free `MYSQL_SERVER_PUBLIC_KEY` in `mysql_close()` (3.4.11 and its main branch); only a unit test sets it | suppressed in `tests/sanitizers/lsan.supp`; to report to Connector/C |
+| A MariaDB error the client's data causes is answered 400 with a fixed text ("Invalid value.", "Missing or NULL value.", "Duplicate or conflicting row."), not 500; the server's text is not sent, as it names schemas, tables and constraints | `err_to_http_error()` in `src/mysql_rest_service/src/mrs/rest/rest_request_handler.cc`; suite tests `json_view`, `function_item`, `response_cache`, attack tests |
+| A DELETE without a filter, or with an empty one or one with `$orderby`, is answered 400, not 500 | `handler_db_object_table.cc`, `query_rest_table_updater.cc`; attack tests |
+| A PUT of a row that does not exist, on an object without `@INSERT`, is answered 404, not 500; an error of the row lookup other than a lock timeout is no longer taken for a missing row | `query_rest_table_updater.cc`; `test_put_of_a_missing_row` |
 
 Noted, not changed:
 
@@ -237,4 +240,22 @@ without an overflow check; the value comes from the metadata, which is trusted.
 - ThreadSanitizer: ctest and the functional suite against a `-DWITH_TSAN=ON`
   build, with `TSAN_OPTIONS=suppressions=tests/sanitizers/tsan.supp`.
 
-Open: phase 3.
+Phase 3, done: the harness (`tests/attack/run_tests.py`, `conftest.py`,
+`helpers.py`), protocol abuse over raw sockets (`test_protocol.py`), the
+Hypothesis generator (`test_requests.py`) and Schemathesis on the OpenAPI
+document (`test_openapi.py`); `sanitizers.yml` runs them. Noted by them, not
+changed:
+
+- The HTTP server has no read or idle timeout: slow clients keep their
+  connections as long as they like, up to `max_http_connections`; the
+  daemon recovers once they go.
+- `Transfer-Encoding: chunked, identity` (and other lists) is read as
+  chunked; RFC 9112 asks for a 400 when chunked is not the last coding.
+- A header field value with a control character (other than tab) closes the
+  connection without an answer, a rejection RFC 9110 allows.
+- MariaDB Shell's REST SQL adds a back-reference field without a column to
+  a nested object (`country` in `city`); the daemon disables it with
+  "Unknown datatype".
+
+Phase 3, open: the authentication state machine, resource exhaustion,
+injection and traversal, changes under load.

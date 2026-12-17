@@ -4,14 +4,15 @@ name: Rest-Daemon-Sanitizers
 # UndefinedBehaviorSanitizer and the libFuzzer targets (-DWITH_FUZZERS=ON),
 # without the JIT executor library, which cannot be instrumented. Runs CTest
 # (the unit and component tests, and each fuzz target for fuzz_seconds) and
-# the MRS functional suite under the sanitizers; the suite fails a test in
-# which any program wrote a sanitizer report. See docs/fuzzing-plan.md.
+# the MRS functional suite and the attack tests (tests/attack) under the
+# sanitizers; both fail a test in which the daemon wrote a sanitizer report.
+# See docs/fuzzing-plan.md.
 #
 # On a push to release/candidate and by hand, on any branch
 # (gh workflow run sanitizers.yml --ref <branch>); not on pull requests.
 #
 # Runs on the self-hosted runner of rest-daemon-ci.yml and takes the MariaDB
-# server package from its ~/.cache/ci.
+# server package and MariaDB Shell from its ~/.cache/ci.
 
 on:
   push:
@@ -100,6 +101,16 @@ jobs:
           python3 -m venv "$BUILD_DIR/mrs-venv"
           "$BUILD_DIR/mrs-venv/bin/pip" install -q -r tests/mrs/requirements.txt
 
+          # the shell MariaDB-Shell-CI-Publish installed, for the attack tests
+          SHELL_TGZ=$(find ~/.cache/ci -maxdepth 1 -type f -name 'mariadb-shell*.tar.gz' | head -n 1)
+          [ -n "$SHELL_TGZ" ] || { echo "No mariadb-shell tarball in ~/.cache/ci" >&2; exit 1; }
+          rm -rf "$RUNNER_TEMP/shell"
+          mkdir -p "$RUNNER_TEMP/shell"
+          tar -xzf "$SHELL_TGZ" -C "$RUNNER_TEMP/shell"
+          MARIADB_SHELL=$(find "$RUNNER_TEMP/shell" -path '*/bin/mariadb-shell' -type f | head -n 1)
+          echo "MARIADB_SHELL=$MARIADB_SHELL" >> "$GITHUB_ENV"
+          echo "Shell: $MARIADB_SHELL ($("$MARIADB_SHELL" --version))"
+
       # The unit and component tests, then the fuzz targets, each in parallel:
       # a fuzz target keeps one core busy for FUZZ_SECONDS.
       - name: Unit and component tests (CTest)
@@ -121,6 +132,14 @@ jobs:
             "$BUILD_DIR/mrs-venv/bin/python" -m pytest tests/mrs -q -n 4 \
             --junitxml=mrs-suite.xml
 
+      # pytest in MariaDB Shell; the tests deploy their MariaDB server as a
+      # shell sandbox, from the mariadbd on the PATH
+      - name: Attack tests (pytest in MariaDB Shell)
+        if: always() && steps.testenv.outcome == 'success'
+        run: |
+          PATH="$MARIADB_PACKAGE_DIR/bin:$PATH" MRSD_BUILD="$PWD/$BUILD_DIR" \
+            python3 tests/attack/run_tests.py --pytest="--junitxml=$PWD/attack-tests.xml"
+
       # always(), so the results are there when a failure is what to look at;
       # also the inputs a fuzz target failed on.
       - name: Archive test results
@@ -135,5 +154,6 @@ jobs:
             ${{ env.BUILD_DIR }}/fuzz/artifacts/
             ${{ env.BUILD_DIR }}/src/http/tests/artifacts/
             mrs-suite.xml
+            attack-tests.xml
           if-no-files-found: warn
           retention-days: 7

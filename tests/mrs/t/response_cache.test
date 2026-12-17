@@ -227,7 +227,7 @@ exec $MRS_CLIENT_ARGS
 --let $mrs_check_path='/svc/basic/t1auth'
 --let $mrs_check_request_type=POST
 --let $mrs_check_session_file=$MYSQL_TMP_DIR/admin_session.dat
---let $mrs_check_expected_status2=500
+--let $mrs_check_expected_status2=400
 
 --source ../include/mrs/check_mrs_response_caching.inc
 

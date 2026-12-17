@@ -105,8 +105,8 @@ OK
 select max(TIMER_END) into @initial_time from performance_schema.events_statements_history_long;
 POST /svc/basic/t1auth (payload-size:9)
 {
-    "message": "Internal Error",
-    "status": 500
+    "message": "Duplicate or conflicting row.",
+    "status": 400
 }
 OK
 select max(TIMER_END) into @initial_time from performance_schema.events_statements_history_long;

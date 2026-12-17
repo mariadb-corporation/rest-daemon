@@ -653,11 +653,13 @@ HttpResult HandlerDbObjectTable::handle_delete(rest::RequestContext *ctxt) {
     }
 
     auto result = fog.get_result();
+    // restd: the client's request is at fault, a 400
     if (result.is_empty())
-      throw std::runtime_error("Filter must contain valid JSON object.");
+      throw http::Error(HttpStatusCode::BadRequest,
+                        "Filter must contain valid JSON object.");
     if (fog.has_order())
-      throw std::runtime_error(
-          "Filter must not contain ordering informations.");
+      throw http::Error(HttpStatusCode::BadRequest,
+                        "Filter must not contain ordering informations.");
 
     log_debug("rest.handle_delete");
     slow_monitor_->execute(

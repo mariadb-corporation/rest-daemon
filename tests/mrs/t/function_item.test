@@ -775,7 +775,7 @@ exec $MRS_CLIENT_ARGS
 --let $mrs_client_arg_path='/svc/func/sum'
 --let $mrs_client_arg_request_type='PUT'
 --let $mrs_client_arg_payload='{"a":"bad","b":20}'
---let $mrs_client_arg_expected_status='InternalError'
+--let $mrs_client_arg_expected_status='BadRequest'
 --source ../include/mrs/mrs_client.inc
 
 --echo
@@ -784,7 +784,7 @@ exec $MRS_CLIENT_ARGS
 --let $mrs_client_arg_path='/svc/func/sum'
 --let $mrs_client_arg_request_type='PUT'
 --let $mrs_client_arg_payload='{"a":10,"b":{"its":"no good"}}'
---let $mrs_client_arg_expected_status='InternalError'
+--let $mrs_client_arg_expected_status='BadRequest'
 --source ../include/mrs/mrs_client.inc
 
 
