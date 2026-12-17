@@ -63,6 +63,7 @@ ADD_TEST_FILE(test_plugin.cc
     ./test_mrs_database_filter_object_generator.cc
     ./test_mrs_parse_json.cc
     ./test_helper_media_detector.cc
+    ./test_helper_mysql_numeric_value.cc
     ./test_helper_plugin_monitor.cc
     ./test_helper_string.cc
     ./test_helper_jwt.cc

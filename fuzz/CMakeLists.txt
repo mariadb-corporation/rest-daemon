@@ -65,16 +65,25 @@ MRSD_ADD_FUZZER(uri_fuzz
 
 # --- REST service ------------------------------------------------------------
 
-MRSD_ADD_FUZZER(auth_fuzz
+SET(_mrs_args
   LINK_LIBRARIES mysql_rest_service extra::rapidjson
-  INCLUDE_DIRECTORIES ${_mrs_includes}
+  INCLUDE_DIRECTORIES ${_mrs_includes})
+
+MRSD_ADD_FUZZER(auth_fuzz
+  ${_mrs_args}
   DICT auth.dict
   MAX_LEN 8192)
 
-# test_mrs_object_utils.h, the unit tests' object builder, needs GoogleTest
-# (linked for every target)
 MRSD_ADD_FUZZER(filter_object_fuzz
-  LINK_LIBRARIES mysql_rest_service extra::rapidjson
-  INCLUDE_DIRECTORIES ${_mrs_includes}
+  ${_mrs_args}
   DICT filter_object.dict
   MAX_LEN 8192)
+
+MRSD_ADD_FUZZER(json_mapper_fuzz
+  ${_mrs_args}
+  DICT json_mapper.dict
+  MAX_LEN 8192)
+
+MRSD_ADD_FUZZER(helpers_fuzz
+  ${_mrs_args}
+  MAX_LEN 4096)

@@ -51,7 +51,7 @@ DataTypeInText get_type_inside_text(const std::string &value) {
     ++numbers;
   }
 
-  if (it == value.end() && numbers) return kDataInteger;
+  if (it == value.end()) return numbers ? kDataInteger : kDataString;
 
   if (!has(std::string("eE."), *it)) return kDataString;
 
@@ -70,7 +70,8 @@ DataTypeInText get_type_inside_text(const std::string &value) {
     }
   }
 
-  if (!has(std::string("Ee"), *it)) return kDataString;
+  // restd: a number needs a digit before its exponent
+  if (!numbers || !has(std::string("Ee"), *it)) return kDataString;
   ++it;
 
   if (it == value.end()) return kDataString;

@@ -447,7 +447,8 @@ keyring tool, the REST client) wrote a sanitizer report, and shows the report.
 **Fuzzing**: `-DWITH_FUZZERS=ON` with LLVM's clang (on macOS Homebrew's
 `llvm`; Xcode's clang has no libFuzzer) builds the targets of `fuzz/` (raw HTTP
 requests into the server connection, URIs, the authentication parsers, the
-`?q=` filter) and upstream's three HTTP targets. Each is a ctest test that runs
+`?q=` filter, a JSON body as the insert and update SQL it becomes, the small
+helpers that see request data) and upstream's three HTTP targets. Each is a ctest test that runs
 for `MRSD_FUZZ_SECONDS`, seeded from `fuzz/corpus/<target>`:
 `ctest --test-dir <build> -L fuzz`. A failing input is written to
 `artifacts/<target>/` in its build folder (`<build>/fuzz/` for the targets of
