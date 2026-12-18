@@ -333,8 +333,14 @@ void FilterObjectGenerator::parse(const std::string &filter_query) {
   log_debug2("FilterObjectGenerator::parse(filter_query=%s)",
              filter_query.c_str());
   if (filter_query.empty()) return;
+  // restd: one scan for the depth (helper::json::k_max_nesting_depth), then
+  // the parse text_to_document would do
+  if (helper::json::nests_deeper_than(filter_query))
+    throw RestError("`FilterObject` nests arrays and objects too deeply.");
 
-  parse(helper::json::text_to_document(filter_query));
+  rapidjson::Document doc;
+  doc.Parse(filter_query.c_str());
+  parse(doc);
 }
 
 void FilterObjectGenerator::parse_orderby_asof_wmember(Object object) {

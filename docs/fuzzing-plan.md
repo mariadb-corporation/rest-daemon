@@ -224,7 +224,7 @@ Changes from the findings, each with a regression test:
 | The metadata logger's flush thread is started and stopped under one lock, so that two threads stopping it at once do not both join it, and a start waits for a stop in progress (ThreadSanitizer) | `src/mysql_rest_service/src/mrs/database/metadata_logger.cc` |
 | `get_type_inside_text()` reads no further than the end of a value that is only a sign, and calls a value with no digit before its exponent (`e+5`) a string, so it is quoted | `src/mysql_rest_service/src/helper/mysql_numeric_value.cc`; `test_helper_mysql_numeric_value.cc` |
 | An MRS-app sign-in that comes with the cookie of a signed-in session leaves the session's user as it is until the new account's password or proof checks out (code review) | `scram_handler.cc`, `Session::set_user()` in `session_manager.h` |
-| Connector/C does not free `MYSQL_SERVER_PUBLIC_KEY` in `mysql_close()` (3.4.11 and its main branch); only a unit test sets it | suppressed in `tests/sanitizers/lsan.supp`; to report to Connector/C |
+| Connector/C does not free `MYSQL_SERVER_PUBLIC_KEY` in `mysql_close()` (3.4.11 and its main branch); only a unit test sets it | the test sets it back to NULL, which frees it (a suppression by the test's frame did not match on Linux, where the leak's stack ends in `libmariadb.so`); to report to Connector/C |
 | A MariaDB error the client's data causes is answered 400 with a fixed text ("Invalid value.", "Missing or NULL value.", "Duplicate or conflicting row."), not 500; the server's text is not sent, as it names schemas, tables and constraints | `err_to_http_error()` in `src/mysql_rest_service/src/mrs/rest/rest_request_handler.cc`; suite tests `json_view`, `function_item`, `response_cache`, attack tests |
 | A DELETE without a filter, or with an empty one or one with `$orderby`, is answered 400, not 500 | `handler_db_object_table.cc`, `query_rest_table_updater.cc`; attack tests |
 | A PUT of a row that does not exist, on an object without `@INSERT`, is answered 404, not 500; an error of the row lookup other than a lock timeout is no longer taken for a missing row | `query_rest_table_updater.cc`; `test_put_of_a_missing_row` |
@@ -257,5 +257,71 @@ changed:
   a nested object (`country` in `city`); the daemon disables it with
   "Unknown datatype".
 
-Phase 3, open: the authentication state machine, resource exhaustion,
-injection and traversal, changes under load.
+Phase 3, the authentication state machine, done (`test_auth.py`, against a
+second daemon over HTTPS, `conftest.auth_daemon`, as the auth apps need it):
+SCRAM steps out of order, repeated and replayed, proofs with the nonce or
+session of another exchange or app, tampered and forged JWTs (signed with
+the daemon's secret, too), garbage cookies, generated login messages,
+parallel sign-ins and sign-outs on one session, and sign-in floods while the
+rate limits change. Changed by it: the sign-in requests of one session run
+one at a time (`Session::sign_in_mutex`, held by `RequestContext` until the
+answer), as parallel SCRAM messages on one session raced on its exchange
+state; a JWT whose `user_id` or `iss` is not 32 hex digits is refused
+instead of answered with 500. Noted by it, not changed:
+
+- Every first message of a sign-in creates a session, signed in or not,
+  kept for `session.expiration` (15 minutes by default) with no limit on
+  their number; the session manager looks sessions up by a linear search
+  under one lock.
+- A change of the global configuration (`config.data`) rebuilds every
+  endpoint (`EndpointManager::configure`), and a request in between is
+  answered 404.
+- The final SCRAM message names its session: whoever sends it completes
+  that exchange and gets the session's cookie, whatever cookie it carries
+  itself. (The message is the client's own and travels over HTTPS only.)
+
+Phase 3, resource exhaustion, done (`test_exhaustion.py`; a million-row view
+on a service of its own, `/heavy`, made by the SEQUENCE engine): deeply nested
+JSON in bodies and filters, huge limits and offsets, bodies at the size limit,
+expensive filters, and more slow procedure calls at once than the daemon
+keeps database connections. Changed by it:
+
+- A client's JSON may nest arrays and objects at most 100 levels deep
+  (`helper::json::k_max_nesting_depth`); deeper, a body or filter is
+  answered 400. rapidjson's parser and the code that walks a document
+  recurse per level, and a deep enough document ran a thread out of stack.
+  Every `text_to` parse checks it (the object and debug handlers parse
+  request bodies with it), and the filter for its `q`.
+- A response larger than `max_response_body_size` is answered 400 ("Ask for
+  fewer items, with the limit parameter"), not dropped by the HTTP server
+  with an empty 500; a table GET stops collecting rows once they pass the
+  limit (`QueryRestTable::set_max_response_size`).
+- The attack daemons run with a 32 MB ASan quarantine (`quarantine_size_mb`,
+  unless `ASAN_OPTIONS` sets it): the default 256 MB of freed memory counted
+  against the memory bound.
+
+Noted by it, not changed:
+
+- A query's whole result set is held in memory while the response is built
+  (`MySQLSession` reads it with `mysql_store_result`), up to the `limit` the
+  client asks for: eight parallel requests for a million small rows leave
+  the daemon about 150 MB larger, memory it uses again.
+- Slow procedure calls hold up other requests: while 60 two-second calls
+  run, a request for one row waits about 7.5 seconds.
+- A request head over about 64 KB (libcno: `CNO_MAX_CONTINUATIONS`) closes the
+  connection without an answer; long filters in the URL meet it first.
+- JSON read back from the database is parsed without the nesting limit
+  (`object_checksum.cc`, the old row in `query_rest_table_updater.cc`); what
+  clients store through the API is limited, what others write to a JSON
+  column is not.
+- Procedure and function results are built whole before the final size
+  check refuses them; only a table GET stops early. Their size is the
+  procedure's, not a client's `limit`.
+- The size check runs after the handler: a POST, PUT, DELETE or procedure
+  call whose answer is too large has already made its changes when it is
+  answered 400.
+- Concurrent sign-in requests of one session wait for its `sign_in_mutex`,
+  each holding an HTTP thread meanwhile (a slow OAuth2 provider makes the
+  wait long).
+
+Phase 3, open: injection and traversal, changes under load.

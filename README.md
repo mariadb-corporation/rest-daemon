@@ -458,8 +458,13 @@ for `MRSD_FUZZ_SECONDS`, seeded from `fuzz/corpus/<target>`:
 **Attack tests** (`tests/attack`): attacks over HTTP on a running restd, best
 a sanitizer build: malformed and abusive HTTP over raw sockets (framing,
 oversized requests, slow clients, connection floods), requests generated with
-Hypothesis per kind of endpoint, and requests Schemathesis generates from the
-service's OpenAPI document. After each test, restd must be alive, answer a
+Hypothesis per kind of endpoint, requests Schemathesis generates from the
+service's OpenAPI document, and attacks on the sign-in (SCRAM messages out of
+order or mixed between sessions, forged JWTs, garbage cookies, parallel
+sign-ins, floods against the rate limits) on a second restd over HTTPS, and
+requests that ask for too much (deeply nested JSON, huge limits, bodies at the
+size limit, expensive filters, more slow calls than database connections).
+After each test, restd must be alive, answer a
 canary request, have written no sanitizer report and not have grown in memory
 past a bound; no request may get a server error. As for the mariadb-shell-plugins,
 pytest runs inside MariaDB Shell, which deploys the test server as a sandbox

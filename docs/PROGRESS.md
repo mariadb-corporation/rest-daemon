@@ -1073,3 +1073,11 @@ See `.claude/PROJECT_CONTEXT.md` (`/read-checkpoint`), kept up to date by `/chec
 - They found client input answered 500; the user decided on 400 with a fixed text: MariaDB data, NULL/missing and duplicate/foreign-key errors (`err_to_http_error()`), DELETE without a usable filter; a PUT of a missing row on an object without `@INSERT` is 404. Suite tests `json_view`, `function_item`, `response_cache` and two unit tests changed with them.
 - Noted, not changed: no read/idle timeout (slow clients), `Transfer-Encoding` lists read as chunked, control characters in a header field close the connection, the shell's back-reference field without a column.
 - The mariadb-shell-plugins runners left their temporary folders behind; fixed there (mariadb-shell-plugins #218).
+
+### 2026-12-18: session 17 (attack tests of the sign-in and of resource exhaustion)
+
+- The sanitizers workflow failed on main: `http_request_fuzz` saw a stale libcno error after the server refused a request (fixed in `guarded()`; a second libcno copy linked into the fuzzer had hidden it on macOS), and the Connector/C public-key leak escaped its suppression on Linux (the test now frees the key).
+- `test_auth.py` against a second restd over HTTPS: SCRAM out of order and mixed between sessions and apps, forged JWTs, garbage cookies, parallel sign-ins, floods against the rate limits. Fixed: a session's sign-in requests run one at a time (a race on the exchange state), a JWT with a malformed id is refused instead of answered 500, and a session removed during a sign-in releases its sign-in lock first.
+- `test_exhaustion.py` (a million-row view on its own service): deep JSON crashed restd (stack overflow), so client JSON nests at most 100 levels (400); a response over `max_response_body_size` is answered 400, as the user decided, and a table GET stops collecting rows at it. The attack daemons run with a 32 MB ASan quarantine.
+- Noted, not changed: unlimited sessions from unfinished sign-ins, 404s while a global config change rebuilds the endpoints, whole result sets held in memory, slow procedure calls holding up other requests, the size check's 400 after a write has run, sign-ins of one session queuing on its lock.
+

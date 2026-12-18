@@ -27,6 +27,7 @@
 
 #include "mrs/endpoint/handler/handler_db_service_debug.h"
 
+#include "helper/json/text_to.h"
 #include "mrs/endpoint/handler/helper/url_paths.h"
 #include "mrs/endpoint/handler/helper/utilities.h"
 #include "mrs/endpoint/handler/helper/utils_proto.h"
@@ -96,7 +97,8 @@ HttpResult HandlerDbServiceDebug::handle_put(rest::RequestContext *ctxt) {
                         request_body.size()};
 
   rapidjson::Document doc;
-  doc.Parse(body.data(), body.size());
+  // restd: refuses too deep a document (helper::json::k_max_nesting_depth)
+  helper::json::text_to(&doc, body);
 
   if (doc.IsObject() && doc["enabled"].IsBool()) {
     auto endpoint = lock_or_throw_unavail(endpoint_);

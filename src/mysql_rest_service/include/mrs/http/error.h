@@ -28,6 +28,7 @@
 #ifndef ROUTER_SRC_REST_MRS_SRC_MRS_REST_ERROR_H_
 #define ROUTER_SRC_REST_MRS_SRC_MRS_REST_ERROR_H_
 
+#include <cstdint>
 #include <string>
 
 #include "http/base/request.h"
@@ -51,6 +52,20 @@ class Error {
   Status status;
   std::string message;
 };
+
+/**
+ * restd: refuses a response body larger than max_response_body_size.
+ *
+ * The HTTP server would drop it and answer 500; the request asked for more
+ * than the server sends, so it gets 400 instead, before the whole body is
+ * built where the caller can check early.
+ */
+inline void throw_if_response_too_large(uint64_t size, uint64_t max_size) {
+  if (size > max_size)
+    throw Error(HttpStatusCode::BadRequest,
+                "The response would be larger than the server sends. Ask for "
+                "fewer items, with the limit parameter.");
+}
 
 class ErrorChangeResponse {
  public:

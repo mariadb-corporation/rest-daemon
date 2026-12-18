@@ -117,6 +117,9 @@ TEST_F(RestHandlerTests, handle_request_calls_handle_get) {
   EXPECT_CALL(mock_uri, get_path()).WillRepeatedly(Return("/"));
 
   EXPECT_CALL(mock_ibuffer, length()).WillRepeatedly(Return(0));
+  // restd: a response is checked against max_response_body_size
+  EXPECT_CALL(mock_http_component_, get_effective_max_response_body_size())
+      .WillRepeatedly(Return(16 * 1024 * 1024));
 
   EXPECT_CALL(mock_obuffer, length()).WillRepeatedly(Return(0));
 

@@ -202,7 +202,8 @@ HttpResult HandlerDbObjectSP::handle_post(
   using namespace std::string_literals;
 
   rapidjson::Document doc;
-  doc.Parse(reinterpret_cast<const char *>(document.data()), document.size());
+  // restd: refuses too deep a document (helper::json::k_max_nesting_depth)
+  helper::json::text_to(&doc, document);
 
   if (!doc.IsObject()) throw http::Error(HttpStatusCode::BadRequest);
 

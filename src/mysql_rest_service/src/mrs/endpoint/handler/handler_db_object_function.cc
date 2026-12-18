@@ -29,6 +29,7 @@
 
 #include <string>
 
+#include "helper/json/text_to.h"
 #include "helper/json/jvalue.h"
 #include "helper/json/to_string.h"
 #include "helper/media_detector.h"
@@ -107,7 +108,8 @@ HttpResult HandlerDbObjectFunction::handle_post(
   using namespace std::string_literals;
 
   rapidjson::Document doc;
-  doc.Parse(reinterpret_cast<const char *>(document.data()), document.size());
+  // restd: refuses too deep a document (helper::json::k_max_nesting_depth)
+  helper::json::text_to(&doc, document);
 
   if (!doc.IsObject())
     throw std::invalid_argument(

@@ -28,6 +28,7 @@
 #ifndef ROUTER_SRC_REST_MRS_SRC_MRS_DATABASE_REST_QUERY_H_
 #define ROUTER_SRC_REST_MRS_SRC_MRS_DATABASE_REST_QUERY_H_
 
+#include <limits>
 #include <memory>
 #include <optional>
 #include <set>
@@ -74,8 +75,15 @@ class QueryRestTable : protected Query {
       const ObjectRowOwnership &row_ownership = {},
       const FilterObjectGenerator &fog = {}, const bool compute_etag = false);
 
+  // restd: the largest response the rows may make; past it query_entries
+  // throws http::Error 400 instead of collecting more
+  void set_max_response_size(uint64_t size) { max_response_size_ = size; }
+
   std::string response;
   uint64_t items{0};
+  // restd: the size of the rows pushed so far
+  uint64_t response_size_{0};
+  uint64_t max_response_size_{std::numeric_limits<uint64_t>::max()};
 
  protected:
   struct Config {

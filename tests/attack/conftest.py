@@ -97,13 +97,31 @@ def mariadb():
         _remove_sandbox(port, sandbox_dir)
 
 
+# The daemon fixtures: daemon_survives checks each of them a test uses
+DAEMON_FIXTURES = ("daemon", "auth_daemon")
+
+
 @pytest.fixture(scope="session")
 def daemon(mariadb):
-    """The daemon of MRSD_BUILD, serving the service; stopped afterwards."""
+    """The daemon of MRSD_BUILD, serving the service over HTTP; stopped
+    afterwards.
+    """
+    yield from _run_daemon(mariadb, tls=False)
+
+
+@pytest.fixture(scope="session")
+def auth_daemon(mariadb):
+    """A second daemon of MRSD_BUILD on the same metadata, over HTTPS, which
+    serves the authentication apps.
+    """
+    yield from _run_daemon(mariadb, tls=True)
+
+
+def _run_daemon(mariadb, tls: bool):
     build = Path(os.environ["MRSD_BUILD"])
     work = Path(tempfile.mkdtemp(prefix="attack_mrsd_"))
     port, password = mariadb
-    d = helpers.Daemon(build, work, port, password)
+    d = helpers.Daemon(build, work, port, password, tls=tls)
     try:
         d.setup()
         d.start_ready()
@@ -131,17 +149,28 @@ def daemon(mariadb):
 
 @pytest.fixture(autouse=True)
 def daemon_survives(request):
-    """Fails a test that used the daemon unless the daemon is still well.
+    """Fails a test that used a daemon unless each daemon it used is still
+    well.
 
     Alive, a canary request answers 200, no sanitizer report, and its memory
     has not grown past MEMORY_GROWTH_LIMIT_KB.
     """
-    if "daemon" not in request.fixturenames:
-        yield
-        return
-    d = request.getfixturevalue("daemon")
-    known = set(d.sanitizer_reports())
+    daemons = [
+        request.getfixturevalue(name)
+        for name in DAEMON_FIXTURES
+        if name in request.fixturenames
+    ]
+    known = {d: set(d.sanitizer_reports()) for d in daemons}
     yield
+    problems = []
+    for d in daemons:
+        problems += _daemon_problems(d, known[d])
+    if problems:
+        pytest.fail("\n".join(problems), pytrace=False)
+
+
+def _daemon_problems(d: helpers.Daemon, known: set) -> list:
+    """What is wrong with the daemon after a test, with its output's tail."""
     problems = []
     output = None
     if not d.alive():
@@ -163,4 +192,5 @@ def daemon_survives(request):
         text = report.read_text(encoding="utf-8", errors="replace")
         problems.append(f"sanitizer report {report.name}:\n" + "\n".join(text.splitlines()[:120]))
     if problems:
-        pytest.fail("\n".join(problems) + "\n" + (output or d.output_tail()), pytrace=False)
+        problems.append(output or d.output_tail())
+    return problems

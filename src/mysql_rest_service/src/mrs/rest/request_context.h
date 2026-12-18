@@ -28,7 +28,10 @@
 #ifndef ROUTER_SRC_REST_MRS_SRC_MRS_REST_HANDLER_REQUESTCONTEXT_H_
 #define ROUTER_SRC_REST_MRS_SRC_MRS_REST_HANDLER_REQUESTCONTEXT_H_
 
+#include <cstdint>
+#include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 
@@ -66,6 +69,10 @@ struct RequestContext {
 
   Request *request{nullptr};
   std::shared_ptr<Session> session;
+  // restd: the session's sign_in_mutex, held from the moment a sign-in request
+  // has chosen its session until the request is answered. Declared after
+  // `session`, so that it is released before the session can go.
+  std::unique_lock<std::mutex> sign_in_lock;
   http::Cookie cookies{request};
   SqlSessionCached sql_session_cache;
   interface::AuthorizeManager *auth_manager_;
@@ -73,6 +80,9 @@ struct RequestContext {
 
   HeaderAccept accepts;
   AuthUser user;
+  // restd: the HTTP server's max_response_body_size, read once per request
+  // (RestRequestHandler::handle_request); a larger response is answered 400
+  uint64_t max_response_body_size{std::numeric_limits<uint64_t>::max()};
   bool post_authentication{false};
   std::shared_ptr<Matcher> redirection_validator;
 

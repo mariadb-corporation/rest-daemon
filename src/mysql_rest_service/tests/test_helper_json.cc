@@ -341,3 +341,43 @@ TEST(JsonStruct, handler_of_int) {
   ASSERT_THAT(extract_array(k_document2, "b.c.4.1"), 44);
   ASSERT_THAT(extract_array(k_document2, "b.c.4.3"), 66);
 }
+
+static std::string nested(const char *open, const char *inner,
+                          const char *close, int depth) {
+  std::string text;
+  for (int i = 0; i < depth; ++i) text += open;
+  text += inner;
+  for (int i = 0; i < depth; ++i) text += close;
+  return text;
+}
+
+TEST(JsonNesting, counts_arrays_and_objects) {
+  EXPECT_FALSE(nests_deeper_than("1", 0));
+  EXPECT_FALSE(nests_deeper_than("[]", 1));
+  EXPECT_TRUE(nests_deeper_than("[]", 0));
+  EXPECT_FALSE(nests_deeper_than(nested("{\"a\":", "1", "}", 5), 5));
+  EXPECT_TRUE(nests_deeper_than(nested("{\"a\":", "1", "}", 6), 5));
+  EXPECT_TRUE(nests_deeper_than(nested("[{\"a\":", "1", "}]", 3), 5));
+  // siblings do not add up
+  EXPECT_FALSE(nests_deeper_than("[[1],[2],[3],{\"a\":4}]", 2));
+}
+
+TEST(JsonNesting, brackets_in_strings_do_not_count) {
+  EXPECT_FALSE(nests_deeper_than("[\"[[[[{{{{\"]", 1));
+  EXPECT_FALSE(nests_deeper_than("[\"\\\"[[[[\"]", 1));
+  EXPECT_FALSE(nests_deeper_than("{\"[[[[\": 1}", 1));
+  // an escaped backslash ends before the quote, which closes the string
+  EXPECT_TRUE(nests_deeper_than("[\"\\\\\",[[1]]]", 2));
+}
+
+TEST(JsonNesting, text_to_refuses_too_deep_documents) {
+  rapidjson::Document doc;
+  EXPECT_TRUE(text_to(&doc, nested("[", "", "]", k_max_nesting_depth)));
+  EXPECT_FALSE(text_to(&doc, nested("[", "", "]", k_max_nesting_depth + 1)));
+  EXPECT_TRUE(doc.HasParseError());
+  EXPECT_TRUE(text_to_document(nested("[", "", "]", 1000000)).HasParseError());
+
+  const auto deep = nested("{\"a\":", "1", "}", k_max_nesting_depth + 1);
+  EXPECT_FALSE(text_to_handler<RapidReaderHandlerToMapOfSimpleValues>(deep)
+                   .has_value());
+}
