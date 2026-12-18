@@ -76,7 +76,7 @@ SETTINGS = settings(
 
 def call(d, method, path, body=None, cookies=None, headers=None, timeout=15):
     """One request to daemon d; a body other than bytes or text is sent as
-    JSON.
+    JSON, text as UTF-8.
 
     Returns:
         (status, headers, body bytes, the cookies it sets as a dict)
@@ -85,6 +85,9 @@ def call(d, method, path, body=None, cookies=None, headers=None, timeout=15):
     if body is not None and not isinstance(body, (bytes, str)):
         body = json.dumps(body)
         headers.setdefault("Content-Type", "application/json")
+    if isinstance(body, str):
+        # http.client sends text as Latin-1 and refuses what that cannot hold
+        body = body.encode("utf-8")
     if cookies:
         headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
     status, response_headers, data = helpers.request(

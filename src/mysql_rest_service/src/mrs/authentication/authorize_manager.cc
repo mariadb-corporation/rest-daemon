@@ -951,6 +951,10 @@ bool AuthorizeManager::refresh_session_user(rest::RequestContext &ctxt,
     log_debug("The user of the session is gone or may not sign in any more");
     *out_user = AuthUser{};
     session_manager_.remove_session(session);
+    // restd: a sign-in holds the session's sign_in_mutex; release it while
+    // the session is still alive
+    if (ctxt.sign_in_lock.mutex() == &session->sign_in_mutex)
+      ctxt.sign_in_lock = {};
     ctxt.session = nullptr;
     return false;
   }

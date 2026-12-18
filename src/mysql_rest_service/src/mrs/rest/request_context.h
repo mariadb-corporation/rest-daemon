@@ -28,6 +28,8 @@
 #ifndef ROUTER_SRC_REST_MRS_SRC_MRS_REST_HANDLER_REQUESTCONTEXT_H_
 #define ROUTER_SRC_REST_MRS_SRC_MRS_REST_HANDLER_REQUESTCONTEXT_H_
 
+#include <cstdint>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -78,6 +80,9 @@ struct RequestContext {
 
   HeaderAccept accepts;
   AuthUser user;
+  // restd: the HTTP server's max_response_body_size, read once per request
+  // (RestRequestHandler::handle_request); a larger response is answered 400
+  uint64_t max_response_body_size{std::numeric_limits<uint64_t>::max()};
   bool post_authentication{false};
   std::shared_ptr<Matcher> redirection_validator;
 

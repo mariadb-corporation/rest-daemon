@@ -551,8 +551,13 @@ void RestRequestHandler::handle_request(::http::base::Request &req) {
     return;
   }
 
+  request_ctxt.max_response_body_size =
+      HttpServerComponent::get_instance().get_effective_max_response_body_size();
+
   try {
     auto result = handle_request_impl(handler.get(), request_ctxt);
+    http::throw_if_response_too_large(result.response.length(),
+                                      request_ctxt.max_response_body_size);
 
     auto &b = req.get_output_buffer();
     auto &out_hdrs = req.get_output_headers();

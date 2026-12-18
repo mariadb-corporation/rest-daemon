@@ -68,7 +68,12 @@ const mrs::UniversalId k_service_id{101};
 
 class HandlerAuthorizeTests : public Test {
  public:
-  void SetUp() override { make_sut(k_service_id, k_rest_path); }
+  void SetUp() override {
+    // restd: every request reads max_response_body_size
+    EXPECT_CALL(mock_http_component_, get_effective_max_response_body_size())
+        .WillRepeatedly(Return(16 * 1024 * 1024));
+    make_sut(k_service_id, k_rest_path);
+  }
 
   void TearDown() override {
     EXPECT_CALL(mock_http_component_, remove_route(request_handler_.get()));

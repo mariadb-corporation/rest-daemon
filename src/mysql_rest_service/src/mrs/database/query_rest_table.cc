@@ -40,6 +40,7 @@
 #include "mrs/database/json_mapper/select.h"  // TODO delme?
 #include "mrs/database/json_mapper/select.h"
 #include "mrs/json/json_template_factory.h"
+#include "mrs/http/error.h"
 #include "mrs/json/response_json_template.h"
 #include "mysql/harness/logging/logging.h"
 #include "mysql/harness/utility/string.h"
@@ -78,6 +79,7 @@ void QueryRestTable::query_entries(
   compute_etag_ = compute_etag;
   metadata_received_ = false;
   items = 0;
+  response_size_ = 0;
   config_ = {offset, limit, is_default_limit, url_route};
   field_filter_ = &field_filter;
 
@@ -110,6 +112,12 @@ void QueryRestTable::on_row(const ResultRow &r) {
       object_, field_filter_ ? *field_filter_ : ObjectFieldFilter{}, {}, r[0],
       compute_etag_);
   if (serializer_) {
+    // the row past the limit (the query asks for limit + 1) only tells that
+    // there are more; the serializer drops it, so it does not count
+    if (items < config_.limit) {
+      response_size_ += doc.size();
+      http::throw_if_response_too_large(response_size_, max_response_size_);
+    }
     serializer_->push_json_document(doc.c_str());
   } else {
     response = doc;

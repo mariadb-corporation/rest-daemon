@@ -280,5 +280,48 @@ instead of answered with 500. Noted by it, not changed:
   that exchange and gets the session's cookie, whatever cookie it carries
   itself. (The message is the client's own and travels over HTTPS only.)
 
-Phase 3, open: resource exhaustion, injection and traversal, changes under
-load.
+Phase 3, resource exhaustion, done (`test_exhaustion.py`; a million-row view
+on a service of its own, `/heavy`, made by the SEQUENCE engine): deeply nested
+JSON in bodies and filters, huge limits and offsets, bodies at the size limit,
+expensive filters, and more slow procedure calls at once than the daemon
+keeps database connections. Changed by it:
+
+- A client's JSON may nest arrays and objects at most 100 levels deep
+  (`helper::json::k_max_nesting_depth`); deeper, a body or filter is
+  answered 400. rapidjson's parser and the code that walks a document
+  recurse per level, and a deep enough document ran a thread out of stack.
+  Every `text_to` parse checks it (the object and debug handlers parse
+  request bodies with it), and the filter for its `q`.
+- A response larger than `max_response_body_size` is answered 400 ("Ask for
+  fewer items, with the limit parameter"), not dropped by the HTTP server
+  with an empty 500; a table GET stops collecting rows once they pass the
+  limit (`QueryRestTable::set_max_response_size`).
+- The attack daemons run with a 32 MB ASan quarantine (`quarantine_size_mb`,
+  unless `ASAN_OPTIONS` sets it): the default 256 MB of freed memory counted
+  against the memory bound.
+
+Noted by it, not changed:
+
+- A query's whole result set is held in memory while the response is built
+  (`MySQLSession` reads it with `mysql_store_result`), up to the `limit` the
+  client asks for: eight parallel requests for a million small rows leave
+  the daemon about 150 MB larger, memory it uses again.
+- Slow procedure calls hold up other requests: while 60 two-second calls
+  run, a request for one row waits about 7.5 seconds.
+- A request head over about 64 KB (libcno: `CNO_MAX_CONTINUATIONS`) closes the
+  connection without an answer; long filters in the URL meet it first.
+- JSON read back from the database is parsed without the nesting limit
+  (`object_checksum.cc`, the old row in `query_rest_table_updater.cc`); what
+  clients store through the API is limited, what others write to a JSON
+  column is not.
+- Procedure and function results are built whole before the final size
+  check refuses them; only a table GET stops early. Their size is the
+  procedure's, not a client's `limit`.
+- The size check runs after the handler: a POST, PUT, DELETE or procedure
+  call whose answer is too large has already made its changes when it is
+  answered 400.
+- Concurrent sign-in requests of one session wait for its `sign_in_mutex`,
+  each holding an HTTP thread meanwhile (a slow OAuth2 provider makes the
+  wait long).
+
+Phase 3, open: injection and traversal, changes under load.

@@ -43,6 +43,7 @@
 
 #include "helper/container/to_string.h"
 #include "helper/http/url.h"
+#include "helper/json/text_to.h"
 #include "helper/json/rapid_json_to_text.h"
 #include "helper/json/to_sqlstring.h"
 #include "helper/json/to_string.h"
@@ -409,6 +410,7 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
       static const std::string empty;
       database::QueryRestTable rest{opt_encode_bigints_as_string,
                                     opt_sp_include_links, slow_query_timeout()};
+      rest.set_max_response_size(ctxt->max_response_body_size);
 
       monitored::QueryRetryOnRO query_retry{cache_,
                                             session,
@@ -537,7 +539,8 @@ HttpResult HandlerDbObjectTable::handle_post(
                       "Full object must be specified in the request body. "
                       "Setting ID, from the URL is not supported.");
 
-  json_doc.Parse((const char *)document.data(), document.size());
+  // restd: refuses too deep a document (helper::json::k_max_nesting_depth)
+  helper::json::text_to(&json_doc, document);
 
   // TODO(lkotula): return error msg ? (Shouldn't be in review)
   if (json_doc.HasParseError() || !json_doc.IsObject())
@@ -711,7 +714,8 @@ HttpResult HandlerDbObjectTable::handle_put(rest::RequestContext *ctxt) {
   database::dv::JsonMappingUpdater updater(object,
                                            row_ownership_info(ctxt, object));
 
-  json_doc.Parse((const char *)document.data(), document.size());
+  // restd: refuses too deep a document (helper::json::k_max_nesting_depth)
+  helper::json::text_to(&json_doc, document);
 
   // TODO(lkotula): return error msg ? (Shouldn't be in review)
   if (json_doc.HasParseError() || !json_doc.IsObject()) {

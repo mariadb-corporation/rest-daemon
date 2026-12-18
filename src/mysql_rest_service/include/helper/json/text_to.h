@@ -29,6 +29,7 @@
 #define ROUTER_SRC_REST_MRS_SRC_HELPER_JSON_TEXT_TO_H_
 
 #include <optional>
+#include <string_view>
 #include <type_traits>
 
 #include <my_rapidjson_size_t.h>
@@ -40,6 +41,44 @@
 
 namespace helper {
 namespace json {
+
+// restd: the deepest a client's JSON may nest arrays and objects. The parser
+// and the code that walks a document recurse once or more per level, so a
+// deeper document could run a thread out of stack.
+constexpr int k_max_nesting_depth{100};
+
+/**
+ * Whether text nests arrays and objects deeper than max_depth levels.
+ *
+ * Brackets inside strings do not count. Anything else wrong with the text is
+ * left to the parser.
+ */
+inline bool nests_deeper_than(std::string_view text,
+                              int max_depth = k_max_nesting_depth) {
+  int depth = 0;
+  bool in_string = false;
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    if (in_string) {
+      if (c == '\\')
+        ++i;
+      else if (c == '"')
+        in_string = false;
+    } else if (c == '"') {
+      in_string = true;
+    } else if (c == '[' || c == '{') {
+      if (++depth > max_depth) return true;
+    } else if (c == ']' || c == '}') {
+      --depth;
+    }
+  }
+  return false;
+}
+
+template <typename Container>
+std::string_view as_text(const Container &c) {
+  return {reinterpret_cast<const char *>(c.data()), c.size()};
+}
 
 /**
  * Convert text representation of json object/value to type defined by
@@ -64,11 +103,24 @@ rapidjson::ParseResult parse(Handler *handler, const Container &c) {
   if (c.size() == 0) {
     return {rapidjson::kParseErrorDocumentEmpty, 0};
   }
+  if (nests_deeper_than(as_text(c)))
+    return {rapidjson::kParseErrorTermination, 0};
   rapidjson::MemoryStream memory_stream{
       reinterpret_cast<const char *>(&*c.begin()), c.size()};
   rapidjson::Reader read;
 
   return read.Parse<Handler::k_parse_flags>(memory_stream, *handler);
+}
+
+// restd: every text_to of a Document parses here. Text that nests deeper
+// than k_max_nesting_depth is not parsed: doc is left holding a parse error.
+inline bool text_to(rapidjson::Document *doc, std::string_view text) {
+  if (nests_deeper_than(text)) {
+    doc->Parse("", 0);
+    return false;
+  }
+  doc->Parse(text.data(), text.size());
+  return !doc->HasParseError();
 }
 
 template <typename Container>
@@ -79,18 +131,16 @@ bool text_to(rapidjson::Document *doc, const Container &c) {
   if (c.size() == 0) {
     return false;
   }
-  doc->Parse(reinterpret_cast<const char *>(&*c.begin()), c.size());
-  return !doc->HasParseError();
+  return text_to(doc, as_text(c));
 }
 
+// as before: the text ends at its first NUL
 inline bool text_to(rapidjson::Document *doc, const std::string &str) {
-  doc->Parse(str.c_str());
-  return !doc->HasParseError();
+  return text_to(doc, std::string_view{str.c_str()});
 }
 
 inline bool text_to(rapidjson::Document *doc, const char *str) {
-  doc->Parse(str);
-  return !doc->HasParseError();
+  return text_to(doc, std::string_view{str});
 }
 
 inline bool text_to(rapidjson::Document::Object *obj, const std::string &str) {

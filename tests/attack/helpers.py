@@ -15,6 +15,7 @@
 
 """The daemon under test, the service it serves, and HTTP clients."""
 
+import concurrent.futures
 import http.client
 import os
 import re
@@ -87,6 +88,17 @@ SEED_SQL = [
     " CONTENT SET /static CONTENT '<p>attack</p>' AUTHENTICATION NOT REQUIRED",
     "CREATE OR REPLACE REST CONTENT FILE `/sub/a.txt` ON SERVICE /svc"
     " CONTENT SET /static CONTENT 'inner' AUTHENTICATION NOT REQUIRED",
+    # Resource exhaustion (test_exhaustion.py): a million rows, made by the
+    # SEQUENCE engine, on a service of their own, so that the OpenAPI tests
+    # of /svc never page through them
+    "CREATE VIEW attack.many AS SELECT seq AS id, CONCAT('row-', seq) AS label"
+    " FROM attack.seq_1_to_1000000",
+    "CREATE OR REPLACE REST SERVICE /heavy PUBLISHED",
+    "CREATE OR REPLACE REST SCHEMA /attack ON SERVICE /heavy FROM `attack`"
+    " AUTHENTICATION NOT REQUIRED",
+    "CREATE OR REPLACE REST VIEW /many ON SERVICE /heavy SCHEMA /attack"
+    " AS `attack`.`many` { id: id @KEY, label: label }"
+    " AUTHENTICATION NOT REQUIRED",
     # Authentication (test_auth.py): two MRS apps, users of each, and an
     # object only signed-in users may read. The apps need HTTPS: the plain
     # daemon disables them, the auth_daemon serves them.
@@ -135,6 +147,10 @@ MEMORY_GROWTH_LIMIT_KB = 512 * 1024
 
 SANITIZER_OPTIONS = ("ASAN_OPTIONS", "UBSAN_OPTIONS", "TSAN_OPTIONS")
 
+# The daemons' ASan quarantine of freed memory, unless ASAN_OPTIONS sets one:
+# small enough that the memory bound measures the daemon, not the quarantine
+ASAN_QUARANTINE_MB = 32
+
 
 def find_free_port() -> int:
     with socket.socket() as s:
@@ -180,6 +196,10 @@ class Daemon:
         self.report_dir.mkdir(parents=True, exist_ok=True)
         for name in SANITIZER_OPTIONS:
             options = [env.get(name), f"log_path={self.report_dir / 'report'}"]
+            # ASan keeps up to 256 MB of freed memory in its quarantine by
+            # default, which the memory bound would count as growth
+            if name == "ASAN_OPTIONS" and "quarantine_size_mb" not in (env.get(name) or ""):
+                options.append(f"quarantine_size_mb={ASAN_QUARANTINE_MB}")
             env[name] = ":".join(o for o in options if o)
         return env
 
@@ -338,3 +358,27 @@ def status_of(response: bytes):
     """The status code of the first response in raw bytes, or None."""
     match = re.match(rb"HTTP/1\.[01] (\d{3})", response)
     return int(match.group(1)) if match else None
+
+
+def run_parallel(count, fn, during=None):
+    """Calls fn count times at once, each call in a thread of its own; with
+    during, calls that too while they run.
+
+    A call a connection limit refuses (OSError) is no error; one that timed
+    out is.
+
+    Returns:
+        (the other exceptions the calls raised, as text; what during returned)
+    """
+    with concurrent.futures.ThreadPoolExecutor(max_workers=count) as pool:
+        futures = [pool.submit(fn) for _ in range(count)]
+        result = during() if during else None
+    errors = []
+    for future in futures:
+        try:
+            future.result()
+        except (AssertionError, http.client.HTTPException, TimeoutError) as e:
+            errors.append(repr(e)[:300])
+        except OSError:
+            pass
+    return errors, result
