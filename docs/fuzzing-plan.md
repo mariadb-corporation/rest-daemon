@@ -1,8 +1,8 @@
 # Fuzzing and attack tests (plan)
 
-Status: phase 1 (ASan and UBSan), the fuzz targets and phase 3 are in;
-`json_mapper_fuzz` does not yet cover `check` and `merge_patch`; see
-[Status](#status) (2026-12-18). The goal is a daemon that
+Status: phases 1 to 4 are in; `json_mapper_fuzz` does not yet cover
+`check` and `merge_patch`, and the long runs are by hand (no nightly
+schedule); see [Status](#status) (2026-12-18). The goal is a daemon that
 survives hostile clients: no crash, no hang, no memory error, no unbounded
 growth and no SQL built from unchecked input, whatever an HTTP client sends.
 
@@ -170,14 +170,17 @@ run in parallel, which none of the plugins do.
 ## Phase 4: CI
 
 - `sanitizers.yml`: clang, ASan and UBSan, `-DWITH_FUZZERS=ON`; ctest, the
-  functional suite, each fuzz target for 60 seconds and a short run of the
-  attack tests. It runs on a push to `release/candidate` and by hand
+  functional suite, each fuzz target for 60 seconds and the attack tests. It
+  runs on a push to `release/candidate` and by hand
   (`gh workflow run sanitizers.yml --ref <branch>`), not on pull requests
   (decided 2026-12-16). Test results, sanitizer reports and failing fuzz
   inputs are archived.
-- Long runs by hand: 15 to 60 minutes per fuzz target with `-fork`, a long
-  attack run, the ThreadSanitizer pass. Nightly once the self-hosted runners
-  exist.
+- Long runs, by hand with the workflow's inputs: `fuzz_seconds` and
+  `fuzz_jobs` (`MRSD_FUZZ_SECONDS`, `MRSD_FUZZ_JOBS`: libFuzzer's `-fork`),
+  `attack_examples` (`ATTACK_EXAMPLES`, the requests Hypothesis generates per
+  test) and `thread_sanitizer` (a second leg built with ThreadSanitizer:
+  ctest, the functional suite and the attack tests). The workflow runs on
+  demand only, with no nightly schedule.
 - A finding becomes a fix, a regression test (a suite or unit test) and, for a
   fuzz target, a corpus input that is kept.
 
@@ -405,3 +408,71 @@ Noted by it, not changed:
   statement times out), not 503.
 - SIGTERM closes the connections of requests still running without an
   answer.
+
+Phase 4, done: the long runs by hand (each fuzz target 30 minutes in fork
+mode; ThreadSanitizer over ctest, the functional suite and the attack tests;
+the attack tests with 3000 requests per Hypothesis test), and their options
+in `sanitizers.yml`. Changed by it:
+
+- In fork mode libFuzzer exits with the child's wait status, of which the
+  exit code keeps the low byte: a crash or timeout exited 0 and ctest called
+  the run passed. The fuzz tests fail on its last line when it names another
+  status (`FAIL_REGULAR_EXPRESSION`, `cmake/fuzzer.cmake`).
+- Upstream's `routertest_fuzz_http_auth_backend` signs in against the
+  htpasswd file it parsed, whose hash names its own cost, up to 999,999,999
+  rounds: every long run stopped on a timeout. The target skips the sign-in
+  for a hash of more than 100,000 rounds (parsing and writing the file still
+  run); such a file is written by an admin.
+- Data races (ThreadSanitizer), all between the schema monitor applying the
+  global configuration and request threads: the connection cache's limits
+  (set without the cache's lock), the slow query monitor's default timeout,
+  the sign-in's JWT expiration and passthrough pool size, the GTID manager's
+  settings; and the round-robin counter of the database destinations, which
+  every request thread that opens a connection bumps. Test:
+  `test_global_options_under_load`.
+- More data races: an endpoint's entry (of a host, service, schema, object,
+  content set or file), which the schema monitor replaces on a change while
+  request threads read it, is behind a mutex of its own (`get()`); the
+  `needs_etag()` flag a table computes on first use is atomic; a query's
+  "killed" mark is read under the monitor's lock.
+- A query the slow query monitor killed was answered 500 when MariaDB
+  reported the kill with another code than 2013 or 2026 (a kill as the
+  statement ended): any error of a killed query is the timeout, 504.
+- The slow query monitor waited for the first deadline it knew of and was
+  woken only when no query ran: a query with an earlier deadline (an object's
+  or the global `sqlQuery.timeout` shorter than another running query's) was
+  killed only after that one, or finished first. A query that becomes the
+  first deadline wakes it (`test_shorter_timeout_while_a_longer_one_runs`).
+- The attack tests' memory bound is four times larger on a ThreadSanitizer
+  build, whose shadow memory grows with every byte the daemon touches.
+- The long attack run (3000 requests per test) found two 500s. A number went
+  into the SQL as `std::to_string()` wrote it (`%f`): 1e300 with all its 301
+  digits, which MariaDB refuses, and 1.5e-7 as 0.000000. `sqlstring` now
+  writes the shortest text that reads back as the same double, and a JSON
+  number goes in as a double (rapidjson's `IsFloat()` holds for any double
+  in float's range, and `GetFloat()` lost digits: 12.1 became
+  12.100000381469727) (`test_large_and_small_numbers`, `sqlstring.double` in
+  `routertest_router_utils`). A row stored with an AUTO_INCREMENT column's
+  highest value left none for the next insert, MariaDB's error 167: a 400
+  now, like the other errors the client's data causes (`test_no_id_left`).
+- A query that ended as its timeout came: the monitor sent its `KILL`
+  (which ends the whole connection) after the query's thread had given the
+  connection back to the pool, and it failed the next request on it (500).
+  The query's thread now waits for a `KILL` on its way before it gives the
+  connection back, and a query whose `KILL` went through is answered 504
+  even when its statement returned (a `SLEEP` the `KILL` cut short does;
+  `test_queries_ending_at_their_timeout`). One whose `KILL` failed (a
+  DEFINER routine's call) keeps its result. The monitor also missed a
+  query that started as it went idle and then waited with no timeout: a
+  flag under its wait's lock now wakes it.
+- On macOS a long run opens connections faster than the client's local ports
+  come free (30 s each after a close): the attack tests' connections wait
+  for a free port on `EADDRNOTAVAIL` (`conftest.py`).
+
+Noted by it, not changed (handled separately, with the account's grants):
+
+- A query of a `SQL SECURITY DEFINER` routine (the default) runs as the
+  routine's definer, and MariaDB lets the daemon's account `KILL` it only
+  with `CONNECTION ADMIN`: its timeout logs "You are not owner of thread"
+  and the call runs on. The attack tests use a procedure with
+  `SQL SECURITY INVOKER` for the timeout tests.

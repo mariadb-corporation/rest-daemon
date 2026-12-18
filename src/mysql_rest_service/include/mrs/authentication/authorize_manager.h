@@ -28,6 +28,7 @@
 #ifndef ROUTER_SRC_REST_MRS_SRC_MRS_AUTHENTICATION_AUTH_MANAGER_H_
 #define ROUTER_SRC_REST_MRS_SRC_MRS_AUTHENTICATION_AUTH_MANAGER_H_
 
+#include <atomic>
 #include <chrono>
 #include <map>
 #include <memory>
@@ -152,9 +153,11 @@ class AuthorizeManager : public mrs::interface::AuthorizeManager,
   AuthHandlerFactoryPtr factory_;
   RateControlFor<std::string> accounts_rate_;
   RateControlFor<std::string> hosts_rate_;
-  minutes jwt_expire_timeout;
+  // restd: atomic: the schema monitor configures them while request threads
+  // read them (ThreadSanitizer)
+  std::atomic<minutes> jwt_expire_timeout;
   steady_clock::time_point last_garbage_collection_{};
-  uint32_t passthrough_db_user_session_pool_size_{0};
+  std::atomic<uint32_t> passthrough_db_user_session_pool_size_{0};
 
   /*
    * Random data, created at `authorization_manager` creation.

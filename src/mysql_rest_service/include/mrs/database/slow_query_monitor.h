@@ -28,7 +28,9 @@
 #ifndef ROUTER_SRC_REST_MRS_SRC_MRS_SLOW_QUERY_MONITOR_H_
 #define ROUTER_SRC_REST_MRS_SRC_MRS_SLOW_QUERY_MONITOR_H_
 
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <functional>
 #include <list>
 #include <memory>
@@ -71,9 +73,16 @@ class SlowQueryMonitor {
   template <typename T>
   using WaitableVariable = mysql_harness::utility::WaitableVariable<T>;
 
+  // restd: kFailed: the KILL did not go through (a DEFINER routine's call,
+  // which runs as another account): the query ran on
+  enum class Kill { kNone, kPending, kSent, kFailed };
+
   struct ActiveQuery {
     MySQLSession *conn;
-    bool killed = false;
+    // restd: until the monitor sent the KILL (or failed to), the query's
+    // thread waits in on_query_end, as a KILL that lands after it gave its
+    // connection back to the pool ends another request's query
+    Kill kill = Kill::kNone;
     uint64_t connection_id = 0;
 
     TimeType max_time;
@@ -83,17 +92,21 @@ class SlowQueryMonitor {
   using ActiveQueryListIt = ActiveQueryList::iterator;
 
   ActiveQueryListIt on_query_start(MySQLSession *conn, int64_t timeout_ms = -1);
-  void on_query_end(ActiveQueryListIt query);
+  // restd: whether the monitor killed the query
+  bool on_query_end(ActiveQueryListIt query);
 
   void run();
   bool wait_until_next_timeout(int64_t next_timeout);
 
-  void kill_session(
+  // restd: whether the KILL went through
+  bool kill_session(
       const collector::CountedMySQLSession::ConnectionParameters &params,
       unsigned long conn_id);
   int64_t check_queries();
 
-  uint64_t default_sql_timeout_ms_{2000};
+  // restd: atomic: the schema monitor sets it while request threads read it
+  // (ThreadSanitizer)
+  std::atomic<int64_t> default_sql_timeout_ms_{k_default_sql_query_timeout_ms};
 
   enum State { k_initializing, k_running, k_idle, k_stopped };
 
@@ -108,8 +121,13 @@ class SlowQueryMonitor {
     using Parent::WaitableMonitor;
   };
   Waitable waitable_{this};
+  // restd: a query became the first deadline; set and read under
+  // waitable_'s lock
+  bool first_deadline_changed_{false};
 
   std::mutex active_queries_mutex_;
+  // restd: signals Kill::kSent, under active_queries_mutex_
+  std::condition_variable kill_sent_cv_;
   ActiveQueryList active_queries_;
 };
 

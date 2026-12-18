@@ -34,12 +34,12 @@
 #include <unordered_map>
 
 #ifdef HAVE_JIT_EXECUTOR_PLUGIN
-#include <mutex>
 #endif
 
 #include "mrs/database/entry/db_service.h"
 #include "mrs/endpoint/option_endpoint.h"
 #include "mrs/interface/handler_factory.h"
+#include "mysql/harness/stdx/monitor.h"
 
 #ifdef HAVE_JIT_EXECUTOR_PLUGIN
 #include "mysqlrouter/jit_executor_component.h"
@@ -101,7 +101,9 @@ class DbServiceEndpoint : public OptionEndpoint {
   void update_content_set_data();
 #endif
 
-  DbServicePtr entry_;
+  // restd: behind a lock: the schema monitor replaces it (set()) while
+  // request threads read it (ThreadSanitizer); read it with get()
+  Monitor<DbServicePtr> entry_;
   std::vector<HandlerPtr> url_handlers_;
   bool debug_enabled_ = false;
 

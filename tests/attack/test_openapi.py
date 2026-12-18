@@ -40,6 +40,12 @@ def api_schema(daemon):
     return schema
 
 
+# The procedures whose calls time out: 504. /slow (a DEFINER routine, which
+# the daemon's account cannot KILL) only when its two-second sleep ends just
+# as the default two-second timeout comes
+TIMING_OUT = ("/slow", "/slowInvoker", "/slowShort")
+
+
 # The operations a request got a 2xx answer for: a run whose requests all
 # miss the service (a 404 is no server error) must not pass
 ANSWERED = set()
@@ -61,6 +67,9 @@ def test_openapi(daemon, case):
     # 501 is the answer to one the daemon does not implement
     undocumented = case.method.upper() != case.operation.method.upper()
     allowed = (501,) if undocumented else ()
+    # the slow procedures time out on a long sleep: 504
+    if case.path.endswith(TIMING_OUT):
+        allowed += (504,)
     assert not helpers.is_server_error(response.status_code, allowed), (
         f"{response.status_code} {response.text[:300]}\n{case.as_curl_command()}"
     )

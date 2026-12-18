@@ -67,38 +67,44 @@ void DbSchemaEndpoint::update() {
 
 void DbSchemaEndpoint::deactivate() { url_handlers_.clear(); }
 
-UniversalId DbSchemaEndpoint::get_id() const { return entry_->id; }
+UniversalId DbSchemaEndpoint::get_id() const { return get()->id; }
 
 UniversalId DbSchemaEndpoint::get_parent_id() const {
-  return entry_->service_id;
+  return get()->service_id;
 }
 
-const DbSchemaPtr DbSchemaEndpoint::get() const { return entry_; }
+const DbSchemaPtr DbSchemaEndpoint::get() const {
+  return entry_([](const auto &entry) { return entry; });
+}
 
 void DbSchemaEndpoint::set(const DbSchema &entry, EndpointBasePtr parent) {
   auto lock = std::unique_lock<std::shared_mutex>(endpoints_access_);
-  entry_ = std::make_shared<DbSchema>(entry);
+  {
+    auto replacement = std::make_shared<DbSchema>(entry);
+    // the old entry goes with replacement, outside the lock
+    entry_([&replacement](auto &entry) { entry.swap(replacement); });
+  }
   change_parent(parent);
   changed();
 }
 
 EnabledType DbSchemaEndpoint::get_this_node_enabled_level() const {
-  return entry_->enabled;
+  return get()->enabled;
 }
 
 bool DbSchemaEndpoint::does_this_node_require_authentication() const {
-  return entry_->requires_auth;
+  return get()->requires_auth;
 }
 
 std::string DbSchemaEndpoint::get_my_url_path_part() const {
-  return entry_->request_path;
+  return get()->request_path;
 }
 std::string DbSchemaEndpoint::get_my_url_part() const {
-  return entry_->request_path;
+  return get()->request_path;
 }
 
 std::optional<std::string> DbSchemaEndpoint::get_options() const {
-  return entry_->options;
+  return get()->options;
 }
 
 }  // namespace endpoint

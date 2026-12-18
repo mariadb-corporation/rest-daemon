@@ -388,6 +388,56 @@ def test_every_change_at_once_under_load(daemon, db, churn):
     assert_no_server_errors(load, allow_500=True)
 
 
+# The global options, which the schema monitor hands to the daemon's parts
+# while request threads use them: the slow query timeout (seen by a client:
+# a call longer than it gets 504), the sign-in's limits and the connection
+# cache's sizes
+GLOBAL_OPTIONS = (
+    f"UPDATE {M}.config SET data = JSON_SET(COALESCE(data, '{{}}'),"
+    " '$.sqlQuery', JSON_OBJECT('timeout', 500),"
+    " '$.jwt', JSON_OBJECT('expiration', 30),"
+    " '$.passthroughDbUser', JSON_OBJECT('poolSize', 2),"
+    " '$.mysql', JSON_OBJECT('cache', JSON_OBJECT("
+    "   'userdata', JSON_OBJECT('ro_instances', 3, 'rw_instances', 3),"
+    "   'metadata', JSON_OBJECT('ro_instances', 3, 'rw_instances', 3))))"
+    " WHERE id = 1"
+)
+
+# A call longer than the short timeout, of a procedure with the caller's
+# rights: the daemon's account cannot KILL a DEFINER routine's call, which
+# runs as its definer (docs/fuzzing-plan.md)
+SLOW_CALL = ("POST", "/svc/attack/slowInvoker", {"seconds": 1})
+
+
+def test_global_options_under_load(daemon, db):
+    """The global options changed and changed back, twice, while requests
+    run: each change is seen (a one-second call gets 504 under the short
+    timeout), and no request gets another server error.
+    """
+    original = db.run_sql(f"SELECT data FROM {M}.config WHERE id = 1").fetch_one()[0]
+    load_requests = [r for r in CHURN_LOAD if not r[1].startswith("/churn/")]
+    load_requests += [SLOW_CALL, ("POST", "/svc/attack/echo", {"v": "x"})]
+    try:
+        with Load(daemon, load_requests) as load:
+            for _ in range(2):
+                db.run_sql(GLOBAL_OPTIONS)
+                wait_until(lambda: status(daemon, *SLOW_CALL) == 504,
+                           "the short timeout to be applied")
+                time.sleep(0.5)
+                db.run_sql(f"UPDATE {M}.config SET data = ? WHERE id = 1", [original])
+                wait_until(lambda: status(daemon, *SLOW_CALL) == 200,
+                           "the timeout to be reset")
+                time.sleep(0.5)
+    finally:
+        db.run_sql(f"UPDATE {M}.config SET data = ? WHERE id = 1", [original])
+    print(load.summary())
+    print_errors(daemon, load)
+    errors = [e for e in load.server_errors
+              if not (e[2] == 504 and (e[0], e[1]) == SLOW_CALL[:2])]
+    assert not errors, load.summary()
+    assert not load.unanswered and not load.hung, load.summary()
+
+
 # --- MariaDB killed, SIGTERM -------------------------------------------------
 
 
@@ -416,7 +466,9 @@ def own_load():
     """
     return [
         ("GET", helpers.CANARY_PATH, None),
-        ("POST", "/svc/attack/slow", {"seconds": 2}),
+        # under the default two-second timeout: a call that ends as its
+        # timeout comes is killed (504)
+        ("POST", "/svc/attack/slow", {"seconds": 1.5}),
         ("GET", "/svc/attack/city", None),
         ("POST", "/svc/attack/echo", {"v": "x"}),
         ("PUT", "/svc/attack/city/1", {"id": 1, "name": "Lisbon", "population": 545000,

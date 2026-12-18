@@ -238,7 +238,7 @@ TEST_F(HandleObjectTests, fetch_object_feed) {
       query(
           // restd: members in the order the documents render them (key
           // length, then bytewise), see JsonQueryBuilder::join_select_items()
-          StartsWith("SET STATEMENT max_statement_time=2.000000 FOR SELECT "
+          StartsWith("SET STATEMENT max_statement_time=2 FOR SELECT "
                      "JSON_OBJECT('links', JSON_ARRAY(), 'column1', "
                      "`t0`.`column1`, 'column2', `t0`.`column2`, 'column3', "
                      "`t0`.`column3`)"),
@@ -274,7 +274,7 @@ TEST_F(HandleObjectTests, fetch_object_single) {
       query(
           // restd: members in the order the documents render them (key
           // length, then bytewise), see JsonQueryBuilder::join_select_items()
-          StartsWith("SET STATEMENT max_statement_time=2.000000 FOR SELECT "
+          StartsWith("SET STATEMENT max_statement_time=2 FOR SELECT "
                      "JSON_OBJECT('links', JSON_ARRAY(), 'column1', "
                      "`t0`.`column1`, 'column2', `t0`.`column2`, 'column3', "
                      "`t0`.`column3`)"),

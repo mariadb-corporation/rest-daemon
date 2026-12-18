@@ -34,6 +34,7 @@
 #include "mrs/endpoint/option_endpoint.h"
 #include "mrs/interface/handler_factory.h"
 #include "mrs/interface/rest_handler.h"
+#include "mysql/harness/stdx/monitor.h"
 
 namespace mrs {
 namespace endpoint {
@@ -70,7 +71,9 @@ class DbSchemaEndpoint : public OptionEndpoint {
   std::string get_my_url_path_part() const override;
   std::string get_my_url_part() const override;
 
-  DbSchemaPtr entry_;
+  // restd: behind a lock: the schema monitor replaces it (set()) while
+  // request threads read it (ThreadSanitizer); read it with get()
+  Monitor<DbSchemaPtr> entry_;
   std::vector<HandlerPtr> url_handlers_;
 };
 

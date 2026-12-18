@@ -179,7 +179,8 @@ class ROUTER_MYSQL_EXPORT sqlstring {
   //! modifies formatting options
   sqlstring &operator<<(const sqlstringformat);
   //! replaces a ? in the format string with a float numeric value
-  sqlstring &operator<<(const float val) { return operator<<((double)val); }
+  // restd: the shortest text of the float, not of the double it widens to
+  sqlstring &operator<<(const float);
   //! replaces a ? in the format string with a double numeric value
   sqlstring &operator<<(const double);
   //! replaces a ? in the format string with a NULL value.

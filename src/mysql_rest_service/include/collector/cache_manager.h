@@ -168,6 +168,9 @@ class CacheManager {
     // Just set the new limit, still in the cache
     // there might be more objects than new limit,
     // lest leave. Those object will be removed at runtime.
+    // restd: under the lock the limit is read under: the schema monitor
+    // sets it while request threads return connections (ThreadSanitizer)
+    std::unique_lock lock(object_container_mutex_);
     objects_limit_ = limit;
   }
 

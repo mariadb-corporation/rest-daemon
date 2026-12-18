@@ -28,6 +28,7 @@
 #ifndef ROUTER_SRC_MYSQL_REST_SERVICE_SRC_MRS_GTID_MANAGER_H_
 #define ROUTER_SRC_MYSQL_REST_SERVICE_SRC_MRS_GTID_MANAGER_H_
 
+#include <atomic>
 #include <chrono>
 #include <map>
 #include <mutex>
@@ -89,6 +90,7 @@ class GtidManager {
   void configure(const std::string &json_config) {
     auto cnf = parse_json_options(json_config);
     enable_ = cnf.enable.value_or(true);
+    std::lock_guard lock(mutex_refresh_);
     refresh_timeout_ = cnf.d.value_or(std::chrono::minutes(1));
     refresh_after_ = cnf.refresh_after;
     using helper::to_string;
@@ -259,15 +261,23 @@ class GtidManager {
   }
 
   bool needs_update(AddressContext *ctxt) {
-    if (refresh_after_.has_value()) {
-      if (refresh_after_.value() <
+    duration refresh_timeout;
+    std::optional<uint64_t> refresh_after;
+    {
+      // restd: copies: the count below runs without the lock
+      std::lock_guard lock(mutex_refresh_);
+      refresh_timeout = refresh_timeout_;
+      refresh_after = refresh_after_;
+    }
+    if (refresh_after.has_value()) {
+      if (refresh_after.value() <
           (ctxt->calculate_gtid_items() - ctxt->initial_size_))
         return true;
     }
 
-    if (!refresh_timeout_.count()) return false;
+    if (!refresh_timeout.count()) return false;
 
-    return refresh_timeout_ < (clock::now() - ctxt->last_update);
+    return refresh_timeout < (clock::now() - ctxt->last_update);
   }
 
   std::shared_ptr<AddressContext> get_context(
@@ -287,7 +297,10 @@ class GtidManager {
     return result;
   }
 
-  bool enable_{true};
+  // restd: the schema monitor configures them while request threads read
+  // them (ThreadSanitizer)
+  std::atomic<bool> enable_{true};
+  std::mutex mutex_refresh_;
   duration refresh_timeout_{};
   std::optional<uint64_t> refresh_after_{};
   std::mutex mutex_address_container_;

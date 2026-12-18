@@ -89,6 +89,7 @@ wait for each other. The scripts work like MariaDB Shell's installers.
 | `WITH_ASAN`, `WITH_UBSAN`, `WITH_TSAN` | build the whole tree with AddressSanitizer, UndefinedBehaviorSanitizer (both may be on) or ThreadSanitizer, for testing; see [Testing](#testing) (`OFF`) |
 | `WITH_FUZZERS` | build the libFuzzer targets of `fuzz/` as ctest tests (label `fuzz`); LLVM's clang only, needs `WITH_UNIT_TESTS`, turns on `WITH_ASAN` and `WITH_UBSAN` (`OFF`) |
 | `MRSD_FUZZ_SECONDS` | how long each fuzz test runs (`10`) |
+| `MRSD_FUZZ_JOBS` | fuzzing processes per fuzz test, libFuzzer's `-fork`, for long runs; `0` is one, in-process (`0`) |
 | `VCPKG_MANIFEST_FEATURES` | `icu`: ICU from vcpkg too, instead of the system's |
 | `OPENSSL_ROOT_DIR`, `ICU_ROOT` | where to find OpenSSL / ICU, if not in a default location |
 | `INSTALL_GIT_HOOKS` | link the hooks in `.githooks/` into the clone at configure time (`ON`) |
@@ -453,7 +454,10 @@ for `MRSD_FUZZ_SECONDS`, seeded from `fuzz/corpus/<target>`:
 `ctest --test-dir <build> -L fuzz`. A failing input is written to
 `artifacts/<target>/` in its build folder (`<build>/fuzz/` for the targets of
 `fuzz/`); the target replays it when given the file
-(`runtime_output_directory/<target> <file>`). See `docs/fuzzing-plan.md`.
+(`runtime_output_directory/<target> <file>`). For a long run, set
+`MRSD_FUZZ_SECONDS` to 15 to 60 minutes and `MRSD_FUZZ_JOBS` to the fuzzing
+processes per target (libFuzzer's `-fork`), and run fewer targets at once
+(`ctest -j`). See `docs/fuzzing-plan.md`.
 
 **Attack tests** (`tests/attack`): attacks over HTTP on a running restd, best
 a sanitizer build: malformed and abusive HTTP over raw sockets (framing,
@@ -483,7 +487,9 @@ of its own, never into the shell. `-k <pattern>` selects tests, a file name
 runs that file, `ATTACK_EXAMPLES` sets the number of generated requests per
 test (300) and `MRSD_LOG_LEVEL=debug` logs the exception behind each error
 answer. A Hypothesis failure prints the request and the seed that reproduces
-it (`--pytest=--hypothesis-seed=<n>`).
+it (`--pytest=--hypothesis-seed=<n>`). On a ThreadSanitizer build, pass
+`TSAN_OPTIONS=suppressions=$PWD/tests/sanitizers/tsan.supp`; the memory bound
+is larger there, as ThreadSanitizer's shadow memory grows with the daemon's.
 
 **Smoke test** (`tools/smoke/run_smoke.sh`): starts `mariadbd`, deploys the
 metadata schema with MariaDB Shell's `CONFIGURE REST METADATA` (shell 26.10.2
@@ -502,6 +508,15 @@ the shell the runner keeps in `~/.cache/ci`. Objects are cached with ccache in
 `~/.cache/ci/ccache-restd`, the JIT executor library in
 `~/.cache/ci/jit-executor/<key>` (rebuilt only when `ext/polyglot` or
 `cmake/bootstrap_jit_executor.cmake` change).
+
+**Sanitizer runs** (`.github/workflows/sanitizers.yml`): on a push to
+`release/candidate` and by hand (`gh workflow run sanitizers.yml --ref
+<branch>`), never on pull requests, the same runner builds restd with
+AddressSanitizer, UndefinedBehaviorSanitizer and the fuzz targets, and runs
+CTest, each fuzz target, the functional suite and the attack tests. Its inputs
+make a long run: `fuzz_seconds`, `fuzz_jobs` (fuzzing processes per target),
+`attack_examples`, and `thread_sanitizer`, a second leg built with
+ThreadSanitizer that runs CTest, the functional suite and the attack tests.
 
 ## Repository layout
 

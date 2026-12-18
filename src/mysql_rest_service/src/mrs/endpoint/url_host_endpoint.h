@@ -34,6 +34,7 @@
 #include "mrs/endpoint/option_endpoint.h"
 #include "mrs/interface/handler_factory.h"
 #include "mrs/rest/entry/app_url_host.h"
+#include "mysql/harness/stdx/monitor.h"
 
 namespace mrs {
 namespace endpoint {
@@ -66,7 +67,9 @@ class UrlHostEndpoint : public OptionEndpoint {
   std::string get_my_url_part() const override;
   bool does_this_node_require_authentication() const override;
 
-  UrlHostPtr entry_;
+  // restd: behind a lock: the schema monitor replaces it (set()) while
+  // request threads read it (ThreadSanitizer); read it with get()
+  Monitor<UrlHostPtr> entry_;
 };
 
 }  // namespace endpoint

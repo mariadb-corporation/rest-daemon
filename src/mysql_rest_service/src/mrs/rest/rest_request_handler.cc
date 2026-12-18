@@ -610,6 +610,12 @@ void RestRequestHandler::handle_request(::http::base::Request &req) {
   }
 }
 
+// restd: MariaDB's code when an AUTO_INCREMENT column has no value left
+// (HA_ERR_AUTOINC_ERANGE of the server's my_base.h, which the client
+// library does not have): a row stored with the column's highest value
+// leaves none for the next one
+constexpr unsigned k_err_autoinc_out_of_range = 167;
+
 http::Error RestRequestHandler::err_to_http_error(
     const mysqlrouter::MySQLSession::Error &err) {
   switch (err.code()) {
@@ -634,6 +640,7 @@ http::Error RestRequestHandler::err_to_http_error(
     case WARN_DATA_TRUNCATED:
     case ER_DIVISION_BY_ZERO:
     case ER_CONSTRAINT_FAILED:
+    case k_err_autoinc_out_of_range:
       return {HttpStatusCode::BadRequest, "Invalid value."};
     case ER_BAD_NULL_ERROR:
     case ER_NO_DEFAULT_FOR_FIELD:

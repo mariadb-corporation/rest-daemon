@@ -277,7 +277,9 @@ def test_put_of_a_missing_row(daemon):
     request_headers=headers,
 )
 def test_routines(daemon, method, routine, params, body, request_headers):
-    send(daemon, method, f"/svc/attack/{routine}", params, body, request_headers)
+    # /slow sleeps up to the default two-second timeout: at it, 504
+    send(daemon, method, f"/svc/attack/{routine}", params, body, request_headers,
+         allowed=(504,) if routine == "slow" else ())
 
 
 segments = st.one_of(

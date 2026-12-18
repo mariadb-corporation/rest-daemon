@@ -37,6 +37,7 @@
 #include "mrs/endpoint/handler/persistent/persistent_data_content_file.h"
 #include "mrs/endpoint/option_endpoint.h"
 #include "mrs/interface/handler_factory.h"
+#include "mysql/harness/stdx/monitor.h"
 
 namespace mrs {
 namespace endpoint {
@@ -80,7 +81,9 @@ class ContentSetEndpoint : public OptionEndpoint {
   std::string get_my_url_part() const override;
 
   std::optional<uint16_t> directory_pos_;
-  ContentSetPtr entry_;
+  // restd: behind a lock: the schema monitor replaces it (set()) while
+  // request threads read it (ThreadSanitizer); read it with get()
+  Monitor<ContentSetPtr> entry_;
 };
 
 }  // namespace endpoint

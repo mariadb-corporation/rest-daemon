@@ -74,18 +74,24 @@ ContentFileEndpoint::~ContentFileEndpoint() {
   }
 }
 
-UniversalId ContentFileEndpoint::get_id() const { return entry_->id; }
+UniversalId ContentFileEndpoint::get_id() const { return get()->id; }
 
 UniversalId ContentFileEndpoint::get_parent_id() const {
-  return entry_->content_set_id;
+  return get()->content_set_id;
 }
 
-const ContentFilePtr ContentFileEndpoint::get() const { return entry_; }
+const ContentFilePtr ContentFileEndpoint::get() const {
+  return entry_([](const auto &entry) { return entry; });
+}
 
 void ContentFileEndpoint::set(const ContentFile &entry,
                               EndpointBasePtr parent) {
   auto lock = std::unique_lock<std::shared_mutex>(endpoints_access_);
-  entry_ = std::make_shared<ContentFile>(entry);
+  {
+    auto replacement = std::make_shared<ContentFile>(entry);
+    // the old entry goes with replacement, outside the lock
+    entry_([&replacement](auto &entry) { entry.swap(replacement); });
+  }
   change_parent(parent);
   changed();
 }
@@ -118,7 +124,7 @@ void ContentFileEndpoint::activate_public() {
 
   if (possible_indexes.has_value()) {
     auto entry_name =
-        handler::remove_leading_slash_from_path(entry_->request_path);
+        handler::remove_leading_slash_from_path(get()->request_path);
     for (const auto &index : possible_indexes.value()) {
       if (entry_name == index) {
         is_index_ = true;
@@ -170,19 +176,19 @@ void ContentFileEndpoint::deactivate() {
 }
 
 EnabledType ContentFileEndpoint::get_this_node_enabled_level() const {
-  return entry_->enabled;
+  return get()->enabled;
 }
 
 bool ContentFileEndpoint::does_this_node_require_authentication() const {
-  return entry_->requires_authentication;
+  return get()->requires_authentication;
 }
 
 std::string ContentFileEndpoint::get_my_url_path_part() const {
-  return entry_->request_path;
+  return get()->request_path;
 }
 
 std::string ContentFileEndpoint::get_my_url_part() const {
-  return entry_->request_path;
+  return get()->request_path;
 }
 
 std::optional<std::string> ContentFileEndpoint::get_options() const {

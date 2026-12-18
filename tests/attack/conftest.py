@@ -23,12 +23,16 @@ removes; no test starts mariadbd itself.
 # cSpell:ignore mysqlsh mariadb
 
 import contextlib
+import errno
 import os
 import shutil
+import socket
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
+import urllib3.util.connection
 
 import mysqlsh
 from mysqlsh.globals import sandbox
@@ -36,6 +40,31 @@ from mysqlsh.globals import sandbox
 import helpers
 
 SANDBOX_PASSWORD = "attack_root"
+
+
+def _waiting_for_a_local_port(create_connection):
+    """create_connection() that waits while the client has no local port
+    left. macOS keeps a closed connection's port for 30 s (Linux reuses it on
+    loopback): a long run (ATTACK_EXAMPLES) opens connections faster than
+    that, and connect() fails with EADDRNOTAVAIL. Any other error is raised.
+    """
+    def create(*args, **kwargs):
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                return create_connection(*args, **kwargs)
+            except OSError as e:
+                if e.errno != errno.EADDRNOTAVAIL or time.monotonic() > deadline:
+                    raise
+                time.sleep(0.5)
+    return create
+
+
+# http.client calls socket.create_connection; Schemathesis's requests use
+# urllib3's copy of it
+socket.create_connection = _waiting_for_a_local_port(socket.create_connection)
+urllib3.util.connection.create_connection = _waiting_for_a_local_port(
+    urllib3.util.connection.create_connection)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -220,7 +249,8 @@ def daemon_survives(request):
     well.
 
     Alive, a canary request answers 200, no sanitizer report, and its memory
-    has not grown past MEMORY_GROWTH_LIMIT_KB.
+    has not grown past its bound (helpers.MEMORY_GROWTH_LIMIT_KB, more under
+    ThreadSanitizer).
     """
     daemons = [
         request.getfixturevalue(name)
@@ -251,7 +281,7 @@ def _daemon_problems(d: helpers.Daemon, known: set) -> list:
         if status != 200:
             problems.append(f"the canary request got {status}")
         growth = d.rss_kb() - d.baseline_rss_kb
-        if growth > helpers.MEMORY_GROWTH_LIMIT_KB:
+        if growth > d.memory_growth_limit_kb:
             problems.append(f"resident memory grew by {growth} KB")
     new_reports = [r for r in d.sanitizer_reports() if r not in known]
     d.reported.update(new_reports)
