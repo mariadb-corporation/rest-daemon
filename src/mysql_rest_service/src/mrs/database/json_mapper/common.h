@@ -60,6 +60,12 @@ using MySQLSession = mysqlrouter::MySQLSession;
 mysqlrouter::sqlstring join_sqlstrings(
     const std::vector<mysqlrouter::sqlstring> &strings, const std::string &sep);
 
+// restd: a JSON value as an SQL literal for a column. A number or a boolean
+// for a text column is its text, quoted: unquoted, MariaDB compares the
+// column as a number, and `name` = 0 matches every name that is no number.
+mysqlrouter::sqlstring column_value(const Column &column,
+                                    const rapidjson::Value &value);
+
 PrimaryKeyColumnValues ref_primary_key(const ForeignKeyReference &ref,
                                        const rapidjson::Value &value,
                                        bool throw_if_missing_or_null);

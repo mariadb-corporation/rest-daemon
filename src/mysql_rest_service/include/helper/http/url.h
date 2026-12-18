@@ -109,7 +109,11 @@ class Url {
 
   static uint64_t to_uint64(const char *value,
                             const char *conversion_failure_message) {
-    if (*value == '-')  // stoull doesn't throw if value<0
+    // restd: digits only. stoull reads up to the first character that is no
+    // digit ("1 OR 1=1" was 1) and skips leading spaces (" -1" wrapped
+    // around to the largest value).
+    if (*value == '\0' || std::string_view{value}.find_first_not_of(
+                              "0123456789") != std::string_view::npos)
       throw ::mrs::http::Error(HttpStatusCode::BadRequest,
                                conversion_failure_message);
     try {

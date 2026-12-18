@@ -54,7 +54,9 @@ template <typename Type>
 std::shared_ptr<Type> lock_or_throw_unavail(std::weak_ptr<Type> &endpoint) {
   auto result = endpoint.lock();
 
-  if (!result) throw http::Error(HttpStatusCode::ServiceUnavailable);
+  // restd: the endpoint was removed (a change of the metadata) while its
+  // request ran: gone, as for a request a moment later, not 503
+  if (!result) throw http::Error(HttpStatusCode::NotFound);
 
   return result;
 }

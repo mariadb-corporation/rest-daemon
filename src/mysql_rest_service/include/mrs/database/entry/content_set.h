@@ -43,9 +43,11 @@ struct ContentSet {
   UniversalId id;
   UniversalId service_id;
   std::string request_path;
-  EnabledType enabled;
-  bool requires_authentication;
-  bool internal;
+  // restd: every scalar initialized: the entry of a deleted row sets only
+  // id and deleted, and the rest was read uninitialized (UBSan)
+  EnabledType enabled{};
+  bool requires_authentication{};
+  bool internal{};
   std::optional<std::string> options;
 
   bool deleted{false};

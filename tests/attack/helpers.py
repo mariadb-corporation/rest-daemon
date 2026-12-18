@@ -45,6 +45,12 @@ SEED_SQL = [
     "INSERT INTO attack.city (name, population, founded, info, country_id) VALUES"
     " ('Lisbon', 545000, '1179-01-01', '{\"port\": true}', 1),"
     " ('Helsinki', 664000, '1550-06-12', '{\"port\": true}', 2)",
+    # Injection (test_injection.py): a table with a text key, and one no REST
+    # object serves, which injected SQL would try to change
+    "CREATE TABLE attack.tag (name VARCHAR(255) PRIMARY KEY, note VARCHAR(255))",
+    "INSERT INTO attack.tag VALUES ('plain', 'a tag')",
+    "CREATE TABLE attack.victim (id INT PRIMARY KEY, value VARCHAR(64))",
+    "INSERT INTO attack.victim VALUES (1, 'untouched')",
     "CREATE VIEW attack.big_city AS"
     " SELECT id, name FROM attack.city WHERE population > 600000",
     "CREATE PROCEDURE attack.echo(IN v VARCHAR(255), OUT r VARCHAR(255))"
@@ -72,6 +78,9 @@ SEED_SQL = [
     # read-only: the canary, which no generated request can change
     "CREATE OR REPLACE REST VIEW /country ON SERVICE /svc SCHEMA /attack"
     " AS `attack`.`country` { id: id @KEY, name: name }"
+    " AUTHENTICATION NOT REQUIRED",
+    "CREATE OR REPLACE REST VIEW /tag ON SERVICE /svc SCHEMA /attack"
+    " AS `attack`.`tag` @INSERT @UPDATE @DELETE { name: name @KEY, note: note }"
     " AUTHENTICATION NOT REQUIRED",
     "CREATE OR REPLACE REST VIEW /bigCity ON SERVICE /svc SCHEMA /attack"
     " AS `attack`.`big_city` { id: id @KEY, name: name }"
@@ -110,6 +119,11 @@ SEED_SQL = [
     "CREATE OR REPLACE REST VIEW /secret ON SERVICE /svc SCHEMA /secure"
     " AS `attack_secure`.`secret` { id: id @KEY, value: value }"
     " AUTHENTICATION REQUIRED",
+    # Injection (test_injection.py): a MariaDB Internal app, whose sign-in
+    # with the password in an Authorization header redirects to the login's
+    # onCompletionRedirect
+    "CREATE REST AUTH APP IF NOT EXISTS 'Internal' VENDOR MARIADB",
+    "ALTER REST SERVICE /svc ADD AUTH APP 'Internal'",
 ] + [
     statement
     for app, users in AUTH_USERS.items()
@@ -167,9 +181,11 @@ class Daemon:
     """
 
     def __init__(self, build: Path, work: Path, mysql_port: int, password: str,
-                 tls: bool = False):
+                 tls: bool = False, options=()):
         self.build = build
         self.tls = tls
+        # more "section.key=value" options for --setup
+        self.options = list(options)
         self.work = work
         self.mysql_port = mysql_port
         self.password = password
@@ -222,7 +238,7 @@ class Daemon:
             # debug shows the exception behind each error answer
             "--conf-set-option=logger.level="
             + os.environ.get("MRSD_LOG_LEVEL", "info"),
-        ]
+        ] + [f"--conf-set-option={option}" for option in self.options]
         completed = subprocess.run(
             command, input=self.password + "\n", text=True,
             capture_output=True, env=self._env(), timeout=120,

@@ -27,6 +27,7 @@
 
 #include "static_files.h"
 
+#include <cerrno>
 #include <memory>
 #include <string>
 
@@ -74,21 +75,34 @@ void HttpStaticFolderHandler::handle_request(http::base::Request &req) {
   file_path += "/";
   const auto unescaped =
       mysqlrouter::URIParser::decode(parsed_uri.get_path(), true);
+  // restd: no file name holds a NUL. The file functions take the path as a C
+  // string, which ends at it: "/..%00" was "<folder>/..", the folder's
+  // parent, as canonicalize took "..\0" for a name.
+  if (unescaped.find('\0') != std::string::npos) {
+    req.send_error(HttpStatusCode::NotFound);
+    return;
+  }
   file_path += http::base::http_uri_path_canonicalize(unescaped);
 
   auto &out_hdrs = req.get_output_headers();
 
   struct stat st;
   if (-1 == stat(file_path.c_str(), &st)) {
-    if (errno == ENOENT) {
-      // file doesn't exist
-      req.send_error(HttpStatusCode::NotFound);
-
-      return;
-    } else {
-      req.send_error(HttpStatusCode::InternalError);
-
-      return;
+    // restd: the errors a path can cause are the client's. A file where a
+    // folder belongs (ENOTDIR) and a name too long were answered 500.
+    switch (errno) {
+      case ENOENT:
+      case ENOTDIR:
+      case ENAMETOOLONG:
+      case ELOOP:
+        req.send_error(HttpStatusCode::NotFound);
+        return;
+      case EACCES:
+        req.send_error(HttpStatusCode::Forbidden);
+        return;
+      default:
+        req.send_error(HttpStatusCode::InternalError);
+        return;
     }
   }
 

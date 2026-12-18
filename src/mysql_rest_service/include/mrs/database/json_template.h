@@ -54,6 +54,12 @@ class JsonTemplate {
   virtual bool push_json_document(const char *document) = 0;
   virtual bool push_row(const ResultRow &values,
                         const char *ignore_column = nullptr) = 0;
+
+  // restd: the length of a row's value as the server sent it, for the
+  // serializer, which took strlen() and so ended a text at a NUL in it
+  static uint32_t length_of(const ResultRow &values, size_t idx) {
+    return values[idx] ? static_cast<uint32_t>(values.get_data_size(idx)) : 0;
+  }
   virtual void end_resultset(const std::optional<bool> &has_more = {}) = 0;
 
   virtual void begin() = 0;

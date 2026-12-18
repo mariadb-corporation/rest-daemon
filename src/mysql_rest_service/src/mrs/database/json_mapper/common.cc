@@ -45,6 +45,18 @@ mysqlrouter::sqlstring join_sqlstrings(
   return str;
 }
 
+mysqlrouter::sqlstring column_value(const Column &column,
+                                    const rapidjson::Value &value) {
+  mysqlrouter::sqlstring result("?");
+  if (column.type == entry::ColumnType::STRING && value.IsBool())
+    result << (value.GetBool() ? "1" : "0");  // as it was stored before
+  else if (column.type == entry::ColumnType::STRING && value.IsNumber())
+    result << helper::json::to_string(value);
+  else
+    result << value;
+  return result;
+}
+
 PrimaryKeyColumnValues ref_primary_key(const ForeignKeyReference &ref,
                                        const rapidjson::Value &value,
                                        bool throw_if_missing_or_null) {
@@ -64,7 +76,7 @@ PrimaryKeyColumnValues ref_primary_key(const ForeignKeyReference &ref,
           if (column.type == entry::ColumnType::BINARY && m->value.IsString())
             tmp << Base64::decode(m->value.GetString());
           else
-            tmp << m->value;
+            tmp = column_value(column, m->value);
           pk[column.column_name] = std::move(tmp);
         }
         return false;

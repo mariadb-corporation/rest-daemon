@@ -69,9 +69,7 @@ void Check::on_value(const Column &column,
   invalid_fields_->erase(column.name);
 
   if (column.is_primary) {
-    mysqlrouter::sqlstring key("?");
-    key << value.new_value();
-    pk_[column.column_name] = std::move(key);
+    pk_[column.column_name] = column_value(column, value.new_value());
   }
 }
 

@@ -265,6 +265,41 @@ TEST_F(FilterObjectsTest, match_expression_with_modifier) {
             sut_.get_result().str());
 }
 
+// restd: $match names fields of the object, resolved to their columns as in
+// every other filter; a name that is no field of it is refused, so that a
+// filter cannot name a column the object does not expose
+TEST_F(FilterObjectsTest, match_expression_resolves_fields) {
+  auto root = JsonMappingBuilder("mrstestdb", "test")
+                  .field("title", "title_column", "TEXT",
+                         FieldFlag::WITH_FILTERING)
+                  .field("hidden", "hidden_column", "TEXT")
+                  .resolve();
+
+  FilterObjectGenerator sut(root);
+  sut.parse(R"({"$match":{"$params":["title"], "$against":{"$expr":"q1"}}})");
+  EXPECT_EQ("(MATCH (`title_column`) AGAINST('q1' ) )",
+            sut.get_result().str());
+
+  for (const char *filter : {
+           R"({"$match":{"$params":["password"], "$against":{"$expr":"q"}}})",
+           R"({"$match":{"$params":["title_column"], "$against":{"$expr":"q"}}})",
+           R"({"$match":{"$params":["hidden"], "$against":{"$expr":"q"}}})",
+           R"({"$match":{"$params":["title", "x`) OR 1=1 -- "],
+               "$against":{"$expr":"q"}}})",
+           R"({"$match":{"$params":[], "$against":{"$expr":"q"}}})",
+       }) {
+    FilterObjectGenerator other(root);
+    EXPECT_THROW(other.parse(filter), mrs::interface::RestError) << filter;
+  }
+}
+
+// restd: a string value is used whole, a NUL in it included (it was cut off
+// there)
+TEST_F(FilterObjectsTest, match_field_by_string_value_with_nul) {
+  sut_.parse(R"({"f1": "a\u0000' OR 1=1 -- "})");
+  ASSERT_EQ(R"((`f1`='a\0\' OR 1=1 -- '))", sut_.get_result().str());
+}
+
 TEST_F(FilterObjectsTest, complex_and_two_columns) {
   sut_.parse(
       R"({"$and": [{"SALARY":{"$gt": 1000}}, {"ENAME":{"$like":"!S?%"}}]})");

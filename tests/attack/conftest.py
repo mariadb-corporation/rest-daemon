@@ -22,6 +22,7 @@ removes; no test starts mariadbd itself.
 
 # cSpell:ignore mysqlsh mariadb
 
+import contextlib
 import os
 import shutil
 import tempfile
@@ -62,12 +63,23 @@ def _remove_sandbox(port: int, sandbox_dir: str) -> None:
 def mariadb():
     """Deploys the session's sandbox and the attacked service on it.
 
+    Yields:
+        (port, root password)
+    """
+    with deployed_sandbox() as (port, password, _):
+        yield port, password
+
+
+@contextlib.contextmanager
+def deployed_sandbox():
+    """A sandbox with the attacked service on it (helpers.SEED_SQL).
+
     The sandbox listens on a free port under a temporary directory, with SSL
     off so the run does not depend on openssl. It is stopped and deleted
     afterwards, also when the setup fails half-way.
 
     Yields:
-        (port, root password)
+        (port, root password, sandbox directory)
     """
     if not (shutil.which("mariadbd") or shutil.which("mysqld")):
         pytest.exit(
@@ -90,7 +102,7 @@ def mariadb():
             session.run_sql(statement)
         session.close()
         session = None
-        yield port, SANDBOX_PASSWORD
+        yield port, SANDBOX_PASSWORD, sandbox_dir
     finally:
         if session is not None:
             session.close()
@@ -98,7 +110,21 @@ def mariadb():
 
 
 # The daemon fixtures: daemon_survives checks each of them a test uses
-DAEMON_FIXTURES = ("daemon", "auth_daemon")
+# (own_daemon: test_changes.py's, on a sandbox of its own)
+DAEMON_FIXTURES = ("daemon", "auth_daemon", "static_daemon", "own_daemon")
+
+# The static_daemon's folder, its files with their contents, and a file
+# next to the folder that no request may read
+# (the daemon serves a page of its own at /index.html, before the folder;
+# /nosub is a folder without an index.html)
+STATIC_FILES = {
+    "page.html": "<p>static page</p>",
+    "sub/a.txt": "static inner",
+    "sub/index.html": "<p>static sub index</p>",
+    "nosub/b.txt": "static nosub",
+}
+OUTSIDE_FILE = "outside.txt"
+OUTSIDE_MARKER = "outside-the-static-folder"
 
 
 @pytest.fixture(scope="session")
@@ -106,7 +132,8 @@ def daemon(mariadb):
     """The daemon of MRSD_BUILD, serving the service over HTTP; stopped
     afterwards.
     """
-    yield from _run_daemon(mariadb, tls=False)
+    with running_daemon(mariadb, tls=False) as d:
+        yield d
 
 
 @pytest.fixture(scope="session")
@@ -114,14 +141,43 @@ def auth_daemon(mariadb):
     """A second daemon of MRSD_BUILD on the same metadata, over HTTPS, which
     serves the authentication apps.
     """
-    yield from _run_daemon(mariadb, tls=True)
+    with running_daemon(mariadb, tls=True) as d:
+        yield d
 
 
-def _run_daemon(mariadb, tls: bool):
+@pytest.fixture(scope="session")
+def static_daemon(mariadb):
+    """A third daemon of MRSD_BUILD on the same metadata, over HTTP, which
+    also serves a folder of files (http_server.static_folder).
+
+    The folder is <work>/static; <work>/outside.txt lies next to it.
+    """
+
+    def prepare(work: Path) -> list:
+        folder = work / "static"
+        for name, content in STATIC_FILES.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(content)
+        (work / OUTSIDE_FILE).write_text(OUTSIDE_MARKER)
+        return [f"http_server.static_folder={folder}"]
+
+    with running_daemon(mariadb, tls=False, prepare=prepare) as d:
+        yield d
+
+
+@contextlib.contextmanager
+def running_daemon(mariadb, tls: bool, prepare=None):
+    """A daemon of MRSD_BUILD on the sandbox mariadb names, (port, password).
+
+    prepare(work folder), when given, returns more options for --setup. The
+    daemon is stopped afterwards; a sanitizer report no test failed for
+    fails the run.
+    """
     build = Path(os.environ["MRSD_BUILD"])
     work = Path(tempfile.mkdtemp(prefix="attack_mrsd_"))
     port, password = mariadb
-    d = helpers.Daemon(build, work, port, password, tls=tls)
+    options = prepare(work) if prepare else []
+    d = helpers.Daemon(build, work, port, password, tls=tls, options=options)
     try:
         d.setup()
         d.start_ready()

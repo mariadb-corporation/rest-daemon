@@ -300,6 +300,8 @@ void RowChangeOperation::on_value(
     } catch (const std::exception &) {
       tmp = mysqlrouter::sqlstring("NULL");
     }
+  } else if (column.type == entry::ColumnType::STRING) {
+    tmp = column_value(column, value.new_value());
   } else if (value.new_value().IsBool()) {
     tmp << value.new_value().GetBool();
   } else {
