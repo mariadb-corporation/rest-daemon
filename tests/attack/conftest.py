@@ -70,6 +70,17 @@ def mariadb():
         yield port, password
 
 
+@pytest.fixture(scope="module")
+def db(mariadb):
+    """A shell session on the session's sandbox as root."""
+    port, password = mariadb
+    session = mysqlsh.globals.shell.open_session(f"root:{password}@127.0.0.1:{port}")
+    try:
+        yield session
+    finally:
+        session.close()
+
+
 @contextlib.contextmanager
 def deployed_sandbox():
     """A sandbox with the attacked service on it (helpers.SEED_SQL).

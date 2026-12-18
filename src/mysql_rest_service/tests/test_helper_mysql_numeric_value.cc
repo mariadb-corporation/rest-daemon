@@ -34,19 +34,28 @@ TEST(GetTypeInsideText, integers) {
 TEST(GetTypeInsideText, floats_with_exponent) {
   EXPECT_EQ(kDataFloat, get_type_inside_text("1e+5"));
   EXPECT_EQ(kDataFloat, get_type_inside_text("-2E-3"));
+  EXPECT_EQ(kDataFloat, get_type_inside_text("1e5"));
 }
 
-// A value that is not called a number is written into SQL as a string. That
-// includes decimals and exponents without a sign, which the function does not
-// recognize (yet): quoting them is safe.
+TEST(GetTypeInsideText, decimals) {
+  EXPECT_EQ(kDataFloat, get_type_inside_text("1.5"));
+  EXPECT_EQ(kDataFloat, get_type_inside_text("-0.25"));
+  EXPECT_EQ(kDataFloat, get_type_inside_text("1.5E-3"));
+}
+
+// A value that is not called a number is written into SQL as a string.
 TEST(GetTypeInsideText, strings) {
   EXPECT_EQ(kDataString, get_type_inside_text(""));
   EXPECT_EQ(kDataString, get_type_inside_text("abc"));
   EXPECT_EQ(kDataString, get_type_inside_text("1 OR 1=1"));
   EXPECT_EQ(kDataString, get_type_inside_text("1e"));
   EXPECT_EQ(kDataString, get_type_inside_text("1e+"));
-  EXPECT_EQ(kDataString, get_type_inside_text("1e5"));
-  EXPECT_EQ(kDataString, get_type_inside_text("1.5"));
+  EXPECT_EQ(kDataString, get_type_inside_text("1."));
+  EXPECT_EQ(kDataString, get_type_inside_text(".5"));
+  EXPECT_EQ(kDataString, get_type_inside_text("1.5.5"));
+  EXPECT_EQ(kDataString, get_type_inside_text("1e5x"));
+  EXPECT_EQ(kDataString, get_type_inside_text(" 1"));
+  EXPECT_EQ(kDataString, get_type_inside_text("0x1F"));
   EXPECT_EQ(kDataString, get_type_inside_text("+"));
   EXPECT_EQ(kDataString, get_type_inside_text("-"));
   // no digit before the exponent: an identifier to MariaDB

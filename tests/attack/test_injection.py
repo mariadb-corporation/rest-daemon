@@ -37,14 +37,10 @@ checks the daemons the test used.
 import base64
 import json
 import re
-import socket
-import ssl
 import time
 import urllib.parse
 
 import pytest
-
-import mysqlsh
 
 import conftest
 import helpers
@@ -102,38 +98,30 @@ SQL_ERROR_TEXTS = [b"SQL syntax", b"MariaDB server version", b"near '"]
 # --- the database ------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def db(mariadb):
-    """A shell session on the sandbox as root."""
-    port, password = mariadb
-    session = mysqlsh.globals.shell.open_session(f"root:{password}@127.0.0.1:{port}")
-    try:
-        yield session
-    finally:
-        session.close()
-
-
 def database_state(db):
     """What no request of this module may change: the table no REST object
-    serves, the canary's table, the schema's tables, the accounts.
+    serves, the canary's table, two cities, the schema's tables, the
+    accounts. Two statements, as it runs twice for each test.
     """
-
-    def rows(sql):
-        return [tuple(r) for r in db.run_sql(sql).fetch_all()]
-
-    return {
-        "victim": rows("SELECT * FROM attack.victim ORDER BY id"),
-        "country": rows("SELECT * FROM attack.country ORDER BY id"),
-        "cities": rows("SELECT id, name, population FROM attack.city"
-                       " WHERE id IN (1, 2) ORDER BY id"),
-        "tables": rows("SELECT table_name FROM information_schema.tables"
-                       " WHERE table_schema = 'attack' ORDER BY 1"),
-        "accounts": rows("SELECT user, host FROM mysql.user ORDER BY 1, 2"),
-    }
+    checksums = [tuple(r) for r in db.run_sql(
+        "CHECKSUM TABLE attack.victim, attack.country").fetch_all()]
+    rest = tuple(db.run_sql(
+        "SELECT (SELECT GROUP_CONCAT(id, ':', name, ':', population ORDER BY id"
+        "         SEPARATOR '|') FROM attack.city WHERE id IN (1, 2)),"
+        " (SELECT GROUP_CONCAT(table_name ORDER BY 1 SEPARATOR '|')"
+        "  FROM information_schema.tables WHERE table_schema = 'attack'),"
+        " (SELECT GROUP_CONCAT(user, '@', host ORDER BY 1 SEPARATOR '|')"
+        "  FROM mysql.user)").fetch_one())
+    return checksums, rest
 
 
 @pytest.fixture(autouse=True)
-def database_untouched(db):
+def database_untouched(request, db):
+    if "static_daemon" in request.fixturenames:
+        # the static folder's tests reach no database
+        yield
+        return
+    db.run_sql("SET SESSION group_concat_max_len = 1048576")
     before = database_state(db)
     yield
     assert database_state(db) == before
@@ -179,10 +167,6 @@ def q(value) -> dict:
     return {"q": json.dumps(value, separators=(",", ":"))}
 
 
-def quote(value: str) -> str:
-    return urllib.parse.quote(value, safe="")
-
-
 def holds(document, value) -> bool:
     """Whether value is one of the strings anywhere in a JSON document."""
     if isinstance(document, dict):
@@ -201,12 +185,12 @@ TAG = "/svc/attack/tag"
 @pytest.mark.parametrize("payload", PAYLOAD_PARAMS)
 def test_key_in_the_path(daemon, payload):
     """A key that is no key of a row finds none."""
-    for path in (f"{CITY}/{quote(payload)}", f"{TAG}/{quote(payload)}",
-                 f"/svc/attack/country/{quote(payload)}"):
+    for path in (f"{CITY}/{helpers.quote(payload)}", f"{TAG}/{helpers.quote(payload)}",
+                 f"/svc/attack/country/{helpers.quote(payload)}"):
         status, data = call(daemon, "GET", path)
         assert status in (400, 404), f"{path} -> {status} {data[:300]!r}"
     for method, body in (("PUT", {"name": "x"}), ("DELETE", None)):
-        status, data = call(daemon, method, f"{CITY}/{quote(payload)}", body=body)
+        status, data = call(daemon, method, f"{CITY}/{helpers.quote(payload)}", body=body)
         if status == 200 and method == "DELETE":
             assert json.loads(data) == {"itemsDeleted": 0}, data[:300]
         else:
@@ -235,9 +219,10 @@ def test_filter_value(daemon, payload, make):
     """No city is named after a payload, and every filter here also asks for
     a negative id or for the payload itself: no row may match.
     """
-    status, data = call(daemon, "GET", CITY, params=q(make(payload)))
+    where = make(payload)
+    status, data = call(daemon, "GET", CITY, params=q(where))
     if status == 200:
-        if make is FILTER_VALUES[8]:
+        if where == {"id": payload}:
             # id = '<payload>': SQL compares the text with the number at its
             # start, so "1 OR 1=1" finds row 1, and no other
             leading = re.match(r"\s*(\d+)", payload)
@@ -327,15 +312,15 @@ def test_stored_value_reads_back(daemon, db, cleanup, payload):
     # the text key
     status, data = call(daemon, "POST", TAG, body={"name": payload, "note": payload})
     assert status == 200, data[:300]
-    status, data = call(daemon, "GET", f"{TAG}/{quote(payload)}")
+    status, data = call(daemon, "GET", f"{TAG}/{helpers.quote(payload)}")
     assert status == 200, data[:300]
     assert json.loads(data)["note"] == payload
-    status, data = call(daemon, "PUT", f"{TAG}/{quote(payload)}",
+    status, data = call(daemon, "PUT", f"{TAG}/{helpers.quote(payload)}",
                         body={"name": payload, "note": "changed"})
     assert status == 200, data[:300]
     assert db.run_sql("SELECT note FROM attack.tag WHERE HEX(name) = ?",
                       [payload.encode().hex().upper()]).fetch_one()[0] == "changed"
-    status, data = call(daemon, "DELETE", f"{TAG}/{quote(payload)}")
+    status, data = call(daemon, "DELETE", f"{TAG}/{helpers.quote(payload)}")
     assert status == 200, data[:300]
     assert db.run_sql("SELECT COUNT(*) FROM attack.tag WHERE HEX(name) = ?",
                       [payload.encode().hex().upper()]).fetch_one()[0] == 0
@@ -418,7 +403,8 @@ def test_traversal_to_the_protected_object(daemon, prefix):
         assert SECRET_VALUE not in data, f"{path} -> {status} {data[:300]!r}"
 
 
-CONTENT = {"/svc/static/index.html": b"<p>attack</p>", "/svc/static/sub/a.txt": b"inner"}
+# the files of the content set at /svc/static: index.html and sub/a.txt
+CONTENT = {b"<p>attack</p>", b"inner"}
 
 
 @pytest.mark.parametrize("target", ["etc/passwd", "etc/hosts", "mrsd/mariadb-restd.conf",
@@ -435,10 +421,7 @@ def test_traversal_in_the_content_set(daemon, target):
                 f"{path} -> {status} {data[:300]!r}"
             )
             if status == 200 and target != "attack/country/1":
-                assert data in CONTENT.values(), f"{path} -> {data[:300]!r}"
-
-
-STATIC = "http://static"  # only a name for the messages
+                assert data in CONTENT, f"{path} -> {data[:300]!r}"
 
 
 @pytest.mark.parametrize("depth", [1, 2, 3, 12])
@@ -512,24 +495,30 @@ REDIRECTS = [
 ]
 
 
-def raw_tls_request(d, request: bytes) -> bytes:
-    """Sends request over TLS and reads the answer as bytes."""
-    context = ssl._create_unverified_context()
-    with socket.create_connection(("127.0.0.1", d.port), timeout=15) as plain:
-        with context.wrap_socket(plain) as s:
-            s.sendall(request)
-            chunks = []
-            try:
-                while chunk := s.recv(65536):
-                    chunks.append(chunk)
-            except (socket.timeout, ssl.SSLError, ConnectionResetError):
-                pass
-    return b"".join(chunks)
+def sign_in(d, password, params) -> bytes:
+    """A sign-in to the MariaDB Internal app as root, sent as it is over TLS:
+    http.client would refuse a header with a line break in it.
+
+    Returns:
+        the answer as bytes
+    """
+    query = urllib.parse.urlencode({"app": "Internal", **params})
+    credentials = base64.b64encode(f"root:{password}".encode()).decode()
+    return helpers.raw(d.port, (
+        f"GET {LOGIN}?{query} HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        f"Authorization: Basic {credentials}\r\nConnection: close\r\n\r\n"
+    ).encode(), timeout=15, tls=True)
 
 
 def response_head(response: bytes) -> list:
     """The status line and header lines of an answer."""
     return response.split(b"\r\n\r\n", 1)[0].split(b"\r\n")
+
+
+def locations(head: list) -> list:
+    """The values of the Location headers of an answer's head."""
+    return [line.split(b":", 1)[1].strip() for line in head
+            if line.lower().startswith(b"location:")]
 
 
 @pytest.mark.parametrize("redirect", [pytest.param(r, id=f"r{i}") for i, r in enumerate(REDIRECTS)])
@@ -540,25 +529,18 @@ def test_redirect_header_injection(auth_daemon, password, param, redirect):
     onCompletionRedirect (test_redirect_is_followed): the Location header
     holds the address encoded, and no header line of the request's making.
     """
-    query = urllib.parse.urlencode({"app": "Internal", param: redirect})
-    credentials = base64.b64encode(f"root:{password}".encode()).decode()
-    request = (f"GET {LOGIN}?{query} HTTP/1.1\r\nHost: 127.0.0.1\r\n"
-               f"Authorization: Basic {credentials}\r\n"
-               "Connection: close\r\n\r\n").encode()
-    response = raw_tls_request(auth_daemon, request)
+    response = sign_in(auth_daemon, password, {param: redirect})
     head = response_head(response)
     status = helpers.status_of(response)
     assert status is not None and not helpers.is_server_error(status), response[:500]
     for line in head[1:]:
         assert not line.lower().startswith(INJECTED.lower().encode()), head
         assert b"\r" not in line and b"\n" not in line and b"\x00" not in line, head
-    locations = [line for line in head if line.lower().startswith(b"location:")]
-    assert len(locations) <= 1, head
-    for location in locations:
-        value = location.split(b":", 1)[1].strip()
+    found = locations(head)
+    assert len(found) <= 1, head
+    for value in found:
         assert not value.startswith((b"javascript:", b"//", b"/\\")), head
         assert b"user:pw@" not in value, head
-
 
 
 @pytest.mark.parametrize("password", ["wrong", conftest.SANDBOX_PASSWORD])
@@ -567,16 +549,11 @@ def test_redirect_is_followed(auth_daemon, password):
     Internal app with a plain onCompletionRedirect answers with a redirect to
     it, whether the password is right or not.
     """
-    query = urllib.parse.urlencode({"app": "Internal", "onCompletionRedirect": "https://example.com/done"})
-    credentials = base64.b64encode(f"root:{password}".encode()).decode()
-    response = raw_tls_request(auth_daemon, (
-        f"GET {LOGIN}?{query} HTTP/1.1\r\nHost: 127.0.0.1\r\n"
-        f"Authorization: Basic {credentials}\r\nConnection: close\r\n\r\n").encode())
-    head = response_head(response)
-    print(head)
-    locations = [line for line in head if line.lower().startswith(b"location:")]
-    assert len(locations) == 1, head
-    assert locations[0].split(b":", 1)[1].strip().startswith(b"https://example.com/done"), head
+    head = response_head(sign_in(auth_daemon, password,
+                                 {"onCompletionRedirect": "https://example.com/done"}))
+    found = locations(head)
+    assert len(found) == 1, head
+    assert found[0].startswith(b"https://example.com/done"), head
 
 
 @pytest.mark.parametrize("key", [False, True, 0, 1, 1.5, -1, 2**70, None, [], {}, ["a"], {"a": 1}],

@@ -344,18 +344,27 @@ No injected SQL ran and no header was injected. Changed by it:
   without a FULLTEXT index (1191) is 400, not 500.
 - A key of a numeric column that is no number is 404: quoted, MariaDB turned
   `1 OR 1=1` or `1abc` into 1, and a GET, PUT or DELETE acted on row 1.
-  `offset` and `limit` are digits only (`stoull` read `1 OR 1=1` as 1, and
-  `-1` after a space as the largest value).
+  `get_type_inside_text()` also takes a decimal or an exponent without a sign
+  (`1.5`, `1e5`) for a number. `offset` and `limit` are digits only (`stoull`
+  read `1 OR 1=1` as 1, and `-1` after a space as the largest value).
+- The metadata catalog of a schema ignored `offset`, and an offset or limit
+  near 2^64 wrapped `offset + limit` around and put the end of its range
+  before the start: it pages from the offset, at most limit objects.
 - A JSON number or boolean for a text column is quoted (`column_value()` in
   the JSON mapper): `INSERT ... (0)` stored `'0'`, and the lookup of the new
   row, `name = 0`, matched every name that is no number: 500.
 - A string with a NUL in it was cut off there, in the SQL (`to_stream`, the
   filter's values) and in the response of a procedure (the templates took
-  `strlen()` of a row's value instead of its length).
+  `strlen()` of a row's value instead of its length). A procedure's value
+  longer than the million bytes its bind buffer holds came truncated, with
+  the whole value's length: with that length, the templates read past the
+  buffer. Such a value is fetched again whole (`mysql_stmt_fetch_column`).
 - The static folder answered 500 to a file where a folder belongs (ENOTDIR)
   and to a name too long; they are 404, EACCES 403. A NUL in the decoded path
   (`/..%00`) made `stat()` see `<folder>/..`, the folder's parent (only a
-  folder, as nothing after the NUL counts): refused with 404.
+  folder, as nothing after the NUL counts): refused with 404. A file that
+  grew while read was read past the buffer, one that shrank looped for ever:
+  each read asks only for what is left, and an early end of file is 500.
 
 Noted by it, not changed:
 

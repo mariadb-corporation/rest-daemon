@@ -35,14 +35,12 @@ The metadata changes use the session's daemon on a service of their own
 import collections
 import http.client
 import json
-import socket
 import threading
 import time
 import urllib.parse
 
 import pytest
 
-import mysqlsh
 from mysqlsh.globals import sandbox
 
 import conftest
@@ -134,7 +132,7 @@ class Load:
                     self.refused += 1
                 connection = None
                 time.sleep(0.05)
-            except (socket.timeout, TimeoutError) as e:
+            except TimeoutError as e:
                 with self.lock:
                     self.hung.append((method, path, repr(e)))
                 connection.close()
@@ -210,93 +208,125 @@ CHURN_VIEW = (
 ALL_FIELDS = "id: id @KEY, label: label"
 
 
-@pytest.fixture(scope="module")
-def db(mariadb):
-    """A shell session on the session's sandbox as root."""
-    port, password = mariadb
-    session = mysqlsh.globals.shell.open_session(f"root:{password}@127.0.0.1:{port}")
+CHURN_STATE = (
+    f"SELECT v.enabled, v.published, s.enabled, s.request_path, s.requires_auth,"
+    f" o.enabled, o.request_path, o.requires_auth, o.crud_operations, o.items_per_page"
+    f" FROM {M}.service v JOIN {M}.rest_schema s ON s.service_id = v.id"
+    f" JOIN {M}.rest_object o ON o.rest_schema_id = s.id"
+    " WHERE v.url_context_root = '/churn'"
+)
+
+
+def churn_state(daemon, db):
+    """The metadata the changes alter, and the fields GET /churn/attack/item/1
+    answers with (the "fields" change leaves the metadata above as it was).
+    """
+    rows = [tuple(r) for r in db.run_sql(CHURN_STATE).fetch_all()]
     try:
-        yield session
-    finally:
-        session.close()
+        code, _, data = helpers.request(daemon.port, "GET", f"{CHURN}/1",
+                                        timeout=REQUEST_TIMEOUT)
+        fields = sorted(json.loads(data)) if code == 200 else code
+    except (OSError, ValueError) as e:
+        fields = repr(e)
+    return rows, fields
 
 
-@pytest.fixture
-def churn(daemon, db):
-    """The /churn service, served; removed again afterwards."""
+def churn_setup(daemon, db):
+    """Sets /churn up and waits until it is served.
+
+    Returns:
+        its state (churn_state)
+    """
     for statement in CHURN_SETUP + [CHURN_VIEW.format(fields=ALL_FIELDS)]:
         db.run_sql(statement)
     wait_until(lambda: status(daemon, "GET", f"{CHURN}/1") == 200, "/churn to be served")
+    return churn_state(daemon, db)
+
+
+@pytest.fixture(scope="module")
+def churn_service(daemon, db):
+    """The /churn service, set up once for the module; removed afterwards.
+
+    Yields:
+        a list holding its state as set up
+    """
+    state = [churn_setup(daemon, db)]
     try:
-        yield
+        yield state
     finally:
         db.run_sql("DROP REST SERVICE IF EXISTS /churn")
         db.run_sql("DROP TABLE IF EXISTS attack.churn")
 
 
-def churn_load(d):
-    """Every kind of request on /churn, and the canary of /svc."""
-    q = urllib.parse.quote(json.dumps({"label": {"$like": "load%"}}))
-    return [
-        ("GET", f"{CHURN}/1", None),
-        ("GET", CHURN, None),
-        ("GET", f"{CHURN}?q={q}", None),
-        ("POST", CHURN, {"label": "load"}),
-        ("PUT", f"{CHURN}/2", {"id": 2, "label": "two"}),
-        ("DELETE", f"{CHURN}?q={q}", None),
-        ("GET", "/churn/attack/item2/1", None),
-        ("GET", "/churn/attack/open-api-catalog/item", None),
-        ("GET", "/churn/attack/metadata-catalog/item", None),
-        ("GET", "/churn/attack/metadata-catalog", None),
-        ("GET", helpers.CANARY_PATH, None),
-    ]
+@pytest.fixture
+def churn(daemon, db, churn_service):
+    """The /churn service as set up, with its three rows: each test undoes
+    its change, and only when one did not (it failed half-way) is the
+    service set up again, as that waits for the daemon's next read of the
+    metadata.
+    """
+    db.run_sql("DELETE FROM attack.churn WHERE id > 3")
+    db.run_sql("UPDATE attack.churn SET label = 'two' WHERE id = 2")
+    if churn_state(daemon, db) != churn_service[0]:
+        churn_service[0] = churn_setup(daemon, db)
 
 
-def object_where():
-    return (f"rest_schema_id IN (SELECT s.id FROM {M}.rest_schema s"
-            f" JOIN {M}.service v ON v.id = s.service_id"
-            " WHERE v.url_context_root = '/churn')")
+# Every kind of request on /churn, and the canary of /svc
+LIKE_LOAD = urllib.parse.quote(json.dumps({"label": {"$like": "load%"}}))
+CHURN_LOAD = [
+    ("GET", f"{CHURN}/1", None),
+    ("GET", CHURN, None),
+    ("GET", f"{CHURN}?q={LIKE_LOAD}", None),
+    ("POST", CHURN, {"label": "load"}),
+    ("PUT", f"{CHURN}/2", {"id": 2, "label": "two"}),
+    ("DELETE", f"{CHURN}?q={LIKE_LOAD}", None),
+    ("GET", "/churn/attack/item2/1", None),
+    ("GET", "/churn/attack/open-api-catalog/item", None),
+    ("GET", "/churn/attack/metadata-catalog/item", None),
+    ("GET", "/churn/attack/metadata-catalog", None),
+    ("GET", helpers.CANARY_PATH, None),
+]
 
+OBJECT_WHERE = (f"rest_schema_id IN (SELECT s.id FROM {M}.rest_schema s"
+                f" JOIN {M}.service v ON v.id = s.service_id"
+                " WHERE v.url_context_root = '/churn')")
 
 SCHEMA_WHERE = (f"service_id IN (SELECT id FROM {M}.service"
                 " WHERE url_context_root = '/churn')")
 
 
-def changes():
-    """Each change of the metadata: (name, statements that make it, the
-    status GET /churn/attack/item/1 then gets, statements that undo it).
-    """
-    o, s = object_where(), SCHEMA_WHERE
-    return [
-        ("object disabled", [f"UPDATE {M}.rest_object SET enabled = 0 WHERE {o}"], 404,
-         [f"UPDATE {M}.rest_object SET enabled = 1 WHERE {o}"]),
-        ("object renamed", [f"UPDATE {M}.rest_object SET request_path = '/item2' WHERE {o}"], 404,
-         [f"UPDATE {M}.rest_object SET request_path = '/item' WHERE {o}"]),
-        ("object wants a sign-in", [f"UPDATE {M}.rest_object SET requires_auth = 1 WHERE {o}"], 401,
-         [f"UPDATE {M}.rest_object SET requires_auth = 0 WHERE {o}"]),
-        ("object read-only", [f"UPDATE {M}.rest_object SET crud_operations = 'READ' WHERE {o}"], 200,
-         [f"UPDATE {M}.rest_object SET crud_operations = 'CREATE,READ,UPDATE,DELETE' WHERE {o}"]),
-        ("page size", [f"UPDATE {M}.rest_object SET items_per_page = 1 WHERE {o}"], 200,
-         [f"UPDATE {M}.rest_object SET items_per_page = NULL WHERE {o}"]),
-        ("fields", [CHURN_VIEW.format(fields="id: id @KEY")], 200,
-         [CHURN_VIEW.format(fields=ALL_FIELDS)]),
-        ("object dropped", ["USE REST SERVICE /churn", "USE REST SCHEMA /attack", "DROP REST VIEW /item"], 404,
-         [CHURN_VIEW.format(fields=ALL_FIELDS)]),
-        ("schema disabled", [f"UPDATE {M}.rest_schema SET enabled = 0 WHERE {s}"], 404,
-         [f"UPDATE {M}.rest_schema SET enabled = 1 WHERE {s}"]),
-        ("schema renamed", [f"UPDATE {M}.rest_schema SET request_path = '/attack2' WHERE {s}"], 404,
-         [f"UPDATE {M}.rest_schema SET request_path = '/attack' WHERE {s}"]),
-        ("schema wants a sign-in", [f"UPDATE {M}.rest_schema SET requires_auth = 1 WHERE {s}"], 401,
-         [f"UPDATE {M}.rest_schema SET requires_auth = 0 WHERE {s}"]),
-        ("service disabled",
-         [f"UPDATE {M}.service SET enabled = 0 WHERE url_context_root = '/churn'"], 404,
-         [f"UPDATE {M}.service SET enabled = 1 WHERE url_context_root = '/churn'"]),
-        ("service unpublished",
-         [f"UPDATE {M}.service SET published = 0 WHERE url_context_root = '/churn'"], 404,
-         [f"UPDATE {M}.service SET published = 1 WHERE url_context_root = '/churn'"]),
-        ("service dropped", ["DROP REST SERVICE /churn"], 404,
-         CHURN_SETUP[3:] + [CHURN_VIEW.format(fields=ALL_FIELDS)]),
-    ]
+# Each change of the metadata: (name, statements that make it, the status
+# GET /churn/attack/item/1 then gets, statements that undo it)
+CHANGES = [
+    ("object disabled", [f"UPDATE {M}.rest_object SET enabled = 0 WHERE {OBJECT_WHERE}"], 404,
+     [f"UPDATE {M}.rest_object SET enabled = 1 WHERE {OBJECT_WHERE}"]),
+    ("object renamed", [f"UPDATE {M}.rest_object SET request_path = '/item2' WHERE {OBJECT_WHERE}"], 404,
+     [f"UPDATE {M}.rest_object SET request_path = '/item' WHERE {OBJECT_WHERE}"]),
+    ("object wants a sign-in", [f"UPDATE {M}.rest_object SET requires_auth = 1 WHERE {OBJECT_WHERE}"], 401,
+     [f"UPDATE {M}.rest_object SET requires_auth = 0 WHERE {OBJECT_WHERE}"]),
+    ("object read-only", [f"UPDATE {M}.rest_object SET crud_operations = 'READ' WHERE {OBJECT_WHERE}"], 200,
+     [f"UPDATE {M}.rest_object SET crud_operations = 'CREATE,READ,UPDATE,DELETE' WHERE {OBJECT_WHERE}"]),
+    ("page size", [f"UPDATE {M}.rest_object SET items_per_page = 1 WHERE {OBJECT_WHERE}"], 200,
+     [f"UPDATE {M}.rest_object SET items_per_page = NULL WHERE {OBJECT_WHERE}"]),
+    ("fields", [CHURN_VIEW.format(fields="id: id @KEY")], 200,
+     [CHURN_VIEW.format(fields=ALL_FIELDS)]),
+    ("object dropped", ["USE REST SERVICE /churn", "USE REST SCHEMA /attack", "DROP REST VIEW /item"], 404,
+     [CHURN_VIEW.format(fields=ALL_FIELDS)]),
+    ("schema disabled", [f"UPDATE {M}.rest_schema SET enabled = 0 WHERE {SCHEMA_WHERE}"], 404,
+     [f"UPDATE {M}.rest_schema SET enabled = 1 WHERE {SCHEMA_WHERE}"]),
+    ("schema renamed", [f"UPDATE {M}.rest_schema SET request_path = '/attack2' WHERE {SCHEMA_WHERE}"], 404,
+     [f"UPDATE {M}.rest_schema SET request_path = '/attack' WHERE {SCHEMA_WHERE}"]),
+    ("schema wants a sign-in", [f"UPDATE {M}.rest_schema SET requires_auth = 1 WHERE {SCHEMA_WHERE}"], 401,
+     [f"UPDATE {M}.rest_schema SET requires_auth = 0 WHERE {SCHEMA_WHERE}"]),
+    ("service disabled",
+     [f"UPDATE {M}.service SET enabled = 0 WHERE url_context_root = '/churn'"], 404,
+     [f"UPDATE {M}.service SET enabled = 1 WHERE url_context_root = '/churn'"]),
+    ("service unpublished",
+     [f"UPDATE {M}.service SET published = 0 WHERE url_context_root = '/churn'"], 404,
+     [f"UPDATE {M}.service SET published = 1 WHERE url_context_root = '/churn'"]),
+    ("service dropped", ["DROP REST SERVICE /churn"], 404,
+     CHURN_SETUP[3:] + [CHURN_VIEW.format(fields=ALL_FIELDS)]),
+]
 
 
 # The changes that make the shell revoke the data account's grants on the
@@ -325,10 +355,10 @@ def apply_change(d, db, statements, expected):
 
 
 @pytest.mark.parametrize("name, make, expected, undo",
-                         [pytest.param(*c, id=c[0].replace(" ", "-")) for c in changes()])
+                         [pytest.param(*c, id=c[0].replace(" ", "-")) for c in CHANGES])
 def test_change_under_load(daemon, db, churn, name, make, expected, undo):
     """One change and its undoing, twice, while the load runs."""
-    with Load(daemon, churn_load(daemon)) as load:
+    with Load(daemon, CHURN_LOAD) as load:
         for _ in range(2):
             apply_change(daemon, db, make, expected)
             time.sleep(0.5)
@@ -344,9 +374,9 @@ def test_every_change_at_once_under_load(daemon, db, churn):
     show each: it reads several in one cycle, some undone before it sees
     them.
     """
-    with Load(daemon, churn_load(daemon), threads=12) as load:
+    with Load(daemon, CHURN_LOAD, threads=12) as load:
         for _ in range(3):
-            for _, make, _, undo in changes():
+            for _, make, _, undo in CHANGES:
                 for statement in make + undo:
                     db.run_sql(statement)
                 time.sleep(0.1)
@@ -463,9 +493,7 @@ def test_sigterm_under_load(own_sandbox, own_daemon):
         time.sleep(1)
     print(f"exit {code} after {seconds:.1f} s; {load.summary()}")
     output = d.output_tail()
-    if load.server_errors:
-        print("\n".join(l for l in d.log_path.read_text(errors="replace").splitlines()
-                        if "ERROR" in l or "Catch" in l or "handle_error" in l)[-6000:])
+    print_errors(d, load)
     d.start_ready()
     assert code == 0, f"exit code {code} after {seconds:.1f} s\n{output}"
     assert not load.hung, load.summary()

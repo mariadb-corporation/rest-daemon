@@ -118,17 +118,6 @@ std::shared_ptr<mrs::database::entry::Column> validate_raw_media_column(
   return column;
 }
 
-// restd: a decimal number in text, whole: digits, sign, point and exponent,
-// nothing before or after it (no spaces, no hexadecimal, no "inf")
-static bool is_number_text(const std::string &value) {
-  if (value.empty() ||
-      value.find_first_not_of("0123456789+-.eE") != std::string::npos)
-    return false;
-  char *end = nullptr;
-  std::strtod(value.c_str(), &end);
-  return end == value.c_str() + value.size();
-}
-
 mysqlrouter::sqlstring rest_param_to_sql_value(
     const mrs::database::entry::Column &col, const std::string &value) {
   using helper::get_type_inside_text;
@@ -145,12 +134,8 @@ mysqlrouter::sqlstring rest_param_to_sql_value(
       }
       // restd: what is no number is no key of a numeric column. Quoted, as
       // it was, MariaDB turns "1 OR 1=1" or "1abc" into 1 and a GET, PUT or
-      // DELETE acts on row 1. A decimal or an exponent ("1.5", "1e5") goes
-      // on as text.
-      if (!is_number_text(value))
-        throw mrs::http::Error(HttpStatusCode::NotFound,
-                               "Invalid ID requested");
-      break;
+      // DELETE acts on row 1.
+      throw mrs::http::Error(HttpStatusCode::NotFound, "Invalid ID requested");
     }
     case mrs::database::entry::ColumnType::BOOLEAN: {
       auto type = get_type_inside_text(value);

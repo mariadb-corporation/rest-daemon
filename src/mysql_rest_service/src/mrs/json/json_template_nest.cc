@@ -125,9 +125,8 @@ bool JsonTemplateNest::push_row_impl(const ResultRow &values,
 
     if (encode_bigints_as_string_ && type_json == helper::JsonType::kNumeric) {
       if (should_encode_numeric_as_string(columns[idx].type)) {
-        serializer_.member_add_value(columns[idx].name.c_str(), values[idx],
-                                     length_of(values, idx),
-                                     helper::JsonType::kString);
+        add_value(serializer_, columns[idx], values, idx,
+                  helper::JsonType::kString);
         continue;
       }
     }
@@ -166,8 +165,7 @@ bool JsonTemplateNest::push_row_impl(const ResultRow &values,
             type_json);
         break;
       default:
-        serializer_.member_add_value(columns[idx].name.c_str(), values[idx],
-                                     length_of(values, idx), type_json);
+        add_value(serializer_, columns[idx], values, idx, type_json);
     }
   }
 

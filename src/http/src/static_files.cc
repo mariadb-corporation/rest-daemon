@@ -162,11 +162,20 @@ void HttpStaticFolderHandler::handle_request(http::base::Request &req) {
     ssize_t offset = 0;
 
     while (offset != st.st_size) {
-      auto result =
-          ::read(fh.native_handle(), &chunk.get()[offset], st.st_size);
+      // restd: only what is left of the buffer: the whole size again wrote
+      // past it once a read came back short and the file had grown since the
+      // stat()
+      auto result = ::read(fh.native_handle(), &chunk.get()[offset],
+                           st.st_size - offset);
 
       if (result < 0) {
         if (errno == EINTR) continue;
+        req.send_error(HttpStatusCode::InternalError);
+        return;
+      }
+      // restd: the file shrank since the stat(): an end of file before its
+      // size looped here for ever
+      if (result == 0) {
         req.send_error(HttpStatusCode::InternalError);
         return;
       }

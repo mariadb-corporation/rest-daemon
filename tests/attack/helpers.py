@@ -24,6 +24,7 @@ import socket
 import ssl
 import subprocess
 import time
+import urllib.parse
 from pathlib import Path
 
 # The MRS auth apps of the service and their users with their passwords
@@ -59,6 +60,9 @@ SEED_SQL = [
     "CREATE PROCEDURE attack.slow(IN seconds DOUBLE)"
     " BEGIN DO SLEEP(LEAST(GREATEST(seconds, 0), 2)); END",
     "CREATE FUNCTION attack.add_one(v INT) RETURNS INT DETERMINISTIC RETURN v + 1",
+    # a text of the length asked for, at most 4 MB
+    "CREATE PROCEDURE attack.big(IN n INT)"
+    " BEGIN SELECT REPEAT('x', LEAST(GREATEST(n, 0), 4194304)) AS value; END",
     "CONFIGURE REST METADATA",
     # the exception behind an error answer goes to the debug log
     "CREATE OR REPLACE REST SERVICE /svc PUBLISHED"
@@ -91,6 +95,8 @@ SEED_SQL = [
     " AS `attack`.`slow` AUTHENTICATION NOT REQUIRED",
     "CREATE OR REPLACE REST FUNCTION /addOne ON SERVICE /svc SCHEMA /attack"
     " AS `attack`.`add_one` AUTHENTICATION NOT REQUIRED",
+    "CREATE OR REPLACE REST PROCEDURE /big ON SERVICE /svc SCHEMA /attack"
+    " AS `attack`.`big` AUTHENTICATION NOT REQUIRED",
     "CREATE OR REPLACE REST CONTENT SET /static ON SERVICE /svc"
     " AUTHENTICATION NOT REQUIRED",
     "CREATE OR REPLACE REST CONTENT FILE `/index.html` ON SERVICE /svc"
@@ -336,30 +342,38 @@ def request(port, method, path, body=None, headers=None, timeout=15, tls=False):
         connection.close()
 
 
-def raw(port, data: bytes, timeout: float = 10) -> bytes:
+def raw(port, data: bytes, timeout: float = 10, tls: bool = False) -> bytes:
     """Sends bytes as they are and closes the sending side, then reads until
     the daemon closes or stops sending for timeout seconds. The daemon may
     close before it has read everything (a request over a limit): that is no
-    error.
+    error. With tls over HTTPS, without checking the daemon's certificate and
+    without closing the sending side (the request must ask for the close).
     """
     with socket.create_connection(("127.0.0.1", port), timeout=timeout) as s:
+        if tls:
+            s = ssl._create_unverified_context().wrap_socket(s)
         try:
             s.sendall(data)
             # the end of the request: the daemon answers what it has and
             # closes, rather than waiting for more until the timeout
-            s.shutdown(socket.SHUT_WR)
+            if not tls:
+                s.shutdown(socket.SHUT_WR)
         except (BrokenPipeError, ConnectionResetError):
             pass  # the daemon closed early; read what it answered before
         chunks = []
         try:
-            while True:
-                chunk = s.recv(65536)
-                if not chunk:
-                    break
+            while chunk := s.recv(65536):
                 chunks.append(chunk)
-        except (socket.timeout, ConnectionResetError):
+        except (TimeoutError, ssl.SSLError, ConnectionResetError):
             pass
         return b"".join(chunks)
+
+
+def quote(value: str) -> str:
+    """A value as one part of a path: every character but letters, digits
+    and "_.-~" percent-encoded, "/" too.
+    """
+    return urllib.parse.quote(value, safe="")
 
 
 def is_server_error(status: int, allowed=()) -> bool:

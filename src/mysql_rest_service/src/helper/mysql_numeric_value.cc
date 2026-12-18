@@ -29,70 +29,36 @@
 #define ROUTER_SRC_MYSQL_REST_SERVICE_SRC_HELPER_MYSQL_NUMERIC_VALUE_CC_
 
 #include "helper/mysql_numeric_value.h"
-#include "mysql/harness/utility/container/generic.h"
 
 namespace helper {
 
+// restd: the whole text is a decimal number: [+-]digits[.digits][(e|E)[+-]digits]
+// (upstream called a decimal or an exponent without a sign a string)
 DataTypeInText get_type_inside_text(const std::string &value) {
-  using namespace mysql_harness::utility::container;
-
   auto it = value.begin();
+  const auto end = value.end();
+  auto digits = [&it, end]() {
+    auto first = it;
+    while (it != end && *it >= '0' && *it <= '9') ++it;
+    return it != first;
+  };
 
-  if (it == value.end()) return kDataString;
-
-  if (has(std::string("+-"), *it)) {
-    ++it;
-  }
-
-  int numbers = 0;
-  while (it != value.end()) {
-    if (!(*it >= '0' && *it <= '9')) break;
-    ++it;
-    ++numbers;
-  }
-
-  if (it == value.end()) return numbers ? kDataInteger : kDataString;
-
-  if (!has(std::string("eE."), *it)) return kDataString;
+  if (it != end && (*it == '+' || *it == '-')) ++it;
+  if (!digits()) return kDataString;
+  if (it == end) return kDataInteger;
 
   if (*it == '.') {
-    while (it != value.end()) {
-      if (!(*it >= '0' && *it <= '9')) break;
-      ++numbers;
-      ++it;
-    }
-
-    if (it == value.end()) {
-      if (numbers)
-        return kDataFloat;
-      else
-        return kDataString;
-    }
-  }
-
-  // restd: a number needs a digit before its exponent
-  if (!numbers || !has(std::string("Ee"), *it)) return kDataString;
-  ++it;
-
-  if (it == value.end()) return kDataString;
-
-  if (!has(std::string("+-"), *it)) return kDataString;
-  ++it;
-
-  if (it == value.end()) return kDataString;
-
-  numbers = 0;
-  while (it != value.end()) {
-    if (!(*it >= '0' && *it <= '9')) break;
-    ++numbers;
     ++it;
+    if (!digits()) return kDataString;
   }
 
-  if (0 == numbers) return kDataString;
+  if (it != end && (*it == 'e' || *it == 'E')) {
+    ++it;
+    if (it != end && (*it == '+' || *it == '-')) ++it;
+    if (!digits()) return kDataString;
+  }
 
-  if (it != value.end()) return kDataString;
-
-  return kDataFloat;
+  return it == end ? kDataFloat : kDataString;
 }
 
 }  // namespace helper
