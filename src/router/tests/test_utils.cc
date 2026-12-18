@@ -25,6 +25,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
+#include <cmath>
 #include <fstream>
 #include <stdexcept>
 #include <vector>
@@ -247,6 +248,21 @@ TEST(sqlstring, array) {
 
   const std::vector<const char *> two{"A", "B"};
   assertSqlString("SELECT CONCAT(!)", two, "SELECT CONCAT(`A`,`B`)");
+}
+
+// restd: every digit, and an exponent for a large or small value
+TEST(sqlstring, double) {
+  assertSqlString("SELECT ?", 0.5, "SELECT 0.5");
+  assertSqlString("SELECT ?", 3.0, "SELECT 3");
+  assertSqlString("SELECT ?", -0.1, "SELECT -0.1");
+  assertSqlString("SELECT ?", 1e300, "SELECT 1e+300");
+  assertSqlString("SELECT ?", 1.5e-7, "SELECT 1.5e-07");
+  assertSqlString("SELECT ?", 0.1f, "SELECT 0.1");
+  assertSqlString("SELECT ?", 12.1f, "SELECT 12.1");
+  EXPECT_THROW(assertSqlString("SELECT ?", std::nan(""), ""),
+               std::invalid_argument);
+  EXPECT_THROW(assertSqlString("SELECT ?", HUGE_VAL, ""),
+               std::invalid_argument);
 }
 
 int main(int argc, char **argv) {

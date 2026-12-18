@@ -63,14 +63,20 @@ void UrlHostEndpoint::update() {
 
   observability::EntityCounter<kEntityCounterUpdatesHosts>::increment();
 }
-UniversalId UrlHostEndpoint::get_id() const { return entry_->id; }
+UniversalId UrlHostEndpoint::get_id() const { return get()->id; }
 
 UniversalId UrlHostEndpoint::get_parent_id() const { return {}; }
 
-const UrlHostPtr UrlHostEndpoint::get() const { return entry_; }
+const UrlHostPtr UrlHostEndpoint::get() const {
+  return entry_([](const auto &entry) { return entry; });
+}
 
 void UrlHostEndpoint::set(const UrlHost &entry, EndpointBasePtr) {
-  entry_ = std::make_shared<UrlHost>(entry);
+  {
+    auto replacement = std::make_shared<UrlHost>(entry);
+    // the old entry goes with replacement, outside the lock
+    entry_([&replacement](auto &entry) { entry.swap(replacement); });
+  }
   changed();
 }
 
@@ -99,7 +105,7 @@ EnabledType UrlHostEndpoint::get_this_node_enabled_level() const {
 
 std::string UrlHostEndpoint::get_my_url_path_part() const { return ""; }
 
-std::string UrlHostEndpoint::get_my_url_part() const { return entry_->name; }
+std::string UrlHostEndpoint::get_my_url_part() const { return get()->name; }
 
 EnabledType UrlHostEndpoint::get_enabled_level() const {
   return EnabledType::EnabledType_public;
@@ -110,7 +116,7 @@ bool UrlHostEndpoint::does_this_node_require_authentication() const {
 }
 
 std::optional<std::string> UrlHostEndpoint::get_options() const {
-  return entry_->options;
+  return get()->options;
 }
 
 }  // namespace endpoint

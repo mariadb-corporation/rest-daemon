@@ -45,10 +45,10 @@ DbObjectEndpoint::DbObjectEndpoint(const DbObject &entry,
     : OptionEndpoint({}, configuration, factory),
       entry_{std::make_shared<DbObject>(entry)} {}
 
-UniversalId DbObjectEndpoint::get_id() const { return entry_->id; }
+UniversalId DbObjectEndpoint::get_id() const { return get()->id; }
 
 UniversalId DbObjectEndpoint::get_parent_id() const {
-  return entry_->schema_id;
+  return get()->schema_id;
 }
 
 void DbObjectEndpoint::update() {
@@ -77,7 +77,7 @@ void DbObjectEndpoint::activate_public() {
 
   if (possible_indexes.has_value()) {
     auto entry_name =
-        handler::remove_leading_slash_from_path(entry_->request_path);
+        handler::remove_leading_slash_from_path(get()->request_path);
     for (const auto &index : possible_indexes.value()) {
       if (entry_name == index) {
         is_index_ = true;
@@ -105,32 +105,38 @@ void DbObjectEndpoint::activate_public() {
 
 void DbObjectEndpoint::set(const DbObject &entry, EndpointBasePtr parent) {
   auto lock = std::unique_lock<std::shared_mutex>(endpoints_access_);
-  entry_ = std::make_shared<DbObject>(entry);
+  {
+    auto replacement = std::make_shared<DbObject>(entry);
+    // the old entry goes with replacement, outside the lock
+    entry_([&replacement](auto &entry) { entry.swap(replacement); });
+  }
   change_parent(parent);
   changed();
 }
 
 bool DbObjectEndpoint::is_index() const { return is_index_; }
 
-const DbObjectPtr DbObjectEndpoint::get() const { return entry_; }
+const DbObjectPtr DbObjectEndpoint::get() const {
+  return entry_([](const auto &entry) { return entry; });
+}
 
 EnabledType DbObjectEndpoint::get_this_node_enabled_level() const {
-  return entry_->enabled;
+  return get()->enabled;
 }
 
 bool DbObjectEndpoint::does_this_node_require_authentication() const {
-  return entry_->requires_authentication;
+  return get()->requires_authentication;
 }
 
 std::string DbObjectEndpoint::get_my_url_path_part() const {
-  return entry_->request_path;
+  return get()->request_path;
 }
 std::string DbObjectEndpoint::get_my_url_part() const {
-  return entry_->request_path;
+  return get()->request_path;
 }
 
 std::optional<std::string> DbObjectEndpoint::get_options() const {
-  return entry_->options;
+  return get()->options;
 }
 
 }  // namespace endpoint

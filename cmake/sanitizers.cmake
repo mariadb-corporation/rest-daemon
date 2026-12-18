@@ -37,6 +37,10 @@ OPTION(WITH_FUZZERS
   "Build the libFuzzer targets (clang; implies WITH_ASAN and WITH_UBSAN)" OFF)
 SET(MRSD_FUZZ_SECONDS 10 CACHE STRING
   "How long each fuzz test runs, in seconds")
+# More than 0: each fuzz test runs that many fuzzing processes (libFuzzer's
+# -fork), for the long runs
+SET(MRSD_FUZZ_JOBS 0 CACHE STRING
+  "Fuzzing processes per fuzz test (libFuzzer -fork); 0: one, in-process")
 IF(WITH_FUZZERS)
   IF(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     MESSAGE(FATAL_ERROR

@@ -126,15 +126,15 @@ std::string Table::as_graphql(int depth, bool extended) const {
 }
 
 bool Table::needs_etag() const {
-  if (needs_etag_.has_value()) return needs_etag_.value();
+  if (const auto known = needs_etag_.value.load(); known >= 0) return known;
 
   // recursively check if any enabled field is marked for check
   if (with_check_) {
-    needs_etag_ = true;
+    needs_etag_.value = 1;
     return true;
   }
 
-  needs_etag_ = foreach_field<bool>(
+  const bool needs = foreach_field<bool>(
       [](const Column &column) {
         if (column.enabled &&
             column.with_check.value_or(column.is_primary ? true : false))
@@ -146,7 +146,8 @@ bool Table::needs_etag() const {
         return false;
       });
 
-  return needs_etag_.value();
+  needs_etag_.value = needs ? 1 : 0;
+  return needs;
 }
 
 bool Table::is_editable(bool &has_unnested_1n) const {

@@ -36,8 +36,9 @@ MANY = "/heavy/attack/many"
 MANY_ROWS = 1_000_000
 
 
-def call(daemon, method, path, body=None, params=None, timeout=120):
-    """One request; asserts it got an answer and that it is no 5xx.
+def call(daemon, method, path, body=None, params=None, timeout=120, allowed=()):
+    """One request; asserts it got an answer and that it is no 5xx but
+    those allowed.
 
     Returns:
         (status, body bytes)
@@ -51,7 +52,7 @@ def call(daemon, method, path, body=None, params=None, timeout=120):
         headers["Content-Type"] = "application/json"
     status, _, data = helpers.request(daemon.port, method, path, body=body,
                                       headers=headers, timeout=timeout)
-    assert not helpers.is_server_error(status), (
+    assert not helpers.is_server_error(status, allowed), (
         f"{method} {path[:200]} -> {status} {data[:300]!r}"
     )
     return status, data
@@ -243,7 +244,8 @@ def test_slow_calls_past_the_connection_cache(daemon):
     """
 
     def slow():
-        assert_status(200, *call(daemon, "POST", "/svc/attack/slow", body={"seconds": 2}))
+        # under the default two-second timeout
+        assert_status(200, *call(daemon, "POST", "/svc/attack/slow", body={"seconds": 1.5}))
 
     def canary():
         time.sleep(0.5)
@@ -289,3 +291,42 @@ def test_metadata_catalog_paging(daemon, offset, limit):
     assert status == 200, data[:300]
     paged = [item["name"] for item in json.loads(data)["items"]]
     assert paged == names[offset:offset + limit], data[:300]
+
+
+def test_shorter_timeout_while_a_longer_one_runs(daemon):
+    """A call on an object with a 500 ms timeout, started while a call under
+    the default 2 s timeout runs: killed at its own timeout (504), not after
+    the other one's.
+    """
+    def long_call():
+        # sleeps the two seconds of the default timeout: 200 or 504
+        call(daemon, "POST", "/svc/attack/slowInvoker", body={"seconds": 2},
+             timeout=30, allowed=(504,))
+
+    def short_call():
+        time.sleep(0.3)
+        start = time.monotonic()
+        status, data = call(daemon, "POST", "/svc/attack/slowShort",
+                            body={"seconds": 1.5}, timeout=30, allowed=(504,))
+        return status, data, time.monotonic() - start
+
+    errors, (status, data, seconds) = helpers.run_parallel(1, long_call, during=short_call)
+    assert not errors
+    assert status == 504, f"{status} after {seconds:.1f} s: {data[:300]!r}"
+    assert seconds < 1.2, f"504 after {seconds:.1f} s"
+
+
+def test_queries_ending_at_their_timeout(daemon):
+    """Calls that end just as their timeout kills them: the KILL sent as one
+    ended reached the connection after it was back in the pool, and failed
+    the next request on it (500). Each call gets 200 or 504.
+    """
+    def calls():
+        for _ in range(4):
+            # sleeps the two seconds the procedure allows: the default timeout
+            status, data = call(daemon, "POST", "/svc/attack/slowInvoker",
+                                body={"seconds": 2}, timeout=30, allowed=(504,))
+            assert status in (200, 504), data[:300]
+
+    errors, _ = helpers.run_parallel(16, calls)
+    assert not errors, errors[:3]

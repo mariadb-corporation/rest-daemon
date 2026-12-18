@@ -62,9 +62,9 @@ Stream &to_stream(Stream &stream, const rapidjson::Value &v,
     stream << v.GetUint64();
   } else if (v.IsInt64()) {
     stream << v.GetInt64();
-  } else if (v.IsFloat()) {
-    stream << v.GetFloat();
   } else if (v.IsDouble()) {
+    // restd: no IsFloat() branch: it is true for any double in float's
+    // range, and GetFloat() lost digits (12.1 became 12.100000381469727)
     stream << v.GetDouble();
   } else if (v.IsArray() || v.IsObject()) {
     stream << to_string(v);

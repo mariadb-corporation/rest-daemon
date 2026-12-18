@@ -34,6 +34,8 @@
 #include "mrs/database/metadata_schema.h"
 #include "mysql_rest_service_plugin_config.h"
 
+#include <atomic>
+
 #include "mysql/harness/destination.h"
 #include "mysql/harness/logging/logging.h"
 #include "mysql/harness/string_utils.h"
@@ -56,7 +58,10 @@ class DestinationStatic : public collector::DestinationProvider {
     // Waiting operation is ignored, the list is static.
     if (nodes_.empty()) return {};
 
-    auto idx = nodes_idx_++ % nodes_.size();
+    // restd: an atomic counter, as every request thread that opens a
+    // connection takes the next node (ThreadSanitizer)
+    auto idx =
+        nodes_idx_.fetch_add(1, std::memory_order_relaxed) % nodes_.size();
     return nodes_[idx];
   }
 
@@ -74,7 +79,7 @@ class DestinationStatic : public collector::DestinationProvider {
 
  protected:
   std::vector<Node> nodes_;
-  uint32_t nodes_idx_{0};
+  std::atomic<uint32_t> nodes_idx_{0};
   SslConfiguration ssl_;
 };
 

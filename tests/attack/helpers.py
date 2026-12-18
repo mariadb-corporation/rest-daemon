@@ -59,6 +59,10 @@ SEED_SQL = [
     # at most two seconds, whatever the request asks for
     "CREATE PROCEDURE attack.slow(IN seconds DOUBLE)"
     " BEGIN DO SLEEP(LEAST(GREATEST(seconds, 0), 2)); END",
+    # the same with the caller's rights: the daemon's account can KILL a call
+    # of it on a timeout, not one of a DEFINER routine, which runs as root
+    "CREATE PROCEDURE attack.slow_invoker(IN seconds DOUBLE) SQL SECURITY INVOKER"
+    " BEGIN DO SLEEP(LEAST(GREATEST(seconds, 0), 2)); END",
     "CREATE FUNCTION attack.add_one(v INT) RETURNS INT DETERMINISTIC RETURN v + 1",
     # a text of the length asked for, at most 4 MB
     "CREATE PROCEDURE attack.big(IN n INT)"
@@ -93,6 +97,11 @@ SEED_SQL = [
     " AS `attack`.`echo` AUTHENTICATION NOT REQUIRED",
     "CREATE OR REPLACE REST PROCEDURE /slow ON SERVICE /svc SCHEMA /attack"
     " AS `attack`.`slow` AUTHENTICATION NOT REQUIRED",
+    "CREATE OR REPLACE REST PROCEDURE /slowInvoker ON SERVICE /svc SCHEMA /attack"
+    " AS `attack`.`slow_invoker` AUTHENTICATION NOT REQUIRED",
+    "CREATE OR REPLACE REST PROCEDURE /slowShort ON SERVICE /svc SCHEMA /attack"
+    " AS `attack`.`slow_invoker` AUTHENTICATION NOT REQUIRED"
+    " OPTIONS {\"sqlQuery\": {\"timeout\": 500}}",
     "CREATE OR REPLACE REST FUNCTION /addOne ON SERVICE /svc SCHEMA /attack"
     " AS `attack`.`add_one` AUTHENTICATION NOT REQUIRED",
     "CREATE OR REPLACE REST PROCEDURE /big ON SERVICE /svc SCHEMA /attack"
@@ -162,8 +171,11 @@ MAX_HTTP_CONNECTIONS = 64
 MAX_REQUEST_BODY_SIZE = 1024 * 1024
 
 # How far the daemon's resident memory may grow past what it uses once the
-# service is loaded
+# service is loaded; on a ThreadSanitizer build that many times more, as its
+# shadow memory grows with every byte the daemon touches (900 MB after the
+# first tests that read large results)
 MEMORY_GROWTH_LIMIT_KB = 512 * 1024
+TSAN_MEMORY_FACTOR = 4
 
 SANITIZER_OPTIONS = ("ASAN_OPTIONS", "UBSAN_OPTIONS", "TSAN_OPTIONS")
 
@@ -202,6 +214,9 @@ class Daemon:
             r'^#define MRSD_PROGRAM_NAME "(.*)"$', config_h, re.M
         ).group(1)
         self.binary = build / "runtime_output_directory" / self.program
+        cache = (build / "CMakeCache.txt").read_text(errors="replace")
+        self.memory_growth_limit_kb = MEMORY_GROWTH_LIMIT_KB * (
+            TSAN_MEMORY_FACTOR if re.search(r"^WITH_TSAN:BOOL=(ON|1|TRUE)$", cache, re.M) else 1)
         self.deploy_dir = work / "mrsd"
         self.report_dir = work / "sanitizer"
         self.stdout_path = work / "mrsd.stdout"

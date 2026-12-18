@@ -468,7 +468,7 @@ std::string AuthorizeManager::get_jwt_token(
     [[maybe_unused]] UniversalId service_id, const SessionPtr &s) {
   using namespace rapidjson;
   Document payload;
-  auto exp = expire_timestamp(jwt_expire_timeout);
+  auto exp = expire_timestamp(jwt_expire_timeout.load());
   auto user_id_hex = helper::string::hex(s->user.user_id.raw);
 
   payload.SetObject();
@@ -862,7 +862,7 @@ bool AuthorizeManager::authorize(const std::string &proto,
   if (passthrough_db_user &&
       selected_handler->get_entry().vendor_id == k_vendor_mysql)
     ctxt.session->enable_db_session_pool(
-        passthrough_db_user_session_pool_size_);
+        passthrough_db_user_session_pool_size_.load());
 
   if (selected_handler->authorize(ctxt, ctxt.session, out_user)) {
     return refresh_session_user(ctxt, out_user);

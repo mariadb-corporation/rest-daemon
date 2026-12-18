@@ -28,6 +28,7 @@
 #ifndef ROUTER_SRC_MYSQL_REST_SERVICE_SRC_MRS_DATABASE_ENTRY_OBJECT_H_
 #define ROUTER_SRC_MYSQL_REST_SERVICE_SRC_MRS_DATABASE_ENTRY_OBJECT_H_
 
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
@@ -342,7 +343,19 @@ class Table {
   bool is_editable(bool &has_unnested_1n) const;
 
  protected:
-  mutable std::optional<bool> needs_etag_;
+  // restd: computed on first use by request threads that share the object:
+  // atomic (ThreadSanitizer); -1 not yet known, else 0 or 1. Copyable, as
+  // Table is.
+  struct CachedFlag {
+    std::atomic<int8_t> value{-1};
+    CachedFlag() = default;
+    CachedFlag(const CachedFlag &other) : value{other.value.load()} {}
+    CachedFlag &operator=(const CachedFlag &other) {
+      value = other.value.load();
+      return *this;
+    }
+  };
+  mutable CachedFlag needs_etag_;
   std::string as_graphql(int depth, bool extended) const;
 };
 

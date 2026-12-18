@@ -27,6 +27,8 @@
 
 #include "mysqlrouter/utils_sqlstring.h"
 
+#include <charconv>
+#include <cmath>
 #include <cstring>  // strcasecmp
 #include <string>
 
@@ -527,13 +529,38 @@ bool sqlstring::done() const {
   return _format_string_left[0] != '!' && _format_string_left[0] != '?';
 }
 
+// restd: the shortest text that reads back as v, with an exponent where that
+// is shorter; std::to_string() wrote "%f": 1e300 as 301 digits, which MariaDB
+// refuses, and 1e-7 as 0.000000
+template <typename Number>
+static std::string shortest_text(const Number v) {
+  if (!std::isfinite(v))
+    throw std::invalid_argument(
+        "Error formatting SQL query: a number that is not finite");
+  char text[32];
+  const auto result = std::to_chars(text, text + sizeof(text), v);
+  return std::string(text, result.ptr);
+}
+
+sqlstring &sqlstring::operator<<(const float v) {
+  int const esc = next_escape();
+  if (esc != '?')
+    throw std::invalid_argument(
+        "Error formatting SQL query: invalid escape for numeric argument");
+
+  append(shortest_text(v));
+  append(consume_until_next_escape());
+
+  return *this;
+}
+
 sqlstring &sqlstring::operator<<(const double v) {
   int const esc = next_escape();
   if (esc != '?')
     throw std::invalid_argument(
         "Error formatting SQL query: invalid escape for numeric argument");
 
-  append(std::to_string(v));
+  append(shortest_text(v));
   append(consume_until_next_escape());
 
   return *this;

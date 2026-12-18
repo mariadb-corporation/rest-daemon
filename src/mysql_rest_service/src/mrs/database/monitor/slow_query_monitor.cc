@@ -27,6 +27,7 @@
 
 #include "mrs/database/slow_query_monitor.h"
 
+#include <exception>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -98,33 +99,35 @@ SlowQueryMonitor::SlowQueryMonitor(const mrs::Configuration &configuration,
 void SlowQueryMonitor::configure(const std::string &options) {
   auto opts = parse_slow_query_options(options);
 
-  default_sql_timeout_ms_ =
+  const int64_t timeout =
       opts.sql_query_timeout.value_or(k_default_sql_query_timeout_ms);
+  default_sql_timeout_ms_ = timeout;
 
   log_debug("SlowQueryMonitor::%s sqlQueryTimeout=%" PRId64, __FUNCTION__,
-            default_sql_timeout_ms_);
+            timeout);
 }
 
 void SlowQueryMonitor::execute(const std::function<void()> &fn,
                                MySQLSession *conn, int64_t timeout_ms) {
   auto state = on_query_start(conn, timeout_ms);
+  std::exception_ptr error;
   try {
     fn();
-  } catch (const mysqlrouter::MySQLSession::Error &e) {
-    auto killed = state->killed;
-    on_query_end(state);
-    // restd: a session the monitor killed reports CR_SERVER_LOST (2013) or,
-    // over TLS on some versions (MariaDB 11.8), CR_SSL_CONNECTION_ERROR (2026)
-    if ((e.code() == 2013 || e.code() == 2026) && killed)
-      throw http::Error(HttpStatusCode::GatewayTimeout,
-                        "Database request timed out");
-    else
-      throw;
   } catch (...) {
-    on_query_end(state);
-    throw;
+    error = std::current_exception();
   }
-  on_query_end(state);
+  // restd: waits for a KILL on its way. A query the KILL went through for
+  // ran past its deadline: it timed out, whatever fn() did. Its session
+  // reports CR_SERVER_LOST (2013), over TLS on some versions (MariaDB 11.8)
+  // CR_SSL_CONNECTION_ERROR (2026), killed as its statement ended
+  // ER_CONNECTION_KILLED (1927) or an error of the next read, and a statement
+  // the KILL cut short (SLEEP) even returns
+  if (on_query_end(state)) {
+    log_debug("SlowQueryMonitor: query killed%s", error ? ", it failed" : "");
+    throw http::Error(HttpStatusCode::GatewayTimeout,
+                      "Database request timed out");
+  }
+  if (error) std::rethrow_exception(error);
 }
 
 SlowQueryMonitor::ActiveQueryListIt SlowQueryMonitor::on_query_start(
@@ -138,9 +141,9 @@ SlowQueryMonitor::ActiveQueryListIt SlowQueryMonitor::on_query_start(
   query.connection_id = conn->connection_id();
   query.max_time =
       now + std::chrono::milliseconds(timeout_ms > 0 ? timeout_ms
-                                                     : default_sql_timeout_ms_);
+                                                     : default_timeout());
 
-  bool needs_wakeup;
+  bool first_deadline;
   ActiveQueryListIt ret;
   {
     std::lock_guard<std::mutex> lock(active_queries_mutex_);
@@ -148,29 +151,38 @@ SlowQueryMonitor::ActiveQueryListIt SlowQueryMonitor::on_query_start(
         active_queries_.begin(), active_queries_.end(), query,
         [](const auto &a, const auto &b) { return a.max_time < b.max_time; });
 
-    needs_wakeup = active_queries_.empty();
+    first_deadline = it == active_queries_.begin();
     ret = active_queries_.emplace(it, std::move(query));
   }
 
-  if (needs_wakeup) {
+  // restd: the monitor waits for the first deadline it saw: a query that
+  // comes before it (a shorter timeout, as the global sqlQuery.timeout or an
+  // object's sets) was killed only after that one, or not at all. And woken
+  // by the state alone, it missed a query that came as it went idle (it sets
+  // that state without the wait's lock) and waited with no timeout. The
+  // flag, under the wait's lock, wakes it from either wait.
+  if (first_deadline) {
     waitable_.serialize_with_cv([this](void *, std::condition_variable &cv) {
-      if (state_.exchange({k_idle}, k_running)) {
-        cv.notify_all();
-      }
+      state_.exchange({k_idle}, k_running);
+      first_deadline_changed_ = true;
+      cv.notify_all();
     });
   }
 
   return ret;
 }
 
-void SlowQueryMonitor::on_query_end(ActiveQueryListIt query) {
+bool SlowQueryMonitor::on_query_end(ActiveQueryListIt query) {
   log_debug("SlowQueryMonitor::%s", __FUNCTION__);
 
-  std::lock_guard<std::mutex> lock(active_queries_mutex_);
+  std::unique_lock<std::mutex> lock(active_queries_mutex_);
+  kill_sent_cv_.wait(lock, [&] { return query->kill != Kill::kPending; });
+  const bool killed = query->kill == Kill::kSent;
   active_queries_.erase(query);
+  return killed;
 }
 
-void SlowQueryMonitor::kill_session(
+bool SlowQueryMonitor::kill_session(
     const collector::CountedMySQLSession::ConnectionParameters &params,
     unsigned long conn_id) {
   std::string q = "KILL " + std::to_string(conn_id);
@@ -186,27 +198,33 @@ void SlowQueryMonitor::kill_session(
   } catch (const std::exception &e) {
     log_warning("Error killing connection at %s: %s",
                 params.conn_opts.destination.str().c_str(), e.what());
+    return false;
   }
+  return true;
 }
 
 int64_t SlowQueryMonitor::check_queries() {
   log_debug("SlowQueryMonitor::%s", __FUNCTION__);
 
-  std::vector<std::pair<collector::CountedMySQLSession::ConnectionParameters,
-                        unsigned long>>
-      kill_list;
+  // restd: an entry stays in the list while its KILL is pending
+  // (on_query_end)
+  struct PendingKill {
+    ActiveQueryListIt query;
+    collector::CountedMySQLSession::ConnectionParameters params;
+  };
+  std::vector<PendingKill> kill_list;
 
   int64_t next_timeout = 0;
   {
     std::lock_guard<std::mutex> lock(active_queries_mutex_);
     auto now = TimeType::clock::now();
 
-    for (auto &q : active_queries_) {
+    for (auto it = active_queries_.begin(); it != active_queries_.end(); ++it) {
+      auto &q = *it;
       if (q.max_time <= now) {
-        if (!q.killed) {
-          q.killed = true;
-          kill_list.emplace_back(q.conn->get_connection_parameters(),
-                                 q.connection_id);
+        if (q.kill == Kill::kNone) {
+          q.kill = Kill::kPending;
+          kill_list.push_back({it, q.conn->get_connection_parameters()});
         }
       } else {
         // +1 to prevent sleep forever when duration rounds down to 0
@@ -218,7 +236,14 @@ int64_t SlowQueryMonitor::check_queries() {
       }
     }
   }
-  for (const auto &it : kill_list) kill_session(it.first, it.second);
+  for (const auto &kill : kill_list) {
+    const bool sent = kill_session(kill.params, kill.query->connection_id);
+    {
+      std::lock_guard<std::mutex> lock(active_queries_mutex_);
+      kill.query->kill = sent ? Kill::kSent : Kill::kFailed;
+    }
+    kill_sent_cv_.notify_all();
+  }
 
   return next_timeout;
 }
@@ -274,13 +299,14 @@ void SlowQueryMonitor::run() {
 bool SlowQueryMonitor::wait_until_next_timeout(int64_t next_timeout) {
   log_debug("%s (%" PRId64 ")", __FUNCTION__, next_timeout);
 
+  // restd: woken by a stop or a new first deadline
+  const auto woken = [this](void *) {
+    return state_.is(k_stopped) || std::exchange(first_deadline_changed_, false);
+  };
   if (next_timeout == 0) {
-    waitable_.wait([this](void *) {
-      return state_.is({k_running, k_stopped});
-    });
+    waitable_.wait(woken);
   } else {
-    waitable_.wait_for(std::chrono::milliseconds(next_timeout),
-                       [this](void *) { return !state_.is(k_running); });
+    waitable_.wait_for(std::chrono::milliseconds(next_timeout), woken);
   }
   return state_.is({k_running, k_idle});
 }

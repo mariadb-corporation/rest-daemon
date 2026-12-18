@@ -336,6 +336,22 @@ def test_wrong_types(daemon, payload):
         assert status == 400, f"{body} -> {status} {data[:300]!r}"
 
 
+def test_no_id_left(daemon, db):
+    """A row stored with the highest id leaves the AUTO_INCREMENT column no
+    value for the next one: MariaDB's error 167 was answered 500.
+    """
+    top = 2**31 - 1
+    status, data = call(daemon, "POST", CITY, body={"id": top, "name": "top-id"})
+    assert status == 200, data[:300]
+    try:
+        status, data = call(daemon, "POST", CITY, body={"name": "after-top-id"})
+        assert status == 400, data[:300]
+    finally:
+        db.run_sql(f"DELETE FROM attack.city WHERE id = {top}")
+        # InnoDB sets the counter to the highest id there is, plus one
+        db.run_sql("ALTER TABLE attack.city AUTO_INCREMENT = 1")
+
+
 @pytest.mark.parametrize("payload", PAYLOAD_PARAMS)
 def test_field_names_in_bodies(daemon, payload):
     """A payload as the name of a field: refused, or not a column."""
@@ -359,6 +375,18 @@ def test_routine_parameters(daemon, payload):
     assert status == 400, data[:300]
     status, data = call(daemon, "GET", "/svc/attack/addOne", params={"v": payload})
     assert status in (400, 403), data[:300]
+
+
+# negative: the procedure sleeps no time (a large positive number would sleep
+# into the query timeout)
+@pytest.mark.parametrize("seconds", [-1e300, -1.5e-7, 1.5e-7, 5e-324])
+def test_large_and_small_numbers(daemon, seconds):
+    """A number of any size goes into the SQL as a number: -1e300 was
+    written with all its 301 digits, which MariaDB refused (500).
+    """
+    status, data = call(daemon, "POST", "/svc/attack/slowInvoker",
+                        body={"seconds": seconds})
+    assert status == 200, data[:300]
 
 
 # --- traversal ---------------------------------------------------------------

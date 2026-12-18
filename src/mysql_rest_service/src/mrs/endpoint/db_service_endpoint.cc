@@ -69,13 +69,15 @@ DbServiceEndpoint::~DbServiceEndpoint() {
 #endif
 }
 
-UniversalId DbServiceEndpoint::get_id() const { return entry_->id; }
+UniversalId DbServiceEndpoint::get_id() const { return get()->id; }
 
 UniversalId DbServiceEndpoint::get_parent_id() const {
-  return entry_->url_host_id;
+  return get()->url_host_id;
 }
 
-const DbServicePtr DbServiceEndpoint::get() const { return entry_; }
+const DbServicePtr DbServiceEndpoint::get() const {
+  return entry_([](const auto &entry) { return entry; });
+}
 
 void DbServiceEndpoint::set_debug_enabled(bool value) {
   debug_enabled_ = value;
@@ -94,7 +96,11 @@ bool DbServiceEndpoint::is_debug_enabled() const { return debug_enabled_; }
 
 void DbServiceEndpoint::set(const DbService &entry, EndpointBasePtr parent) {
   auto lock = std::unique_lock<std::shared_mutex>(endpoints_access_);
-  entry_ = std::make_shared<DbService>(entry);
+  {
+    auto replacement = std::make_shared<DbService>(entry);
+    // the old entry goes with replacement, outside the lock
+    entry_([&replacement](auto &entry) { entry.swap(replacement); });
+  }
   change_parent(parent);
   changed();
 }
@@ -214,15 +220,15 @@ void DbServiceEndpoint::activate_public() {
 void DbServiceEndpoint::deactivate() { url_handlers_.clear(); }
 
 EnabledType DbServiceEndpoint::get_this_node_enabled_level() const {
-  return entry_->enabled;
+  return get()->enabled;
 }
 
 std::string DbServiceEndpoint::get_my_url_path_part() const {
-  return entry_->url_context_root;
+  return get()->url_context_root;
 }
 
 std::string DbServiceEndpoint::get_my_url_part() const {
-  return entry_->url_context_root;
+  return get()->url_context_root;
 }
 
 DbServiceEndpoint::Uri DbServiceEndpoint::get_url() const {
@@ -232,7 +238,7 @@ DbServiceEndpoint::Uri DbServiceEndpoint::get_url() const {
     auto parent_url = parent->get_url();
     if (!parent_url.empty()) {
       auto protocol = get_properly_configured_used_protocol(
-          entry_->url_protocols, configuration_.get());
+          get()->url_protocols, configuration_.get());
       add_protocol_to_host(protocol, &parent_url);
 
       parent_url.set_path(parent_url.get_path() + get_my_url_part());
@@ -250,11 +256,11 @@ bool DbServiceEndpoint::does_this_node_require_authentication() const {
 }
 
 std::optional<std::string> DbServiceEndpoint::get_options() const {
-  return entry_->options;
+  return get()->options;
 }
 
 std::string DbServiceEndpoint::get_extra_update_data() {
-  return std::string(", published:") + (entry_->published ? "yes" : "no");
+  return std::string(", published:") + (get()->published ? "yes" : "no");
 }
 
 }  // namespace endpoint

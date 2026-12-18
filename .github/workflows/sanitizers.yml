@@ -8,8 +8,14 @@ name: Rest-Daemon-Sanitizers
 # sanitizers; both fail a test in which the daemon wrote a sanitizer report.
 # See docs/fuzzing-plan.md.
 #
+# With thread_sanitizer, a second leg builds with ThreadSanitizer instead and
+# runs CTest, the functional suite and the attack tests (no fuzz targets:
+# libFuzzer needs AddressSanitizer).
+#
 # On a push to release/candidate and by hand, on any branch
-# (gh workflow run sanitizers.yml --ref <branch>); not on pull requests.
+# (gh workflow run sanitizers.yml --ref <branch>); not on pull requests. A
+# long run by hand: -f fuzz_seconds=1800 -f fuzz_jobs=2
+# -f attack_examples=3000 -f thread_sanitizer=true.
 #
 # Runs on the self-hosted runner of rest-daemon-ci.yml and takes the MariaDB
 # server package and MariaDB Shell from its ~/.cache/ci.
@@ -24,6 +30,21 @@ on:
         type: string
         required: false
         default: '60'
+      fuzz_jobs:
+        description: 'Fuzzing processes per fuzz target (libFuzzer -fork); 0: one, in-process'
+        type: string
+        required: false
+        default: '0'
+      attack_examples:
+        description: 'Requests Hypothesis generates per attack test (ATTACK_EXAMPLES)'
+        type: string
+        required: false
+        default: '300'
+      thread_sanitizer:
+        description: 'Also a ThreadSanitizer leg (CTest, functional suite, attack tests)'
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   ensure-runner:
@@ -31,13 +52,21 @@ jobs:
     secrets: inherit
 
   build:
-    name: Rest-Daemon-Sanitizers
+    name: Rest-Daemon-Sanitizers (${{ matrix.sanitizer }})
     needs: ensure-runner
     runs-on: self-hosted
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: ${{ fromJSON(inputs.thread_sanitizer && '["address", "thread"]' || '["address"]') }}
 
     env:
-      BUILD_DIR: build-sanitizers
+      BUILD_DIR: build-sanitizers-${{ matrix.sanitizer }}
       FUZZ_SECONDS: ${{ inputs.fuzz_seconds || '60' }}
+      FUZZ_JOBS: ${{ inputs.fuzz_jobs || '0' }}
+      ATTACK_EXAMPLES: ${{ inputs.attack_examples || '300' }}
+      # read by the ThreadSanitizer leg's programs only (CTest sets it itself)
+      TSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizers/tsan.supp
 
     steps:
       - name: Checkout
@@ -60,10 +89,10 @@ jobs:
           fi
           clang++ --version | head -1
 
-      # A ccache tree of its own: the sanitizer objects never match those of
-      # rest-daemon-ci.yml.
+      # A ccache tree of its own per sanitizer: their objects never match
+      # those of rest-daemon-ci.yml or of each other.
       - name: Setup ccache
-        run: echo "CCACHE_DIR=$HOME/.cache/ci/ccache-restd-sanitizers" >> "$GITHUB_ENV"
+        run: echo "CCACHE_DIR=$HOME/.cache/ci/ccache-restd-sanitizers-${{ matrix.sanitizer }}" >> "$GITHUB_ENV"
 
       - name: Prime ccache
         run: |
@@ -74,11 +103,16 @@ jobs:
 
       - name: Configure
         run: |
+          if [ "${{ matrix.sanitizer }}" = thread ]; then
+            sanitizer=(-DWITH_TSAN=ON)
+          else
+            sanitizer=(-DWITH_FUZZERS=ON -DMRSD_FUZZ_SECONDS="$FUZZ_SECONDS"
+                       -DMRSD_FUZZ_JOBS="$FUZZ_JOBS")
+          fi
           cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DWITH_UNIT_TESTS=ON -DWITH_JIT_EXECUTOR=OFF \
-            -DWITH_FUZZERS=ON -DMRSD_FUZZ_SECONDS="$FUZZ_SECONDS"
+            -DWITH_UNIT_TESTS=ON -DWITH_JIT_EXECUTOR=OFF "${sanitizer[@]}"
 
       # A job count, never a bare --parallel.
       - name: Build
@@ -119,10 +153,13 @@ jobs:
           ctest --test-dir "$BUILD_DIR" --output-on-failure -j "$(nproc)" \
             --label-exclude fuzz --output-junit ctest-junit.xml
 
+      # With fuzz_jobs, each target runs that many processes: fewer targets
+      # at once.
       - name: Fuzz targets (CTest)
-        if: always() && steps.build.outcome == 'success'
+        if: always() && steps.build.outcome == 'success' && matrix.sanitizer == 'address'
         run: |
-          ctest --test-dir "$BUILD_DIR" --output-on-failure -j "$(nproc)" \
+          jobs=$(( $(nproc) / (FUZZ_JOBS > 0 ? FUZZ_JOBS : 1) ))
+          ctest --test-dir "$BUILD_DIR" --output-on-failure -j "$(( jobs > 0 ? jobs : 1 ))" \
             --label-regex fuzz --no-tests=error --output-junit fuzz-junit.xml
 
       - name: MRS functional suite (pytest)
@@ -146,7 +183,7 @@ jobs:
         if: always() && steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: test-results-sanitizers
+          name: test-results-sanitizers-${{ matrix.sanitizer }}
           path: |
             ${{ env.BUILD_DIR }}/ctest-junit.xml
             ${{ env.BUILD_DIR }}/fuzz-junit.xml

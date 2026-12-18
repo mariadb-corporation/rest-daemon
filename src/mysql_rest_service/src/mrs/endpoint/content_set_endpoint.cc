@@ -50,17 +50,23 @@ ContentSetEndpoint::ContentSetEndpoint(const ContentSet &entry,
     : OptionEndpoint(entry.service_id, configuration, factory),
       entry_{std::make_shared<ContentSet>(entry)} {}
 
-UniversalId ContentSetEndpoint::get_id() const { return entry_->id; }
+UniversalId ContentSetEndpoint::get_id() const { return get()->id; }
 
 UniversalId ContentSetEndpoint::get_parent_id() const {
-  return entry_->service_id;
+  return get()->service_id;
 }
 
-const ContentSetPtr ContentSetEndpoint::get() const { return entry_; }
+const ContentSetPtr ContentSetEndpoint::get() const {
+  return entry_([](const auto &entry) { return entry; });
+}
 
 void ContentSetEndpoint::set(const ContentSet &entry, EndpointBasePtr parent) {
   auto lock = std::unique_lock<std::shared_mutex>(endpoints_access_);
-  entry_ = std::make_shared<ContentSet>(entry);
+  {
+    auto replacement = std::make_shared<ContentSet>(entry);
+    // the old entry goes with replacement, outside the lock
+    entry_([&replacement](auto &entry) { entry.swap(replacement); });
+  }
   change_parent(parent);
   changed();
 }
@@ -111,22 +117,22 @@ void ContentSetEndpoint::update() {
 }
 
 EnabledType ContentSetEndpoint::get_this_node_enabled_level() const {
-  return entry_->enabled;
+  return get()->enabled;
 }
 
 bool ContentSetEndpoint::does_this_node_require_authentication() const {
-  return entry_->requires_authentication;
+  return get()->requires_authentication;
 }
 
 std::string ContentSetEndpoint::get_my_url_path_part() const {
-  return entry_->request_path;
+  return get()->request_path;
 }
 std::string ContentSetEndpoint::get_my_url_part() const {
-  return entry_->request_path;
+  return get()->request_path;
 }
 
 std::optional<std::string> ContentSetEndpoint::get_options() const {
-  return entry_->options;
+  return get()->options;
 }
 
 void ContentSetEndpoint::get_content_set_data(

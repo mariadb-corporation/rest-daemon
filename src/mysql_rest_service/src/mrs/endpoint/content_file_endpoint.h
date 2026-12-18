@@ -34,6 +34,7 @@
 #include "mrs/endpoint/handler/persistent/persistent_data_content_file.h"
 #include "mrs/endpoint/option_endpoint.h"
 #include "mrs/interface/handler_factory.h"
+#include "mysql/harness/stdx/monitor.h"
 
 namespace mrs {
 namespace endpoint {
@@ -88,7 +89,9 @@ class ContentFileEndpoint : public mrs::interface::EndpointBase {
   std::string get_my_url_part() const override;
 
   bool is_index_{false};
-  ContentFilePtr entry_;
+  // restd: behind a lock: the schema monitor replaces it (set()) while
+  // request threads read it (ThreadSanitizer); read it with get()
+  Monitor<ContentFilePtr> entry_;
   PersistentDataContentFilePtr persistent_data_;
   HandlerFactoryPtr factory_;
   HandlerPtr handler_;

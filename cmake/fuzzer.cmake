@@ -33,7 +33,8 @@
 #                    [MAX_LEN <bytes>])
 #
 # Links the executable <target> with libFuzzer and registers it as a ctest
-# test (label fuzz) that runs for MRSD_FUZZ_SECONDS from the corpus in the
+# test (label fuzz) that runs for MRSD_FUZZ_SECONDS (in MRSD_FUZZ_JOBS
+# processes, if set) from the corpus in the
 # build directory (corpus/<target>, kept between runs: what earlier runs
 # found) and the given initial corpus directories. A failing input is written
 # to artifacts/<target>/; running the target on that file reproduces it.
@@ -54,6 +55,9 @@ FUNCTION(LIBFUZZER_ADD_TEST TARGET)
   IF(ARG_DICT)
     LIST(APPEND _args -dict=${ARG_DICT})
   ENDIF()
+  IF(MRSD_FUZZ_JOBS GREATER 0)
+    LIST(APPEND _args -fork=${MRSD_FUZZ_JOBS})
+  ENDIF()
   ADD_TEST(NAME ${TARGET}
     COMMAND ${TARGET} ${_args} "${_corpus}" ${ARG_INITIAL_CORPUS_DIR})
   SET(_env)
@@ -67,4 +71,11 @@ FUNCTION(LIBFUZZER_ADD_TEST TARGET)
     LABELS fuzz
     TIMEOUT ${_timeout}
     ENVIRONMENT "${_env}")
+  IF(MRSD_FUZZ_JOBS GREATER 0)
+    # -fork exits with the child's wait status, of which the exit code keeps
+    # only the low byte: a crash or timeout (70 << 8) exits 0. Its last line
+    # names the status.
+    SET_TESTS_PROPERTIES(${TARGET} PROPERTIES
+      FAIL_REGULAR_EXPRESSION "INFO: exiting: [1-9]")
+  ENDIF()
 ENDFUNCTION()
