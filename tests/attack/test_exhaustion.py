@@ -257,3 +257,35 @@ def test_slow_calls_past_the_connection_cache(daemon):
     assert status == 200, status
     assert not errors
     print(f"canary under load: {seconds:.1f} s")
+
+
+# A procedure result larger than the daemon's first buffer for a value
+
+
+@pytest.mark.parametrize("length", [999_999, 1_000_000, 1_000_001, 3_000_000])
+def test_large_procedure_value(daemon, length):
+    """A procedure's text value around and past the million bytes the daemon
+    first reads a value into: answered whole, or refused as too large.
+    """
+    status, data = call(daemon, "POST", "/svc/attack/big", body={"n": length})
+    assert status in (200, 400), data[:300]
+    if status == 200:
+        # the whole value, and not a byte more, between its quotes
+        assert b'"' + b"x" * length + b'"' in data, data[:300]
+
+
+@pytest.mark.parametrize("offset, limit", [
+    (0, 2**64 - 1), (2**64 - 1, 2), (2**64 - 1, 2**64 - 1), (1, 2**64 - 1), (1, 1), (100, 1),
+])
+def test_metadata_catalog_paging(daemon, offset, limit):
+    """The schema's metadata catalog pages its objects: from the offset, at
+    most limit of them, also where offset + limit passes 64 bits.
+    """
+    path = "/svc/attack/metadata-catalog"
+    status, data = call(daemon, "GET", path)
+    assert status == 200, data[:300]
+    names = [item["name"] for item in json.loads(data)["items"]]
+    status, data = call(daemon, "GET", path, params={"offset": offset, "limit": limit})
+    assert status == 200, data[:300]
+    paged = [item["name"] for item in json.loads(data)["items"]]
+    assert paged == names[offset:offset + limit], data[:300]

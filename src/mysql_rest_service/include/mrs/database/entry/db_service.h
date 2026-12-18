@@ -52,9 +52,11 @@ struct DbService {
   std::optional<std::string> auth_completed_url;
   std::optional<std::string> auth_completed_url_validation;
   std::optional<std::string> auth_completed_page_content;
-  bool enable_sql_endpoint;
+  bool enable_sql_endpoint{};
   std::optional<std::string> custom_metadata_schema;
-  EnabledType enabled;
+  // restd: every scalar initialized: the entry of a deleted row sets only
+  // id and deleted, and the rest was read uninitialized (UBSan)
+  EnabledType enabled{};
   bool published{true};
   std::optional<std::string> metadata;
 

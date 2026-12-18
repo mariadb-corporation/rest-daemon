@@ -27,6 +27,7 @@
 
 #include "static_files.h"
 
+#include <cerrno>
 #include <memory>
 #include <string>
 
@@ -74,21 +75,34 @@ void HttpStaticFolderHandler::handle_request(http::base::Request &req) {
   file_path += "/";
   const auto unescaped =
       mysqlrouter::URIParser::decode(parsed_uri.get_path(), true);
+  // restd: no file name holds a NUL. The file functions take the path as a C
+  // string, which ends at it: "/..%00" was "<folder>/..", the folder's
+  // parent, as canonicalize took "..\0" for a name.
+  if (unescaped.find('\0') != std::string::npos) {
+    req.send_error(HttpStatusCode::NotFound);
+    return;
+  }
   file_path += http::base::http_uri_path_canonicalize(unescaped);
 
   auto &out_hdrs = req.get_output_headers();
 
   struct stat st;
   if (-1 == stat(file_path.c_str(), &st)) {
-    if (errno == ENOENT) {
-      // file doesn't exist
-      req.send_error(HttpStatusCode::NotFound);
-
-      return;
-    } else {
-      req.send_error(HttpStatusCode::InternalError);
-
-      return;
+    // restd: the errors a path can cause are the client's. A file where a
+    // folder belongs (ENOTDIR) and a name too long were answered 500.
+    switch (errno) {
+      case ENOENT:
+      case ENOTDIR:
+      case ENAMETOOLONG:
+      case ELOOP:
+        req.send_error(HttpStatusCode::NotFound);
+        return;
+      case EACCES:
+        req.send_error(HttpStatusCode::Forbidden);
+        return;
+      default:
+        req.send_error(HttpStatusCode::InternalError);
+        return;
     }
   }
 
@@ -148,11 +162,20 @@ void HttpStaticFolderHandler::handle_request(http::base::Request &req) {
     ssize_t offset = 0;
 
     while (offset != st.st_size) {
-      auto result =
-          ::read(fh.native_handle(), &chunk.get()[offset], st.st_size);
+      // restd: only what is left of the buffer: the whole size again wrote
+      // past it once a read came back short and the file had grown since the
+      // stat()
+      auto result = ::read(fh.native_handle(), &chunk.get()[offset],
+                           st.st_size - offset);
 
       if (result < 0) {
         if (errno == EINTR) continue;
+        req.send_error(HttpStatusCode::InternalError);
+        return;
+      }
+      // restd: the file shrank since the stat(): an end of file before its
+      // size looped here for ever
+      if (result == 0) {
         req.send_error(HttpStatusCode::InternalError);
         return;
       }

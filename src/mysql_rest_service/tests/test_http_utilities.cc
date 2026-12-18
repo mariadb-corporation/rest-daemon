@@ -91,3 +91,17 @@ TEST(HttpUrl, get_escapeed) {
 
   ASSERT_EQ("string1 string2_etc", http_uri.get_query_parameter("new"));
 }
+
+// restd: offset and limit are digits only: stoull read "1 OR 1=1" as 1 and
+// " -1" as the largest value
+TEST(HttpUrl, offset_and_limit_are_digits_only) {
+  EXPECT_EQ(0u, Url::to_uint64("0", "bad"));
+  EXPECT_EQ(25u, Url::to_uint64("25", "bad"));
+  EXPECT_EQ(18446744073709551615ull,
+            Url::to_uint64("18446744073709551615", "bad"));
+  for (const char *value :
+       {"", "-1", " -1", " 1", "1 ", "+1", "1 OR 1=1", "0x27", "1e3", "1.5",
+        "abc", "18446744073709551616"}) {
+    EXPECT_THROW(Url::to_uint64(value, "bad"), mrs::http::Error) << value;
+  }
+}

@@ -27,6 +27,7 @@
 
 #include "mrs/endpoint/handler/handler_db_schema_metadata_catalog.h"
 
+#include <algorithm>
 #include <ranges>
 
 #include "helper/http/url.h"
@@ -54,12 +55,14 @@ namespace {
 template <typename Vector>
 auto subrange(Vector *v, uint64_t offset, uint64_t length,
               bool *has_more = nullptr) {
-  typename Vector::iterator b = v->begin();
-  typename Vector::iterator e = v->end();
-
-  if (v->size() <= offset) b = v->end();
-
-  if (v->size() > (offset + length)) e = v->begin() + offset + length;
+  // restd: the range starts at offset (it started at the first element), and
+  // offset + length is not computed: it wrapped around for a large offset or
+  // limit and put the end before the start
+  const uint64_t size = v->size();
+  const uint64_t first = std::min<uint64_t>(offset, size);
+  const uint64_t count = std::min<uint64_t>(length, size - first);
+  typename Vector::iterator b = v->begin() + first;
+  typename Vector::iterator e = b + count;
 
   if (has_more) *has_more = e != v->end();
 

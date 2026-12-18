@@ -24,6 +24,7 @@ import socket
 import ssl
 import subprocess
 import time
+import urllib.parse
 from pathlib import Path
 
 # The MRS auth apps of the service and their users with their passwords
@@ -45,6 +46,12 @@ SEED_SQL = [
     "INSERT INTO attack.city (name, population, founded, info, country_id) VALUES"
     " ('Lisbon', 545000, '1179-01-01', '{\"port\": true}', 1),"
     " ('Helsinki', 664000, '1550-06-12', '{\"port\": true}', 2)",
+    # Injection (test_injection.py): a table with a text key, and one no REST
+    # object serves, which injected SQL would try to change
+    "CREATE TABLE attack.tag (name VARCHAR(255) PRIMARY KEY, note VARCHAR(255))",
+    "INSERT INTO attack.tag VALUES ('plain', 'a tag')",
+    "CREATE TABLE attack.victim (id INT PRIMARY KEY, value VARCHAR(64))",
+    "INSERT INTO attack.victim VALUES (1, 'untouched')",
     "CREATE VIEW attack.big_city AS"
     " SELECT id, name FROM attack.city WHERE population > 600000",
     "CREATE PROCEDURE attack.echo(IN v VARCHAR(255), OUT r VARCHAR(255))"
@@ -53,6 +60,9 @@ SEED_SQL = [
     "CREATE PROCEDURE attack.slow(IN seconds DOUBLE)"
     " BEGIN DO SLEEP(LEAST(GREATEST(seconds, 0), 2)); END",
     "CREATE FUNCTION attack.add_one(v INT) RETURNS INT DETERMINISTIC RETURN v + 1",
+    # a text of the length asked for, at most 4 MB
+    "CREATE PROCEDURE attack.big(IN n INT)"
+    " BEGIN SELECT REPEAT('x', LEAST(GREATEST(n, 0), 4194304)) AS value; END",
     "CONFIGURE REST METADATA",
     # the exception behind an error answer goes to the debug log
     "CREATE OR REPLACE REST SERVICE /svc PUBLISHED"
@@ -73,6 +83,9 @@ SEED_SQL = [
     "CREATE OR REPLACE REST VIEW /country ON SERVICE /svc SCHEMA /attack"
     " AS `attack`.`country` { id: id @KEY, name: name }"
     " AUTHENTICATION NOT REQUIRED",
+    "CREATE OR REPLACE REST VIEW /tag ON SERVICE /svc SCHEMA /attack"
+    " AS `attack`.`tag` @INSERT @UPDATE @DELETE { name: name @KEY, note: note }"
+    " AUTHENTICATION NOT REQUIRED",
     "CREATE OR REPLACE REST VIEW /bigCity ON SERVICE /svc SCHEMA /attack"
     " AS `attack`.`big_city` { id: id @KEY, name: name }"
     " AUTHENTICATION NOT REQUIRED",
@@ -82,6 +95,8 @@ SEED_SQL = [
     " AS `attack`.`slow` AUTHENTICATION NOT REQUIRED",
     "CREATE OR REPLACE REST FUNCTION /addOne ON SERVICE /svc SCHEMA /attack"
     " AS `attack`.`add_one` AUTHENTICATION NOT REQUIRED",
+    "CREATE OR REPLACE REST PROCEDURE /big ON SERVICE /svc SCHEMA /attack"
+    " AS `attack`.`big` AUTHENTICATION NOT REQUIRED",
     "CREATE OR REPLACE REST CONTENT SET /static ON SERVICE /svc"
     " AUTHENTICATION NOT REQUIRED",
     "CREATE OR REPLACE REST CONTENT FILE `/index.html` ON SERVICE /svc"
@@ -110,6 +125,11 @@ SEED_SQL = [
     "CREATE OR REPLACE REST VIEW /secret ON SERVICE /svc SCHEMA /secure"
     " AS `attack_secure`.`secret` { id: id @KEY, value: value }"
     " AUTHENTICATION REQUIRED",
+    # Injection (test_injection.py): a MariaDB Internal app, whose sign-in
+    # with the password in an Authorization header redirects to the login's
+    # onCompletionRedirect
+    "CREATE REST AUTH APP IF NOT EXISTS 'Internal' VENDOR MARIADB",
+    "ALTER REST SERVICE /svc ADD AUTH APP 'Internal'",
 ] + [
     statement
     for app, users in AUTH_USERS.items()
@@ -167,9 +187,11 @@ class Daemon:
     """
 
     def __init__(self, build: Path, work: Path, mysql_port: int, password: str,
-                 tls: bool = False):
+                 tls: bool = False, options=()):
         self.build = build
         self.tls = tls
+        # more "section.key=value" options for --setup
+        self.options = list(options)
         self.work = work
         self.mysql_port = mysql_port
         self.password = password
@@ -222,7 +244,7 @@ class Daemon:
             # debug shows the exception behind each error answer
             "--conf-set-option=logger.level="
             + os.environ.get("MRSD_LOG_LEVEL", "info"),
-        ]
+        ] + [f"--conf-set-option={option}" for option in self.options]
         completed = subprocess.run(
             command, input=self.password + "\n", text=True,
             capture_output=True, env=self._env(), timeout=120,
@@ -320,30 +342,38 @@ def request(port, method, path, body=None, headers=None, timeout=15, tls=False):
         connection.close()
 
 
-def raw(port, data: bytes, timeout: float = 10) -> bytes:
+def raw(port, data: bytes, timeout: float = 10, tls: bool = False) -> bytes:
     """Sends bytes as they are and closes the sending side, then reads until
     the daemon closes or stops sending for timeout seconds. The daemon may
     close before it has read everything (a request over a limit): that is no
-    error.
+    error. With tls over HTTPS, without checking the daemon's certificate and
+    without closing the sending side (the request must ask for the close).
     """
     with socket.create_connection(("127.0.0.1", port), timeout=timeout) as s:
+        if tls:
+            s = ssl._create_unverified_context().wrap_socket(s)
         try:
             s.sendall(data)
             # the end of the request: the daemon answers what it has and
             # closes, rather than waiting for more until the timeout
-            s.shutdown(socket.SHUT_WR)
+            if not tls:
+                s.shutdown(socket.SHUT_WR)
         except (BrokenPipeError, ConnectionResetError):
             pass  # the daemon closed early; read what it answered before
         chunks = []
         try:
-            while True:
-                chunk = s.recv(65536)
-                if not chunk:
-                    break
+            while chunk := s.recv(65536):
                 chunks.append(chunk)
-        except (socket.timeout, ConnectionResetError):
+        except (TimeoutError, ssl.SSLError, ConnectionResetError):
             pass
         return b"".join(chunks)
+
+
+def quote(value: str) -> str:
+    """A value as one part of a path: every character but letters, digits
+    and "_.-~" percent-encoded, "/" too.
+    """
+    return urllib.parse.quote(value, safe="")
 
 
 def is_server_error(status: int, allowed=()) -> bool:

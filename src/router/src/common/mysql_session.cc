@@ -674,6 +674,9 @@ void MySQLSession::prepare_execute_with_bind_parameters(
 
     std::vector<const char *> outrow;
     outrow.resize(nfields);
+    // restd: the values of a row longer than their bind's buffer, fetched
+    // again whole
+    std::vector<std::string> whole(nfields);
     // restd: a result without fields (the OK of a CALL) has nothing to fetch;
     // libmariadb reports "commands out of sync" for a fetch on it
     status = nfields == 0 ? MYSQL_NO_DATA : 0;
@@ -684,6 +687,24 @@ void MySQLSession::prepare_execute_with_bind_parameters(
         outrow[i] = *my_bind[i].is_null
                         ? nullptr
                         : reinterpret_cast<const char *>(my_bind[i].buffer);
+        // restd: a value longer than the buffer comes truncated
+        // (MYSQL_DATA_TRUNCATED) while its length is the whole value's: the
+        // row's readers take that length and read past the buffer
+        if (status == MYSQL_DATA_TRUNCATED && outrow[i] &&
+            length[i] >= my_bind[i].buffer_length) {
+          whole[i].assign(length[i] + 1, '\0');
+          MYSQL_BIND column{};
+          unsigned long column_length = 0;
+          mrsd::bind_bool_t column_is_null{};
+          column.buffer_type = MYSQL_TYPE_STRING;
+          column.buffer = whole[i].data();
+          column.buffer_length = static_cast<unsigned long>(whole[i].size());
+          column.length = &column_length;
+          column.is_null = &column_is_null;
+          if (mysql_stmt_fetch_column(stmt, &column, i, 0))
+            throw_mysqlerror(stmt, ps_id);
+          outrow[i] = whole[i].data();
+        }
       }
       StmtResultRow stmt_result{outrow, length.get()};
       if (!processor(stmt_result)) break;

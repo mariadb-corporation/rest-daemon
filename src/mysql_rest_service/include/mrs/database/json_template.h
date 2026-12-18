@@ -54,6 +54,7 @@ class JsonTemplate {
   virtual bool push_json_document(const char *document) = 0;
   virtual bool push_row(const ResultRow &values,
                         const char *ignore_column = nullptr) = 0;
+
   virtual void end_resultset(const std::optional<bool> &has_more = {}) = 0;
 
   virtual void begin() = 0;
@@ -63,6 +64,18 @@ class JsonTemplate {
   virtual std::string get_result() = 0;
 
  protected:
+  // restd: writes a row's value with its length as the server sent it; the
+  // serializer took strlen() and so ended a text at a NUL in it
+  template <typename Serializer>
+  static void add_value(Serializer &serializer, const helper::Column &column,
+                        const ResultRow &values, size_t idx,
+                        helper::JsonType type) {
+    const uint32_t length =
+        values[idx] ? static_cast<uint32_t>(values.get_data_size(idx)) : 0;
+    serializer.member_add_value(column.name.c_str(), values[idx], length,
+                                type);
+  }
+
   static bool should_encode_numeric_as_string(enum_field_types field_type) {
     switch (field_type) {
       case MYSQL_TYPE_LONGLONG:

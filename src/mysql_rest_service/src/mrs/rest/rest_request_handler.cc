@@ -547,7 +547,10 @@ void RestRequestHandler::handle_request(::http::base::Request &req) {
   auto handler = rest_handler_.lock();
 
   if (!handler) {
-    send_rfc7807_error(req, HttpStatusCode::GatewayTimeout, {});
+    // restd: the endpoint was removed (a change of the metadata) after the
+    // router chose this handler: gone, as for a request a moment later, not
+    // 504
+    send_rfc7807_error(req, HttpStatusCode::NotFound, {});
     return;
   }
 
@@ -642,6 +645,9 @@ http::Error RestRequestHandler::err_to_http_error(
     case ER_NO_REFERENCED_ROW:
     case ER_NO_REFERENCED_ROW_2:
       return {HttpStatusCode::BadRequest, "Duplicate or conflicting row."};
+    // a $match on fields without a FULLTEXT index over them
+    case ER_FT_MATCHING_KEY_NOT_FOUND:
+      return {HttpStatusCode::BadRequest, "Invalid filter."};
   }
 
   return {HttpStatusCode::InternalError};

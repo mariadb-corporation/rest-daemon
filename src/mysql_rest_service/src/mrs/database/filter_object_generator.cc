@@ -66,8 +66,13 @@ static bool is_date_type(const enum_field_types ft) {
   }
 }
 
+// restd: a JSON string with its length; GetString() alone ends at a NUL in it
+static std::string string_of(const Value *value) {
+  return {value->GetString(), value->GetStringLength()};
+}
+
 static std::vector<std::string> get_array_of_string(Value *value) {
-  if (value->IsString()) return {value->GetString()};
+  if (value->IsString()) return {string_of(value)};
 
   if (!value->IsArray())
     throw RestError(
@@ -79,7 +84,7 @@ static std::vector<std::string> get_array_of_string(Value *value) {
     if (!v.IsString())
       throw RestError("All values in array must be of type string.");
 
-    result.push_back(v.GetString());
+    result.push_back(string_of(&v));
   }
 
   return result;
@@ -107,7 +112,7 @@ class tosVec {
   }
   mysqlrouter::sqlstring to_sqlstring(entry::Column *, Value *v) const {
     const char *fmt = "VEC_FromText(?)";  // restd: MariaDB's function
-    if (v->IsString()) return mysqlrouter::sqlstring(fmt) << v->GetString();
+    if (v->IsString()) return mysqlrouter::sqlstring(fmt) << string_of(v);
 
     return mysqlrouter::sqlstring(fmt) << helper::json::to_string(v);
   }
@@ -152,7 +157,7 @@ class tosGeom {
   mysqlrouter::sqlstring to_sqlstring(entry::Column *dfield, Value *v) const {
     if (v->IsString())
       return mysqlrouter::sqlstring("ST_GeomFromText(?, ?)")
-             << v->GetString() << dfield->srid;
+             << string_of(v) << dfield->srid;
 
     // restd: no SRID argument
     return mysqlrouter::sqlstring("ST_GeomFromGeoJSON(?)")
@@ -165,9 +170,9 @@ class tosString {
   bool acceptable(entry::Column *, Value *v) const { return v->IsString(); }
   mysqlrouter::sqlstring to_sqlstring(entry::Column *col, Value *v) const {
     if (col && col->type == entry::ColumnType::BINARY)
-      return mysqlrouter::sqlstring("FROM_BASE64(?)") << v->GetString();
+      return mysqlrouter::sqlstring("FROM_BASE64(?)") << string_of(v);
     else
-      return mysqlrouter::sqlstring("?") << v->GetString();
+      return mysqlrouter::sqlstring("?") << string_of(v);
   }
 };
 
@@ -230,7 +235,7 @@ class tosDate {
 
   mysqlrouter::sqlstring to_sqlstring(entry::Column *, Value *v) const {
     auto o = v->GetObject();
-    return mysqlrouter::sqlstring("?") << o[k_date].GetString();
+    return mysqlrouter::sqlstring("?") << string_of(&o[k_date]);
   }
 };
 
@@ -558,7 +563,17 @@ std::optional<mysqlrouter::sqlstring> FilterObjectGenerator::parse_match(
     throw RestError(
         "Match operator, requires JSON object under \"$against\" key.");
 
-  auto fields = get_array_of_string(&param->value);
+  // restd: the names are the object's fields, resolved as in every other
+  // filter. Upstream put the client's names into the SQL as identifiers, so
+  // a filter could name any column of the table, also one the object does
+  // not expose.
+  std::vector<mysqlrouter::sqlstring> fields;
+  for (const auto &name : get_array_of_string(&param->value)) {
+    auto [table, dfield] = resolve_field(name);
+    fields.push_back(resolve_field_name(table, dfield, name, false));
+  }
+  if (fields.empty())
+    throw RestError("Match operator, requires a field under \"$params\" key.");
 
   auto against_expr = against->value.FindMember("$expr");
   auto against_mod = against->value.FindMember("$modifier");
@@ -581,18 +596,19 @@ std::optional<mysqlrouter::sqlstring> FilterObjectGenerator::parse_match(
         "IN NATURAL LANGUAGE MODE WITH QUERY EXPANSION", "IN BOOLEAN MODE",
         "WITH QUERY EXPANSION"};
 
-    if (!allowed_values.count(against_mod->value.GetString())) {
+    const auto modifier = string_of(&against_mod->value);
+    if (!allowed_values.count(modifier)) {
       using namespace std::string_literals;
       throw RestError(
           "Match operator, optional value under \"modifier\" key must be a "
           "string set to one of: ["s +
           helper::container::to_string(allowed_values) + "]");
     }
-    selected_modifier = mysqlrouter::sqlstring{against_mod->value.GetString()};
+    selected_modifier = mysqlrouter::sqlstring{modifier.c_str()};
   }
 
   mysqlrouter::sqlstring v{"MATCH (!) AGAINST(? ?) "};
-  v << fields << against_expr->value.GetString() << selected_modifier;
+  v << fields << string_of(&against_expr->value) << selected_modifier;
 
   return v;
 }

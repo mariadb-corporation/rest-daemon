@@ -215,12 +215,8 @@ routine_bodies = mostly(
 )
 
 
-def quote(value: str) -> str:
-    return urllib.parse.quote(value, safe="")
-
-
 def object_path(obj, key) -> str:
-    return f"/svc/attack/{obj}" + ("" if key is None else "/" + quote(key))
+    return f"/svc/attack/{obj}" + ("" if key is None else "/" + helpers.quote(key))
 
 
 def send(daemon, method, path, params=None, body=None, request_headers=None, allowed=()):
@@ -291,7 +287,7 @@ segments = st.one_of(
         "status", "metadata-catalog", "_metadata", "..", ".", "", "%2e%2e",
         "%2f", "%00", "%", "%zz",
     ]),
-    texts.map(quote),
+    texts.map(helpers.quote),
 )
 
 

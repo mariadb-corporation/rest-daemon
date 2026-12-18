@@ -28,6 +28,7 @@
 #include "mrs/endpoint/handler/handler_db_object_table.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <string>
@@ -131,7 +132,10 @@ mysqlrouter::sqlstring rest_param_to_sql_value(
         mysqlrouter::sqlstring result{value.c_str()};
         return result;
       }
-      break;
+      // restd: what is no number is no key of a numeric column. Quoted, as
+      // it was, MariaDB turns "1 OR 1=1" or "1abc" into 1 and a GET, PUT or
+      // DELETE acts on row 1.
+      throw mrs::http::Error(HttpStatusCode::NotFound, "Invalid ID requested");
     }
     case mrs::database::entry::ColumnType::BOOLEAN: {
       auto type = get_type_inside_text(value);

@@ -1,7 +1,8 @@
 # Fuzzing and attack tests (plan)
 
-Status: phase 1 (ASan and UBSan) and fuzz targets 1 to 4 are in; see
-[Status](#status) (2026-12-16). The goal is a daemon that
+Status: phase 1 (ASan and UBSan), the fuzz targets and phase 3 are in;
+`json_mapper_fuzz` does not yet cover `check` and `merge_patch`; see
+[Status](#status) (2026-12-18). The goal is a daemon that
 survives hostile clients: no crash, no hang, no memory error, no unbounded
 growth and no SQL built from unchecked input, whatever an HTTP client sends.
 
@@ -324,4 +325,83 @@ Noted by it, not changed:
   each holding an HTTP thread meanwhile (a slow OAuth2 provider makes the
   wait long).
 
-Phase 3, open: injection and traversal, changes under load.
+Phase 3, injection and traversal, done (`test_injection.py`; a table with a
+text key, `/tag`, a table no REST object serves, `attack.victim`, and a
+third daemon, `conftest.static_daemon`, with `http_server.static_folder`): SQL
+metacharacters, sleeps, stacked statements and UNIONs in keys in the path,
+filter values, field names and sort orders, `f`, paging, bodies, field names
+in bodies and routine parameters, judged by the time a request takes, by the
+result (a stored value reads back the same, a filter finds only its row) and
+by the database (no change to what no request asked for); `../` in its encoded
+forms towards the protected object, through the content set and out of the
+static folder; CR, LF and NUL in the login's `onCompletionRedirect` and
+`onCompletionClose` (on a MariaDB Internal app, whose sign-in redirects).
+No injected SQL ran and no header was injected. Changed by it:
+
+- `$match` took the names in `$params` as identifiers, unresolved: a filter
+  could name any column of the table, one the object does not expose too.
+  They are resolved as every other filter's fields; a `$match` on fields
+  without a FULLTEXT index (1191) is 400, not 500.
+- A key of a numeric column that is no number is 404: quoted, MariaDB turned
+  `1 OR 1=1` or `1abc` into 1, and a GET, PUT or DELETE acted on row 1.
+  `get_type_inside_text()` also takes a decimal or an exponent without a sign
+  (`1.5`, `1e5`) for a number. `offset` and `limit` are digits only (`stoull`
+  read `1 OR 1=1` as 1, and `-1` after a space as the largest value).
+- The metadata catalog of a schema ignored `offset`, and an offset or limit
+  near 2^64 wrapped `offset + limit` around and put the end of its range
+  before the start: it pages from the offset, at most limit objects.
+- A JSON number or boolean for a text column is quoted (`column_value()` in
+  the JSON mapper): `INSERT ... (0)` stored `'0'`, and the lookup of the new
+  row, `name = 0`, matched every name that is no number: 500.
+- A string with a NUL in it was cut off there, in the SQL (`to_stream`, the
+  filter's values) and in the response of a procedure (the templates took
+  `strlen()` of a row's value instead of its length). A procedure's value
+  longer than the million bytes its bind buffer holds came truncated, with
+  the whole value's length: with that length, the templates read past the
+  buffer. Such a value is fetched again whole (`mysql_stmt_fetch_column`).
+- The static folder answered 500 to a file where a folder belongs (ENOTDIR)
+  and to a name too long; they are 404, EACCES 403. A NUL in the decoded path
+  (`/..%00`) made `stat()` see `<folder>/..`, the folder's parent (only a
+  folder, as nothing after the NUL counts): refused with 404. A file that
+  grew while read was read past the buffer, one that shrank looped for ever:
+  each read asks only for what is left, and an early end of file is 500.
+
+Noted by it, not changed:
+
+- A filter compares a text value with a numeric column as SQL does:
+  `{"id": "1 OR 1=1"}` finds row 1.
+- `onCompletionRedirect` takes any `http` or `https` address unless the
+  service sets `auth_completed_url_validation`.
+- A `+` in a query string is no space (clients send `%20`).
+
+Phase 3, changes under load, done (`test_changes.py`; the metadata changes
+on a service of their own, `/churn`, on the session's daemon; MariaDB killed
+and SIGTERM on a sandbox and a daemon of the module's own, `own_sandbox` and
+`own_daemon`): while 8 to 16 clients send reads, writes, filters and catalog
+requests without pause, REST objects, schemas and services disabled, renamed,
+made to want a sign-in, made read-only, given other fields, dropped and
+created again, one at a time and all at once; MariaDB killed three times in
+the middle of requests (slow procedure calls among them) and started again;
+SIGTERM under load and while MariaDB is down. Every request is answered;
+restd answers again within a second of MariaDB's start, without a restart,
+and exits on SIGTERM with 0 within 1.5 seconds. Changed by it:
+
+- The schema monitor read the entry of a deleted service, schema, object or
+  content set uninitialized (only its id and `deleted` are set):
+  UndefinedBehaviorSanitizer stopped restd at the first `DROP REST SERVICE`.
+  The entries' scalars are initialized.
+- A request whose endpoint was removed after the router chose it was
+  answered 504 (the request handler's) or 503 (the endpoint handlers'); it
+  is 404, as a request a moment later gets.
+
+Noted by it, not changed:
+
+- `DROP REST VIEW`, `DROP REST SERVICE` and `CREATE OR REPLACE REST VIEW`
+  make the shell revoke the data account's grants on the table at once, and
+  restd serves the object until its next read of the metadata: requests in
+  between get MariaDB's "command denied" (1142), answered 500. Kept so
+  (decided 2026-12-18): a 404 would also hide a grant that is missing.
+- While MariaDB is down, requests are answered 500 (504 for one whose
+  statement times out), not 503.
+- SIGTERM closes the connections of requests still running without an
+  answer.

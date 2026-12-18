@@ -43,8 +43,10 @@ struct DbSchema {
   UniversalId service_id;  // XXX delme?
   std::string name;
   std::string request_path;
-  bool requires_auth;
-  EnabledType enabled;
+  bool requires_auth{};
+  // restd: every scalar initialized: the entry of a deleted row sets only
+  // id and deleted, and the rest was read uninitialized (UBSan)
+  EnabledType enabled{};
   std::optional<uint64_t> items_per_page;
   std::optional<std::string> options;
   std::optional<std::string> metadata;

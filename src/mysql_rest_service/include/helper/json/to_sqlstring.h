@@ -52,7 +52,8 @@ Stream &to_stream(Stream &stream, const rapidjson::Value &v,
   } else if (v.IsBool()) {
     stream << (v.GetBool() ? k_true : k_false);
   } else if (v.IsString()) {
-    stream << v.GetString();
+    // restd: with its length: a string with a NUL in it was cut off there
+    stream << std::string(v.GetString(), v.GetStringLength());
   } else if (v.IsUint()) {
     stream << v.GetUint();
   } else if (v.IsInt()) {

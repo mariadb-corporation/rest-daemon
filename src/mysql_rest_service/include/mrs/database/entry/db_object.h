@@ -48,7 +48,7 @@ namespace entry {
 struct ContentSetHasObjectDef {
   UniversalId content_set_id;
   // kind
-  uint64_t priority;
+  uint64_t priority{};
   std::string language;
   std::string class_name;
   std::string name;
@@ -69,14 +69,16 @@ struct DbObject {
   std::string name;
   std::string schema_name;
   std::string request_path;
-  EnabledType enabled;
-  ObjectType type;
-  Operation::ValueType crud_operation;
-  Format format;
+  // restd: every scalar initialized: the entry of a deleted row sets only
+  // id and deleted, and the rest was read uninitialized (UBSan)
+  EnabledType enabled{};
+  ObjectType type{};
+  Operation::ValueType crud_operation{};
+  Format format{};
   std::optional<uint64_t> items_per_page;
   std::optional<std::string> media_type;
-  bool autodetect_media_type;
-  bool requires_authentication;
+  bool autodetect_media_type{};
+  bool requires_authentication{};
   std::optional<std::string> auth_stored_procedure;
   std::optional<std::string> options;
   std::optional<std::string> metadata;
