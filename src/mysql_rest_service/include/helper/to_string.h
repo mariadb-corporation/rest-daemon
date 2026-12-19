@@ -40,6 +40,8 @@ inline const std::string &to_string(const bool b) {
   return b ? k_true : k_false;
 }
 
+// An identity overload: callers use the result while the argument lives.
+// NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter)
 inline const std::string &to_string(const std::string &value) { return value; }
 
 inline const char *to_cstr(const bool b) { return b ? "true" : "false"; }

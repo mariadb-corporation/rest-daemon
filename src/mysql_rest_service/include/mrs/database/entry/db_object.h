@@ -74,7 +74,7 @@ struct DbObject {
   EnabledType enabled{};
   ObjectType type{};
   Operation::ValueType crud_operation{};
-  Format format{};
+  Format format{formatFeed};
   std::optional<uint64_t> items_per_page;
   std::optional<std::string> media_type;
   bool autodetect_media_type{};

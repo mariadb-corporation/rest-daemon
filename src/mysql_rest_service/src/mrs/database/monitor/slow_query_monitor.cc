@@ -260,7 +260,7 @@ void SlowQueryMonitor::start() {
 void SlowQueryMonitor::stop() {
   waitable_.serialize_with_cv([this](void *, std::condition_variable &cv) {
     if (state_.exchange({k_initializing, k_running, k_idle}, k_stopped)) {
-      log_debug("SlowQueryMonitor::%s", __FUNCTION__);
+      log_debug("SlowQueryMonitor::stop");
       cv.notify_all();
     }
   });

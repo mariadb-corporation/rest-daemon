@@ -184,7 +184,8 @@ std::string encode_HS256(const std::string &secret,
   unsigned char buffer[EVP_MAX_MD_SIZE];
   unsigned int buffer_size = sizeof(buffer);
 
-  if (nullptr == HMAC(EVP_sha256(), secret.c_str(), secret.length(),
+  if (nullptr == HMAC(EVP_sha256(), secret.c_str(),
+                      static_cast<int>(secret.length()),
                       reinterpret_cast<const unsigned char *>(message.c_str()),
                       message.length(), buffer, &buffer_size)) {
     return {};

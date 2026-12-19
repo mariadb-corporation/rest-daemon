@@ -28,6 +28,7 @@
 #include "kdf_pbkdf2.h"
 
 #include <algorithm>
+#include <climits>  // INT_MAX
 #include <cstdint>  // uint8_t
 #include <cstdlib>  // std::strtol
 #include <cstring>
@@ -122,8 +123,15 @@ std::vector<uint8_t> Pbkdf2::derive(Pbkdf2::Type type, unsigned long rounds,
                                     const std::string &key) {
   const EVP_MD *func = type == Type::Sha_256 ? EVP_sha256() : EVP_sha512();
   std::vector<uint8_t> derived(EVP_MD_size(func));
-  if (1 != PKCS5_PBKDF2_HMAC(key.data(), key.size(), salt.data(), salt.size(),
-                             rounds, func, derived.capacity(),
+  // restd: OpenSSL takes the lengths as int
+  if (key.size() > INT_MAX || salt.size() > INT_MAX) {
+    throw std::invalid_argument("PKCS5_PBKDF2_HMAC: input too long");
+  }
+  if (1 != PKCS5_PBKDF2_HMAC(key.data(), static_cast<int>(key.size()),
+                             salt.data(), static_cast<int>(salt.size()),
+                             // at most kMaxRounds, below INT_MAX
+                             static_cast<int>(rounds), func,
+                             static_cast<int>(derived.size()),
                              derived.data())) {
     throw std::runtime_error("PKCS5_PBKDF2_HMAC failed");
   }

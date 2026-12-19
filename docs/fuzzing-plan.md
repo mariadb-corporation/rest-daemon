@@ -285,8 +285,21 @@ reason: `string_view` `data()`, unchecked `std::optional`, unchecked
 string-to-number conversions (`helper::to_int()`, `atoi()` without its
 undefined behaviour) and exceptions escaping destructors. Turned off: copies of
 exception types that may throw (they copy strings); `bugprone-exception-escape`
-ignores allocation failures. 184 warnings left of 269. From the unchecked
-conversions: row group security's match level, confirmed live and fixed.
+ignores allocation failures. From the unchecked conversions: row group
+security's match level, confirmed live and fixed.
+
+Then the rest, down to no warnings: `isprint()` was given negative `char`s
+(SCRAM nonce characters), `ref_buffers::operator=` returned nothing, and the
+retry after a dropped pooled connection ran a statement without a result again
+and then threw the first error anyway (it now returns; not reproducible live,
+as the pool drops a killed connection before reuse). Counters take any integer
+type instead of narrowing to `int32_t`; the lengths passed to OpenSSL are
+checked or cast. Turned off, each with the reason in `.clang-tidy`: switches
+without a default (all handle the other values after the switch), static
+objects whose constructor may throw (string constants), branches with the same
+body (all deliberate), and methods hiding a base class's (RapidJSON handlers);
+narrowing leaves out same-width signed conversions and integers to `double`.
+Still to do: the CI job.
 
 Changes from the findings, each with a regression test:
 

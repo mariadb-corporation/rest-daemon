@@ -52,11 +52,11 @@ constexpr pos_type Trace = 6;
 constexpr pos_type Connect = 7;
 constexpr pos_type Patch = 8;
 
-constexpr pos_type _LAST = Patch;
+constexpr pos_type kLast = Patch;
 
 }  // namespace Pos
 
-using Bitset = std::bitset<Pos::_LAST + 1>;
+using Bitset = std::bitset<Pos::kLast + 1>;
 
 constexpr key_type Unknown{-1};
 constexpr key_type Get{1 << Pos::Get};

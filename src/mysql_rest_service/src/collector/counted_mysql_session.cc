@@ -61,6 +61,8 @@ class GuardBoolSetFalse {
   bool &value_;
 };
 
+// X is a call expression, used as a statement.
+// NOLINTBEGIN(bugprone-macro-parentheses)
 #define CHECK_DISCONNECTION_RETURN(X)                                       \
   {                                                                         \
     GuardBoolSetFalse guard{reconnect_at_next_query_};                      \
@@ -92,10 +94,12 @@ class GuardBoolSetFalse {
           throw e;                                                          \
         }                                                                   \
         X;                                                                  \
+        return; /* restd: the retry succeeded */                            \
       }                                                                     \
       throw;                                                                \
     }                                                                       \
   }
+// NOLINTEND(bugprone-macro-parentheses)
 
 using MySQLSession = mysqlrouter::MySQLSession;
 

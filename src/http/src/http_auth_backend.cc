@@ -181,7 +181,6 @@ std::error_code HttpAuthBackendHtpasswd::authenticate(
   std::string mcf_id(mcf_line.begin() + 1, mcf_id_it);
 
   try {
-    std::string derived;
     std::string hash = hash_password(password);
     std::error_code validate_error;
 

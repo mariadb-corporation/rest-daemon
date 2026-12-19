@@ -49,7 +49,7 @@ std::string ShaCrypt::salt() {
   // 12 byte input, generate 16 byte output
   std::vector<uint8_t> out(12);
 
-  if (0 == RAND_bytes(out.data(), out.size())) {
+  if (0 == RAND_bytes(out.data(), static_cast<int>(out.size()))) {
     throw std::runtime_error("getting random bytes failed");
   }
 

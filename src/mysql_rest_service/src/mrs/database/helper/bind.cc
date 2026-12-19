@@ -185,7 +185,9 @@ bool MysqlBind::is_null(const rapidjson::Value &value) {
   return value.IsNull();
 }
 
+// An identity overload: callers use the result while the argument lives.
 const std::string &MysqlBind::to_string(const std::string &value) {
+  // NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter)
   return value;
 }
 
@@ -284,7 +286,7 @@ MYSQL_BIND *MysqlBind::allocate_bind_buffer(DataType data_type) {
       break;
 
     default:
-      fprintf(stderr, "bind->buffer_type:%i\n", (int)bind->buffer_type);
+      (void)fprintf(stderr, "bind->buffer_type:%i\n", (int)bind->buffer_type);
       assert(nullptr && "should not happen");
   }
 

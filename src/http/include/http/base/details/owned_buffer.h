@@ -76,7 +76,8 @@ class ref_buffers {
   auto begin() const { return ref_->begin(); }
   auto end() const { return ref_->end(); }
 
-  This &operator=(const This &t) { ref_ = t.ref_; }
+  // restd: returned nothing, which is undefined behaviour
+  This &operator=(const This &t) = default;
 
  private:
   T *ref_;

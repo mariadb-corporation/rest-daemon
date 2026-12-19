@@ -72,7 +72,7 @@ struct GeneratorSmallAlpha : public GeneratorBase {
   static char generate() {
     std::random_device rd;  // a seed source for the random number engine
     std::uniform_int_distribution<> distrib(smallBegin, smallEnd);
-    return distrib(rd);
+    return static_cast<char>(distrib(rd));
   }
 };
 
@@ -82,9 +82,9 @@ struct GeneratorAlpha : public GeneratorSmallAlpha {
 
   static char generate() {
     auto result = get_random_int(kNumberOfCharacters);
-    if (result < smallRange) return smallBegin + result;
+    if (result < smallRange) return static_cast<char>(smallBegin + result);
     result -= smallRange;
-    return bigBegin + result;
+    return static_cast<char>(bigBegin + result);
   }
 };
 
@@ -98,13 +98,13 @@ struct GeneratorAlphaNumeric : public GeneratorSmallAlpha {
 
   static char generate() {
     auto result = get_random_int(kNumberOfCharacters);
-    if (result < smallRange) return smallBegin + result;
+    if (result < smallRange) return static_cast<char>(smallBegin + result);
     result -= smallRange;
 
-    if (result < bigRange) return bigBegin + result;
+    if (result < bigRange) return static_cast<char>(bigBegin + result);
     result -= bigRange;
 
-    return numericBegin + result;
+    return static_cast<char>(numericBegin + result);
   }
 };
 

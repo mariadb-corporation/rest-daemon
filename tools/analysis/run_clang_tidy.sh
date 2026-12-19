@@ -79,7 +79,9 @@ fi
 # analyzer reports into a header outside the header filter when the path
 # started in our code; drop those in extra/ (RapidJSON's dtoa and Stack, read
 # 2026-12-19: false positives).
-warnings=$(grep -E ': (warning|error):' "$report" | grep -v "^$source_dir/extra/" |
+# A header reached by two paths (include/x.h, src/../include/x.h) is one.
+warnings=$(grep -E ': (warning|error):' "$report" |
+  perl -pe '1 while s{/[^/:]+/\.\./}{/}' | grep -v "^$source_dir/extra/" |
   sort -u || true)
 if [[ -z "$warnings" ]]; then
   echo "clang-tidy: no warnings"

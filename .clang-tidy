@@ -6,28 +6,60 @@
 # Turned off:
 #   bugprone-easily-swappable-parameters  every function with two parameters
 #                                         of one type
-#   cert-err58-cpp                        static objects whose constructor may
-#                                         throw (same as
-#                                         bugprone-throwing-static-initialization)
+#   bugprone-throwing-static-initialization, cert-err58-cpp
+#                                         static objects whose constructor may
+#                                         throw: string constants, maps and a
+#                                         mutex, which throw only when memory
+#                                         runs out before main()
 #   bugprone-exception-copy-constructor-throws, cert-err60-cpp
 #                                         exception types whose copy may throw:
 #                                         the types thrown copy strings, which fail
 #                                         only when memory runs out
+#   bugprone-unhandled-exception-at-new   a new without a handler for
+#                                         std::bad_alloc (see below)
+#   cert-oop54-cpp                        bugprone-unhandled-self-assignment
+#                                         also for classes without pointer
+#                                         members, whose copy is safe
+#   bugprone-branch-clone                 branches with the same body: one
+#                                         case for each value, mapped to the
+#                                         same result (all 20 it named read
+#                                         that way, none a copy-paste error)
+#   bugprone-derived-method-shadowing-base-method
+#                                         a method hiding a base class's one of
+#                                         the same name: RapidJSON's handlers
+#                                         work that way, and the update classes
+#                                         each call their own update_sql()
+#   bugprone-switch-missing-default-case  a switch on an integer without a
+#                                         default: every one handles the other
+#                                         values after the switch
 #
 # Running out of memory ends the program: bugprone-exception-escape ignores
 # the standard library's allocation failures, which a destructor or noexcept
 # function may meet like any other code.
+#
+# bugprone-narrowing-conversions leaves out a conversion to a signed type of
+# the same width (uint64_t to int64_t: sizes, counts and timeouts far below
+# the sign bit) and an integer to a floating-point number (milliseconds to
+# seconds); it still names conversions that drop bits.
 Checks: >
   -*,
   bugprone-*,
   clang-analyzer-*,
   cert-*,
   -bugprone-easily-swappable-parameters,
+  -bugprone-throwing-static-initialization,
   -cert-err58-cpp,
   -bugprone-exception-copy-constructor-throws,
-  -cert-err60-cpp
+  -cert-err60-cpp,
+  -bugprone-unhandled-exception-at-new,
+  -cert-oop54-cpp,
+  -bugprone-branch-clone,
+  -bugprone-derived-method-shadowing-base-method,
+  -bugprone-switch-missing-default-case
 HeaderFilterRegex: '/src/(mysql_rest_service|http)/'
 ExcludeHeaderFilterRegex: '/extra/'
 WarningsAsErrors: ''
 CheckOptions:
   bugprone-exception-escape.IgnoredExceptions: 'bad_alloc,bad_array_new_length,length_error'
+  bugprone-narrowing-conversions.WarnOnEquivalentBitWidth: false
+  bugprone-narrowing-conversions.WarnOnIntegerToFloatingPointNarrowingConversion: false

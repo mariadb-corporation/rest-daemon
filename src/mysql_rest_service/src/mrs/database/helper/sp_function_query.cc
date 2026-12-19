@@ -93,7 +93,6 @@ ColumnValues create_function_argument_list(
     throw std::invalid_argument(
         "Parameters must be encoded as fields in Json object.");
 
-  auto table = object->table;
   if (entry::KindType::PARAMETERS != object->kind) {
     throw std::logic_error(
         "Bad object kind for function or procedure db-object.");
@@ -188,7 +187,6 @@ ColumnValues create_function_argument_list(
     const mysqlrouter::sqlstring &user_id) {
   using namespace std::string_literals;
 
-  auto table = object->table;
   if (entry::KindType::PARAMETERS != object->kind) {
     throw std::logic_error(
         "Bad object kind for function or procedure db-object.");

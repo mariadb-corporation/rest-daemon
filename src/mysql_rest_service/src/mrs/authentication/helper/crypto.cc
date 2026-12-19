@@ -41,7 +41,7 @@ std::string crypto_hmac(const std::string &key, const std::string &data) {
   output.resize(EVP_MAX_MD_SIZE);
   unsigned int len = output.length();
 
-  if (nullptr == HMAC(EVP_sha256(), key.c_str(), key.length(),
+  if (nullptr == HMAC(EVP_sha256(), key.c_str(), static_cast<int>(key.length()),
                       reinterpret_cast<const uint8_t *>(data.c_str()),
                       data.length(), reinterpret_cast<uint8_t *>(output.data()),
                       &len))
@@ -66,7 +66,7 @@ std::string crypto_xor(const std::string &key, const std::string &data) {
       continue;
     }
 
-    result[i] = key[i] ^ data[i];
+    result[i] = static_cast<char>(key[i] ^ data[i]);
   }
 
   return result;

@@ -55,6 +55,8 @@ uint32_t Handler::check_privileges(
 
 namespace cvt {
 using std::to_string;
+// An identity overload: callers use the result while the argument lives.
+// NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter)
 const std::string &to_string(const std::string &str) { return str; }
 }  // namespace cvt
 

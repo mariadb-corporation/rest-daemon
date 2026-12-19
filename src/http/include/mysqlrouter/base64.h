@@ -163,13 +163,14 @@ class Base64Impl {
       uint32_t sextets = 0;
       for (size_t cnt = 0; cnt < max_rounds; ++cnt) {
         const uint8_t b64 = *(data_it++);
-        if (is_padding && b64 != PaddingChar) {
+        if (is_padding && b64 != static_cast<uint8_t>(PaddingChar)) {
           throw std::runtime_error("invalid char, expected padding");
         }
         const int8_t c = (inverse_alphabet[b64]);
 
         if (c == -1) {
-          if (data_left <= 4 && cnt >= 2 && b64 == PaddingChar) {
+          if (data_left <= 4 && cnt >= 2 &&
+              b64 == static_cast<uint8_t>(PaddingChar)) {
             // padding is ok at the end
             is_padding = true;
           } else {
@@ -371,9 +372,9 @@ constexpr int8_t find_pos_of_char(const alphabet_type &v, uint8_t character,
   // ensure that -1 and 255 don't overlap
   static_assert(alphabet_type().size() <= 128,
                 "alphabet MUST less <= 128 chars");
-  return (v_ndx >= v.size() ? -1
+  return (v_ndx >= v.size() ? static_cast<int8_t>(-1)
           : (v[v_ndx] == static_cast<char>(character))
-              ? static_cast<uint8_t>(v_ndx)
+              ? static_cast<int8_t>(v_ndx)
               : find_pos_of_char(v, character, v_ndx + 1));
 }
 

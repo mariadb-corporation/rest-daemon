@@ -95,7 +95,9 @@ class RestRequestHandler : public ::http::base::RequestHandler {
   static http::Error err_to_http_error(
       const mysqlrouter::MySQLSession::Error &err);
 
+  // An identity overload: callers use the result while the argument lives.
   static const http::Error &err_to_http_error(const http::Error &err) {
+    // NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter)
     return err;
   }
 
