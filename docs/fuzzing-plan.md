@@ -1,7 +1,6 @@
 # Fuzzing and attack tests (plan)
 
-Status: phases 1 to 4 are in; `json_mapper_fuzz` does not yet cover
-`check` and `merge_patch`, and the long runs are by hand (no nightly
+Status: phases 1 to 4 are in, and the long runs are by hand (no nightly
 schedule); see [Status](#status) (2026-12-18). The goal is a daemon that
 survives hostile clients: no crash, no hang, no memory error, no unbounded
 growth and no SQL built from unchecked input, whatever an HTTP client sends.
@@ -79,7 +78,7 @@ New targets, in the order an unauthenticated client can reach the code:
 | 2 | URI and routing | `http::base::Uri`, percent-decoding, the static-file path, the request router's matchers, the `Accept` and cookie parsers | a parsed URI written and parsed again is the same; a static-file path never leaves its folder |
 | 3 | Authentication | SCRAM client-first and client-final messages, JWT decode and verify, credential parsing (JSON and Basic), the auth options parser, the identity provider's JSON for OAuth2 and OIDC | no input is accepted without the key or password |
 | 4 | Filter object (`?q=`) | JSON into `filter_object_generator.cc` | the WHERE clause is one expression with balanced quoting; every value from the input is a literal or a bound parameter |
-| 5 | JSON body to SQL | the JSON mapper (`json_input`, insert, update, check, `merge_patch`) over a fixed set of object definitions; `to_sqlstring`; the converters | as 4 |
+| 5 | JSON body to SQL | the JSON mapper (`json_input`, insert, update, upsert, check) over a fixed set of object definitions (`RowMergePatch` is an empty stub that is not built); `to_sqlstring`; the converters | as 4 |
 | 6 | Helpers | media detector, response JSON template, `mysql_numeric_value`, `UniversalId::from_cstr`, the options JSON of the metadata (`parse_file_sharing_options`) | |
 
 The corpora are seeded from the suite's `.test` files and the unit tests'
@@ -209,9 +208,11 @@ Done (2026-12-16):
 - The suite fails a test in which a program wrote a sanitizer report.
 - `fuzz/`: `http_request_fuzz` (target 1, the real `ServerConnection` over a
   fake socket, `src/http/tests/server_connection_driver.h`), `uri_fuzz` (2),
-  `auth_fuzz` (3), `filter_object_fuzz` (4), `json_mapper_fuzz` (5: insert
-  and update through `JsonMappingUpdater` over a session that records the
-  statements; not yet `check` and `merge_patch`), `helpers_fuzz` (6), each
+  `auth_fuzz` (3), `filter_object_fuzz` (4), `json_mapper_fuzz` (5: insert,
+  update and upsert through `JsonMappingUpdater`, each of which runs `check`
+  on the body first, over a session that records the statements; a plain
+  object with a column of each converted type, and an owned one with an
+  owner column and an unnested to-one), `helpers_fuzz` (6), each
   with a seed corpus; the three upstream HTTP targets build again.
 - `.github/workflows/sanitizers.yml`.
 
@@ -228,7 +229,7 @@ Changes from the findings, each with a regression test:
 | The metadata logger's flush thread is started and stopped under one lock, so that two threads stopping it at once do not both join it, and a start waits for a stop in progress (ThreadSanitizer) | `src/mysql_rest_service/src/mrs/database/metadata_logger.cc` |
 | `get_type_inside_text()` reads no further than the end of a value that is only a sign, and calls a value with no digit before its exponent (`e+5`) a string, so it is quoted | `src/mysql_rest_service/src/helper/mysql_numeric_value.cc`; `test_helper_mysql_numeric_value.cc` |
 | An MRS-app sign-in that comes with the cookie of a signed-in session leaves the session's user as it is until the new account's password or proof checks out (code review) | `scram_handler.cc`, `Session::set_user()` in `session_manager.h` |
-| Connector/C does not free `MYSQL_SERVER_PUBLIC_KEY` in `mysql_close()` (3.4.11 and its main branch); only a unit test sets it | the test sets it back to NULL, which frees it (a suppression by the test's frame did not match on Linux, where the leak's stack ends in `libmariadb.so`); to report to Connector/C |
+| Connector/C 3.4 does not free `MYSQL_SERVER_PUBLIC_KEY` in `mysql_close()` (3.4.11); only a unit test sets it | the test sets it back to NULL, which frees it (a suppression by the test's frame did not match on Linux, where the leak's stack ends in `libmariadb.so`); already fixed upstream in 3.3 as CONC-889, not yet merged into 3.4: drop the workaround once vcpkg's libmariadb has it |
 | A MariaDB error the client's data causes is answered 400 with a fixed text ("Invalid value.", "Missing or NULL value.", "Duplicate or conflicting row."), not 500; the server's text is not sent, as it names schemas, tables and constraints | `err_to_http_error()` in `src/mysql_rest_service/src/mrs/rest/rest_request_handler.cc`; suite tests `json_view`, `function_item`, `response_cache`, attack tests |
 | A DELETE without a filter, or with an empty one or one with `$orderby`, is answered 400, not 500 | `handler_db_object_table.cc`, `query_rest_table_updater.cc`; attack tests |
 | A PUT of a row that does not exist, on an object without `@INSERT`, is answered 404, not 500; an error of the row lookup other than a lock timeout is no longer taken for a missing row | `query_rest_table_updater.cc`; `test_put_of_a_missing_row` |

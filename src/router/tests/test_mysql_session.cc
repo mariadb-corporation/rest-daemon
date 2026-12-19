@@ -217,8 +217,10 @@ TYPED_TEST(MysqlSessionOptionTest, set_and_get) {
     ExpectEq(opt.value(), set_value);
   }
 
-  // restd: Connector/C (3.4.11) doesn't free MYSQL_SERVER_PUBLIC_KEY in
+  // restd: Connector/C 3.4 (3.4.11) doesn't free MYSQL_SERVER_PUBLIC_KEY in
   // mysql_close(); setting it again frees the value. restd never sets it.
+  // Fixed in 3.3 as CONC-889, not yet merged into 3.4: drop this once the
+  // libmariadb from vcpkg has the fix.
   if constexpr (std::is_same_v<option_type, MySQLSession::ServerPluginKey>) {
     const auto res = sess.set_option(option_type(nullptr));
     ASSERT_TRUE(res) << res.error().message();

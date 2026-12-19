@@ -16,11 +16,15 @@
 */
 
 // The JSON body of a POST or PUT to a REST table, as JsonMappingUpdater
-// turns it into SQL (insert, update, the nested to-one and to-many rows),
-// over a fixed object with a column of each type the mapper converts
-// differently. The first byte picks insert or update, the rest is the body.
+// checks it and turns it into SQL (insert, update, upsert, the nested
+// to-one and to-many rows). The first byte picks the operation and the
+// object, the rest is the body:
+// - bit 0: update (PUT) rather than insert (POST);
+// - bit 1: with update, no current row, so an upsert inserts it;
+// - bit 2: the owned object rather than the plain one (see targets()).
 // A session that records the statements stands in for the server; for an
-// update it returns a current row.
+// update it returns a current row. (RowMergePatch is not fuzzed: it is an
+// empty stub that is not built.)
 //
 // Checked: no crash, no undefined behaviour; a rejected body is a
 // std::exception or an mrs::interface::HttpResult (a 400 for the client);
@@ -73,9 +77,14 @@ class RecordingSession : public MySQLSession {
   std::string row;  // the current row's JSON document, for an update
 };
 
-std::shared_ptr<mrs::database::entry::JsonMapping> object_metadata() {
-  const int all = TableFlag::WITH_INSERT | TableFlag::WITH_UPDATE |
-                  TableFlag::WITH_DELETE;
+using mrs::database::ObjectRowOwnership;
+using mrs::database::entry::JsonMapping;
+
+constexpr int all =
+    TableFlag::WITH_INSERT | TableFlag::WITH_UPDATE | TableFlag::WITH_DELETE;
+
+// A column of each type the mapper converts differently.
+std::shared_ptr<JsonMapping> object_metadata() {
   return JsonMappingBuilder("mrstestdb", "actor", all)
       .field("id", "actor_id", "INT", FieldFlag::PRIMARY | FieldFlag::AUTO_INC)
       .field("name", "name", "VARCHAR(45)")
@@ -102,6 +111,29 @@ std::shared_ptr<mrs::database::entry::JsonMapping> object_metadata() {
       .resolve();
 }
 
+// Rows belong to the signed-in user in their owner column; the to-one is
+// unnested, so its fields are written at the top level of the body.
+std::shared_ptr<JsonMapping> owned_object_metadata() {
+  return JsonMappingBuilder("mrstestdb", "note", all)
+      .field("id", "note_id", "INT", FieldFlag::PRIMARY | FieldFlag::AUTO_INC)
+      .field("owner", "owner_id", "BINARY(16)", FieldFlag::OWNER)
+      .field("text", "text", "VARCHAR(100)")
+      .field("hidden", "hidden", "INT", FieldFlag::WITH_NOCHECK)
+      .field_to_one("author",
+                    ViewBuilder("author", all)
+                        .field("authorId", "author_id", "INT",
+                               FieldFlag::PRIMARY | FieldFlag::AUTO_INC)
+                        .field("authorName", "name", "VARCHAR(20)"),
+                    true, {{"author_id", "author_id"}})
+      .field_to_many("tags",
+                     ViewBuilder("tag", all)
+                         .field("id", "tag_id", "INT",
+                                FieldFlag::PRIMARY | FieldFlag::AUTO_INC)
+                         .field("tag", "tag", "VARCHAR(20)"),
+                     false, {{"note_id", "note_id"}})
+      .resolve();
+}
+
 // The current row an update reads (SELECT ... FOR UPDATE).
 const char kCurrentRow[] =
     R"({"id": 1, "name": "a", "doc": {"k": 1}, "born": "2000-01-01 00:00:00",)"
@@ -109,12 +141,40 @@ const char kCurrentRow[] =
     R"( "fixed": 1, "language": {"id": 2, "name": "en"},)"
     R"( "films": [{"id": 3, "title": "t", "meta": null}]})";
 
+const char kCurrentOwnedRow[] =
+    R"({"id": 1, "owner": "MzMAAAAAAAAAAAAAAAAAAA==", "text": "a",)"
+    R"( "hidden": 1, "authorId": 2, "authorName": "b",)"
+    R"( "tags": [{"id": 3, "tag": "t"}]})";
+
+// What an input runs against: the object, the signed-in user's ownership
+// of its rows, the current row an update reads, and the primary key column.
+struct Target {
+  std::shared_ptr<JsonMapping> object;
+  ObjectRowOwnership ownership;
+  const char *current_row;
+  const char *pk_column;
+};
+
+// [0]: the plain object; [1]: the owned one.
+const Target *targets() {
+  static const auto owned = owned_object_metadata();
+  static const Target all_targets[] = {
+      {object_metadata(), {}, kCurrentRow, "actor_id"},
+      {owned,
+       ObjectRowOwnership(
+           owned, "owner_id",
+           mysqlrouter::sqlstring("0x33330000000000000000000000000000")),
+       kCurrentOwnedRow, "note_id"}};
+  return all_targets;
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   if (size < 1) return 0;
-  static const auto object = object_metadata();
   const bool update = data[0] & 1;
+  const bool upsert = data[0] & 2;
+  const Target &target = targets()[(data[0] >> 2) & 1];
   const std::string body(reinterpret_cast<const char *>(data + 1), size - 1);
 
   rapidjson::Document doc;
@@ -123,12 +183,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
 
   RecordingSession session;
   try {
-    mrs::database::dv::JsonMappingUpdater updater(object, {});
+    mrs::database::dv::JsonMappingUpdater updater(target.object,
+                                                  target.ownership);
     if (update) {
-      session.row = kCurrentRow;
+      if (!upsert) session.row = target.current_row;
       mrs::database::PrimaryKeyColumnValues pk;
-      pk["actor_id"] = mysqlrouter::sqlstring("1");
-      updater.update(&session, pk, doc, false);
+      pk[target.pk_column] = mysqlrouter::sqlstring("1");
+      updater.update(&session, pk, doc, upsert);
     } else {
       updater.insert(&session, doc);
     }
