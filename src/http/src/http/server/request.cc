@@ -35,12 +35,14 @@
 #include "http/base/uri.h"
 #include "m_string.h"  // NOLINT(build/include_subdir)
 
-std::string_view k_err_html_response_format{
+// restd: a char array, not a std::string_view: it is a printf format, which
+// must end in a NUL.
+constexpr char k_err_html_response_format[] =
     "<HTML><HEAD>\n"
     "<TITLE>%d %s</TITLE>\n"
     "</HEAD><BODY>\n"
     "<H1>%s</H1>\n"
-    "</BODY></HTML>\n"};
+    "</BODY></HTML>\n";
 
 namespace http::server {
 
@@ -82,11 +84,11 @@ void ServerRequest::send_error(StatusType status_code,
                                const std::string &status_text) {
   IOBuffer io_buffer;
   std::string &buffer = io_buffer.get();
-  buffer.resize(k_err_html_response_format.size() + 2 * status_text.length() +
+  buffer.resize(sizeof(k_err_html_response_format) + 2 * status_text.length() +
                 40);
 
   const auto size =
-      snprintf(buffer.data(), buffer.size(), k_err_html_response_format.data(),
+      snprintf(buffer.data(), buffer.size(), k_err_html_response_format,
                status_code, status_text.c_str(), status_text.c_str());
 
   assert(0 != size &&

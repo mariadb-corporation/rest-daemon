@@ -180,7 +180,10 @@ class OpenApiCreator {
   /**
    * Get Primary Key value.
    */
-  std::string primary_key() const { return *primary_key_; }
+  std::string primary_key() const {
+    // Callers check has_primary_key() first.
+    return *primary_key_;  // NOLINT(bugprone-unchecked-optional-access)
+  }
 
   /**
    * Add OpenAPI path items for MRS Funcions and Pocedure objects.
@@ -357,13 +360,21 @@ rapidjson::Value OpenApiCreator::create_parameter(std::string_view name,
   return std::move(
       rapidjson::Value(rapidjson::kObjectType)
           .AddMember("in", "path", allocator_)
-          .AddMember("name", rapidjson::Value(name.data(), allocator_),
-                     allocator_)
+          .AddMember(
+              "name",
+              rapidjson::Value(name.data(),
+                               static_cast<rapidjson::SizeType>(name.size()),
+                               allocator_),
+              allocator_)
           .AddMember("required", true, allocator_)
           .AddMember(
               "schema",
               rapidjson::Value(rapidjson::kObjectType)
-                  .AddMember("type", rapidjson::Value(type.data(), allocator_),
+                  .AddMember("type",
+                             rapidjson::Value(
+                                 type.data(),
+                                 static_cast<rapidjson::SizeType>(type.size()),
+                                 allocator_),
                              allocator_),
               allocator_));
 }

@@ -652,9 +652,11 @@ struct ChecksumHandler
 
       json_literal_nocheck_ = true;
       json_literal_include_ = true;
-      copy_.on_start_literal_object(*json_literal_field_, include_field());
+      copy_.on_start_literal_object(json_literal_field_.value_or(""),
+                                    include_field());
       if (digest_)
-        digest_->on_start_literal_object(*json_literal_field_, check_field());
+        digest_->on_start_literal_object(json_literal_field_.value_or(""),
+                                         check_field());
     } else {
       if (object_.size() == 1) {
         // root
@@ -780,9 +782,11 @@ struct ChecksumHandler
 
       json_literal_nocheck_ = true;
       json_literal_include_ = true;
-      copy_.on_start_literal_array(*json_literal_field_, include_field());
+      copy_.on_start_literal_array(json_literal_field_.value_or(""),
+                                   include_field());
       if (digest_)
-        digest_->on_start_literal_array(*json_literal_field_, check_field());
+        digest_->on_start_literal_array(json_literal_field_.value_or(""),
+                                        check_field());
     } else {
       assert(0);
     }
@@ -853,6 +857,9 @@ struct ChecksumHandler
   }
 
   const std::string &field_name() const {
+    // In a literal object, Key() sets it before each value; an array's values
+    // take on_elem(), which needs no name.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     if (json_literal_nesting_ > 0) return *json_literal_field_;
     assert(current_field_);
     return current_field_->name;

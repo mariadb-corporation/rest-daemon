@@ -79,13 +79,12 @@ bool Accepts::is_acceptable(const std::string &other_mime_type) {
                        &other_mime_subclass))
     return false;
 
-  if (mime_class_.has_value()) {
-    if (mime_class_.value() != other_mime_class.value()) return false;
-  }
+  // restd: compares the optionals, so that a type the other leaves open does
+  // not match instead of throwing std::bad_optional_access.
+  if (mime_class_.has_value() && mime_class_ != other_mime_class) return false;
 
-  if (mime_subclass_.has_value()) {
-    if (mime_subclass_.value() != other_mime_subclass.value()) return false;
-  }
+  if (mime_subclass_.has_value() && mime_subclass_ != other_mime_subclass)
+    return false;
 
   return true;
 }

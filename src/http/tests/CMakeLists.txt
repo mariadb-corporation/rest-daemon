@@ -43,6 +43,11 @@ add_googletest_file(test_uri.cc
   LIB_DEPENDS http_common
   )
 
+add_googletest_file(test_headers.cc
+  MODULE http
+  LIB_DEPENDS http_common
+  )
+
 add_googletest_file(test_base64.cc
   MODULE http
   LIB_DEPENDS http_common

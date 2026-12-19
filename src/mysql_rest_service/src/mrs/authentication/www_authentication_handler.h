@@ -66,7 +66,7 @@ class WwwAuthenticationHandler : public interface::AuthorizeHandler {
   virtual void init_session(const SessionPtr &session,
                             const Credentials &credentials) = 0;
 
-  void throw_add_www_authenticate(const char *schema);
+  [[noreturn]] void throw_add_www_authenticate(const char *schema);
 
   bool redirects(RequestContext &ctxt) const override;
   bool authorize(RequestContext &ctxt, const SessionPtr &session,

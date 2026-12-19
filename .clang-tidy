@@ -1,0 +1,21 @@
+# clang-tidy for the daemon's own code (docs/fuzzing-plan.md, phase 5.1).
+# tools/analysis/run_clang_tidy.sh runs it on src/mysql_rest_service/src and
+# src/http/src and fails on any warning: fix a warning, or silence it at its
+# line with NOLINT(<check>) and the reason.
+#
+# Turned off:
+#   bugprone-easily-swappable-parameters  every function with two parameters
+#                                         of one type
+#   cert-err58-cpp                        static objects whose constructor may
+#                                         throw (same as
+#                                         bugprone-throwing-static-initialization)
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  cert-*,
+  -bugprone-easily-swappable-parameters,
+  -cert-err58-cpp
+HeaderFilterRegex: '/src/(mysql_rest_service|http)/'
+ExcludeHeaderFilterRegex: '/extra/'
+WarningsAsErrors: ''
