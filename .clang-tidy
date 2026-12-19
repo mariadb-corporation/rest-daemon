@@ -9,13 +9,25 @@
 #   cert-err58-cpp                        static objects whose constructor may
 #                                         throw (same as
 #                                         bugprone-throwing-static-initialization)
+#   bugprone-exception-copy-constructor-throws, cert-err60-cpp
+#                                         exception types whose copy may throw:
+#                                         the types thrown copy strings, which fail
+#                                         only when memory runs out
+#
+# Running out of memory ends the program: bugprone-exception-escape ignores
+# the standard library's allocation failures, which a destructor or noexcept
+# function may meet like any other code.
 Checks: >
   -*,
   bugprone-*,
   clang-analyzer-*,
   cert-*,
   -bugprone-easily-swappable-parameters,
-  -cert-err58-cpp
+  -cert-err58-cpp,
+  -bugprone-exception-copy-constructor-throws,
+  -cert-err60-cpp
 HeaderFilterRegex: '/src/(mysql_rest_service|http)/'
 ExcludeHeaderFilterRegex: '/extra/'
 WarningsAsErrors: ''
+CheckOptions:
+  bugprone-exception-escape.IgnoredExceptions: 'bad_alloc,bad_array_new_length,length_error'

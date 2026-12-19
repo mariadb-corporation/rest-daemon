@@ -29,6 +29,7 @@
 #include "mrs/database/metadata_schema.h"
 
 #include "helper/mysql_row.h"
+#include "helper/string/from.h"
 #include "mrs/database/query_entries_audit_log.h"
 #include "mrs/database/helper/query_audit_log_maxid.h"
 
@@ -98,7 +99,7 @@ void QueryAuditLogEntries::on_row(const ResultRow &row) {
 }
 
 void QueryAuditLogEntries::on_row_count(const ResultRow &row) {
-  no_of_entries_ = atoi(row[0]);
+  no_of_entries_ = ::helper::to_int(row[0]);
 }
 
 void QueryAuditLogEntries::on_row_entries(const ResultRow &row) {

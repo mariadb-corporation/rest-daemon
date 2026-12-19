@@ -70,11 +70,11 @@ inline std::string to_string(const AuthApp &entry) {
   helper::json::SerializerToText stt;
   {
     auto obj = stt.add_object();
-    stt.member_add_value("id", "0x" + entry.id.to_string());
+    stt.member_add_value("id", std::string{"0x"}.append(entry.id.to_string()));
     {
       auto arr = stt.member_add_array("service_id");
       for (const auto &id : entry.service_ids) {
-        *arr << ("0x" + id.to_string());
+        *arr << std::string{"0x"}.append(id.to_string());
       }
     }
     stt.member_add_value("name", entry.vendor_name);
@@ -93,8 +93,9 @@ inline std::string to_string(const AuthApp &entry) {
     }
 
     if (entry.default_role_id.has_value())
-      stt.member_add_value(k_default_role_id,
-                           "0x" + entry.default_role_id.value().to_string());
+      stt.member_add_value(
+          k_default_role_id,
+          std::string{"0x"}.append(entry.default_role_id->to_string()));
     else
       stt.member_add_null_value(k_default_role_id);
   }

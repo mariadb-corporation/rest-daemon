@@ -36,6 +36,7 @@
 #include "helper/json/serializer_to_text.h"
 #include "helper/json/text_to.h"
 #include "helper/string/contains.h"
+#include "helper/string/from.h"
 #include "mrs/authentication/helper/http_result.h"
 #include "mysql/harness/utility/container/generic.h"
 
@@ -51,14 +52,8 @@ std::string as_string(const std::vector<T> &v) {
   return std::string(v.begin(), v.end());
 }
 
-int64_t as_int64(const char *s) {
-  int64_t i;
-  if (1 == sscanf(s, "%" SCNd64, &i)) {
-    return i;
-  }
-
-  return 0;
-}
+// restd: no undefined behaviour for a number that does not fit.
+int64_t as_int64(const char *s) { return ::helper::to_int<int64_t>(s); }
 
 std::string scram_pack(const ScramClientAuthContinue &data) {
   // Pack without client_proof

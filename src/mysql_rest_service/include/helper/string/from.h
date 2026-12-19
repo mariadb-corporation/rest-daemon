@@ -29,6 +29,9 @@
 #define ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_HELPER_STRING_FROM_H_
 
 #include <cstdint>
+#include <cstdlib>
+#include <limits>
+#include <type_traits>
 
 #include "helper/string/generic.h"
 
@@ -37,6 +40,19 @@ namespace helper {
 template <typename String>
 uint64_t to_uint64(const String &str) {
   return strtoull(string::cstr(str), nullptr, 10);
+}
+
+// restd: atoi() without its undefined behaviour: the integer at the start of
+// `str` (after white space, with an optional sign), 0 when there is none or
+// `str` is null, and T's nearest limit when it does not fit in T.
+template <typename T = int>
+T to_int(const char *str) {
+  static_assert(std::is_integral_v<T> && std::is_signed_v<T>);
+  if (!str) return 0;
+  const long long v = std::strtoll(str, nullptr, 10);  // saturates
+  if (v < std::numeric_limits<T>::min()) return std::numeric_limits<T>::min();
+  if (v > std::numeric_limits<T>::max()) return std::numeric_limits<T>::max();
+  return static_cast<T>(v);
 }
 
 }  // namespace helper

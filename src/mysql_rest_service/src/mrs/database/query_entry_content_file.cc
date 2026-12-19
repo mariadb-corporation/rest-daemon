@@ -61,10 +61,9 @@ void QueryEntryContentFile::on_row(const ResultRow &r) {
         r.size());
     return;
   }
-  auto data = r[1];
-  int data_length = atoi(r[0]);
-
-  result.assign(data, data_length);
+  // restd: the content's length as received, not the size column read with
+  // atoi(), which overflowed an int past 2 GB.
+  result.assign(r[1], r.get_data_size(1));
   received_ = true;
 }
 

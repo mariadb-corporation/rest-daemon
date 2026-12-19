@@ -50,6 +50,7 @@
 #include "helper/json/to_string.h"
 #include "helper/media_detector.h"
 #include "helper/mysql_numeric_value.h"
+#include "helper/string/from.h"
 #include "mrs/database/filter_object_generator.h"
 #include "mrs/database/helper/object_checksum.h"
 #include "mrs/database/helper/object_row_ownership.h"
@@ -140,7 +141,8 @@ mysqlrouter::sqlstring rest_param_to_sql_value(
     case mrs::database::entry::ColumnType::BOOLEAN: {
       auto type = get_type_inside_text(value);
       if (helper::kDataInteger == type) {
-        if (atoi(value.c_str()) > 0) return mysqlrouter::sqlstring{"true"};
+        if (::helper::to_int<int64_t>(value.c_str()) > 0)
+          return mysqlrouter::sqlstring{"true"};
         return mysqlrouter::sqlstring{"false"};
       }
       auto v = mysql_harness::make_lower(value);

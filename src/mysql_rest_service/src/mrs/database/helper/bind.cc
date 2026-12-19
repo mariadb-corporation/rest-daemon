@@ -37,6 +37,7 @@
 #include "helper/json/text_to.h"
 #include "helper/json/to_sqlstring.h"
 #include "helper/mysql_numeric_value.h"
+#include "helper/string/from.h"
 #include "mrs/http/error.h"
 
 namespace mrs {
@@ -118,7 +119,7 @@ void MysqlBind::fill_mysql_bind_impl(const std::string &value,
     auto value_type = ::helper::get_type_inside_text(value);
     switch (value_type) {
       case DataTypeInText::kDataInteger:
-        value_bool = std::atoi(value.c_str()) > 0;
+        value_bool = ::helper::to_int<int64_t>(value.c_str()) > 0;
         break;
       case DataTypeInText::kDataString: {
         if (value == "true") {

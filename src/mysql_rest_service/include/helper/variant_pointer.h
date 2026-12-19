@@ -31,6 +31,8 @@
 #include <chrono>
 #include <string>
 
+#include "helper/string/from.h"
+
 namespace helper {
 
 class VariantPointer {
@@ -42,7 +44,7 @@ class VariantPointer {
   VariantPointer(std::string *output) : type_{kTypeString}, ostring_{output} {}
   VariantPointer(int *output) : type_{kTypeInteger}, ointeger_{output} {}
   VariantPointer(std::chrono::seconds *output)
-      : type_{kTypeInteger}, oseconds_{output} {}
+      : type_{kTypeSeconds}, oseconds_{output} {}
 
   void operator=(const std::string &v) { set(v); }
   VariantPointer &operator*() { return *this; }
@@ -55,10 +57,10 @@ class VariantPointer {
         *ostring_ = v;
         break;
       case kTypeInteger:
-        *ointeger_ = atoi(v.c_str());
+        *ointeger_ = helper::to_int(v.c_str());
         break;
       case kTypeSeconds:
-        *oseconds_ = seconds(atoi(v.c_str()));
+        *oseconds_ = seconds(helper::to_int<int64_t>(v.c_str()));
         break;
     }
   }

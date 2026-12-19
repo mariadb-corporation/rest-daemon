@@ -26,6 +26,7 @@
 */
 
 #include "mrs/database/query_entry_group_row_security.h"
+#include "helper/string/from.h"
 #include "mrs/database/metadata_schema.h"
 
 namespace mrs {
@@ -55,7 +56,7 @@ void QueryEntryGroupRowSecurity::on_row(const ResultRow &row) {
 
   helper::MySQLRow mysql_row(row, metadata_, num_of_metadata_);
   auto converter = [](MatchLevel *out_ml, const char *db_value) {
-    *out_ml = static_cast<MatchLevel>(atoi(db_value));
+    *out_ml = static_cast<MatchLevel>(::helper::to_int(db_value));
   };
 
   auto &entry = row_group_security_.emplace_back();

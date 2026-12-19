@@ -280,9 +280,15 @@ Done (2026-12-16):
 - `.github/workflows/sanitizers.yml`.
 
 Phase 5.1 (2026-12-19), in progress: `.clang-tidy` and
-`tools/analysis/run_clang_tidy.sh`; the `string_view` `data()` and unchecked
-`std::optional` warnings are fixed or marked at their line with the reason
-(227 warnings left of 269).
+`tools/analysis/run_clang_tidy.sh`. Fixed or marked at their line with the
+reason: `string_view` `data()`, unchecked `std::optional`, unchecked
+string-to-number conversions (`helper::to_int()`, `atoi()` without its
+undefined behaviour) and exceptions escaping destructors. Turned off: copies of
+exception types that may throw (they copy strings); `bugprone-exception-escape`
+ignores allocation failures. 184 warnings left of 269. Open: the row group
+security's match level (`query_entry_group_row_security.cc` reads
+`match_level + 0`, 1 to 5, into `MatchLevel`, 0 to 4; to be confirmed
+live).
 
 Changes from the findings, each with a regression test:
 
@@ -303,6 +309,7 @@ Changes from the findings, each with a regression test:
 | A PUT of a row that does not exist, on an object without `@INSERT`, is answered 404, not 500; an error of the row lookup other than a lock timeout is no longer taken for a missing row | `query_rest_table_updater.cc`; `test_put_of_a_missing_row` |
 | HTTP header names and values are compared case-insensitively over their whole length; `strncasecmp()` stopped at a NUL (clang-tidy) | `compare_case_insensitive()` in `src/http/src/http/base/headers.cc`; `test_headers.cc` |
 | A script endpoint whose content-set options are NULL (the column allows it) is refused like options that are not a JSON object, instead of reading an empty `std::optional` (clang-tidy) | `handler_db_object_script.cc` |
+| `VariantPointer` for `std::chrono::seconds` (an OAuth2 token response's `expires_in`) wrote an `int` through the wrong union member (clang-tidy) | `helper/variant_pointer.h`; `test_helper_string.cc` |
 
 Noted, not changed:
 

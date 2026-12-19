@@ -25,6 +25,7 @@
 
 #include "mrs/database/helper/query_gtid_executed.h"
 
+#include "helper/string/from.h"
 #include "mysql/harness/logging/logging.h"
 
 IMPORT_LOG_FUNCTIONS()
@@ -36,7 +37,7 @@ static bool expect_single_row_bool_value(
     std::unique_ptr<mysqlrouter::MySQLSession::ResultRow> row,
     const bool default_value = false) {
   if (row->size()) {
-    return atoi((*row)[0]) > 0;
+    return ::helper::to_int((*row)[0]) > 0;
   }
 
   return default_value;

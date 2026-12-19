@@ -90,6 +90,8 @@ time_t time_from_rfc5322_fixdate(const char *date_buf) {
   char wday[4];
   char mon[4];
   char timezone_s[4];
+  // The count is checked, and each number has at most 4 digits.
+  // NOLINTNEXTLINE(bugprone-unchecked-string-to-number-conversion,cert-err34-c)
   if (8 != sscanf(date_buf, "%3s, %2u %3s %4u %2u:%2u:%2u %3s", wday,
                   &t_m.tm_mday, mon, &t_m.tm_year, &t_m.tm_hour, &t_m.tm_min,
                   &t_m.tm_sec, timezone_s)) {
