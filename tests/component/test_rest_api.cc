@@ -90,7 +90,7 @@ TEST_P(RestOpenApiTest, ensure_openapi) {
   //      GetParam().user_password, http_hostname));
 
   // walk all the bits
-  for (HttpMethod::pos_type ndx = 0; ndx < HttpMethod::Pos::_LAST; ++ndx) {
+  for (HttpMethod::pos_type ndx = 0; ndx < HttpMethod::Pos::kLast; ++ndx) {
     if (GetParam().methods.test(ndx)) {
       const auto method = 1 << ndx;
 

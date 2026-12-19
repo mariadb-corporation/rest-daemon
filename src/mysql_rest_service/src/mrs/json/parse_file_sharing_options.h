@@ -57,7 +57,7 @@ class ParseFileSharingOptions
   std::string to_string(const std::string &str) {
     try {
       return from_base64(str);
-    } catch (...) {
+    } catch (...) {  // NOLINT(bugprone-empty-catch): not base64, used as it is
     }
     return str;
   }

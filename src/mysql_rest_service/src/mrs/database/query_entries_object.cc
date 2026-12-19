@@ -154,7 +154,7 @@ void QueryEntryObjectImpl::query_entries(MySQLSession *session,
 
     v->user_ownership_field->field =
         v->get_column(v->user_ownership_field->uid);
-    if (object->user_ownership_field->field)
+    if (v->user_ownership_field->field)
       v->user_ownership_field->field->is_row_owner = true;
   }
 }

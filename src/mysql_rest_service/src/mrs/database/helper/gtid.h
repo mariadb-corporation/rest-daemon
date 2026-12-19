@@ -81,9 +81,10 @@ ValueType abs(const ValueType v1, const ValueType v2) {
   return 0;
 }
 
+// Throws std::bad_optional_access when empty, on purpose.
 template <typename ValueType>
 ValueType value(const std::optional<ValueType> &v) {
-  return v.value();
+  return v.value();  // NOLINT(bugprone-unchecked-optional-access)
 }
 
 template <typename ValueType>
@@ -219,6 +220,8 @@ class GtidRange {
       return true;
     }
 
+    // Neither is a point here, so both have an end.
+    // NOLINTBEGIN(bugprone-unchecked-optional-access)
     if (1 == static_cast<int64_t>(other.start_ - end_.value())) {
       end_ = other.end_;
       return true;
@@ -228,6 +231,7 @@ class GtidRange {
       start_ = other.start_;
       return true;
     }
+    // NOLINTEND(bugprone-unchecked-optional-access)
 
     return false;
   }

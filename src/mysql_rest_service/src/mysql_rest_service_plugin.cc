@@ -60,7 +60,7 @@
 #include "mrs/database/query_router_info.h"
 #include "mrs/database/schema_monitor.h"
 #include "mrs/database/slow_query_monitor.h"
-#include "mrs/endpoint/handler/handler_debug.cc"
+#include "mrs/endpoint/handler/handler_debug.cc"  // NOLINT(bugprone-suspicious-include)
 #include "mrs/endpoint_configuration.h"
 #include "mrs/endpoint_manager.h"
 #include "mrs/gtid_manager.h"

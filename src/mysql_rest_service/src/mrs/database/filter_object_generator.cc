@@ -377,7 +377,8 @@ void FilterObjectGenerator::parse_orderby_asof_wmember(Object object) {
 std::optional<mysqlrouter::sqlstring>
 FilterObjectGenerator::parse_complex_value(const std::string_view &column_name,
                                            Value *value) {
-  log_debug2("parse_complex_value %s", column_name.data());
+  log_debug2("parse_complex_value %.*s", static_cast<int>(column_name.size()),
+             column_name.data());
   if (!value->IsObject()) return {};
   if (value->MemberCount() != 1) return {};
 
@@ -405,8 +406,9 @@ std::optional<mysqlrouter::sqlstring>
 FilterObjectGenerator::parse_complex_operator_object(
     const std::string_view &column_name, Value *value,
     const std::string_view &complex_key) {
-  log_debug2("parse_complex_operator_object, column=%s, operator=%s",
-             column_name.data(), complex_key.data());
+  log_debug2("parse_complex_operator_object, column=%.*s, operator=%.*s",
+             static_cast<int>(column_name.size()), column_name.data(),
+             static_cast<int>(complex_key.size()), complex_key.data());
   if ("$or"s == complex_key || "$and"s == complex_key) {
     // 1) complexKey : [complexValues]
     auto result = parse_complex_values(column_name, value, complex_key);
@@ -439,7 +441,8 @@ mysqlrouter::sqlstring with_column_srid(const mysqlrouter::sqlstring &column,
 std::optional<mysqlrouter::sqlstring>
 FilterObjectGenerator::parse_simple_operator_object(
     const std::string_view &column_name, Value *object) {
-  log_debug2("parse_simple_operator_object %s", column_name.data());
+  log_debug2("parse_simple_operator_object %.*s",
+             static_cast<int>(column_name.size()), column_name.data());
   if (column_name.empty()) return {};
   if (!object->IsObject() || (object->MemberCount() != 1)) return {};
 
@@ -622,7 +625,8 @@ std::optional<mysqlrouter::sqlstring> FilterObjectGenerator::parse_match(
  */
 std::optional<mysqlrouter::sqlstring> FilterObjectGenerator::parse_direct_value(
     const std::string_view &column_name, Value *value) {
-  log_debug2("parse_direct_value %s", column_name.data());
+  log_debug2("parse_direct_value %.*s", static_cast<int>(column_name.size()),
+             column_name.data());
 
   auto [table, dfield] = resolve_field(column_name);
   mysqlrouter::sqlstring dbname =
@@ -663,7 +667,8 @@ std::optional<mysqlrouter::sqlstring>
 FilterObjectGenerator::parse_complex_values(
     const std::string_view &column_name, Value *value,
     const std::string_view &complex_key) {
-  log_debug2("parse_complex_values %s", column_name.data());
+  log_debug2("parse_complex_values %.*s", static_cast<int>(column_name.size()),
+             column_name.data());
   assert(complex_key == "$and" || complex_key == "$or");
 
   const std::string sql_operator = complex_key == "$and" ? "AND" : "OR";
@@ -732,7 +737,8 @@ bool is_valid_column_name(const std::string_view &str) {
 std::optional<mysqlrouter::sqlstring>
 FilterObjectGenerator::parse_column_object(const std::string_view &column_name,
                                            Value *value) {
-  log_debug2("parse_column_object %s", column_name.data());
+  log_debug2("parse_column_object %.*s", static_cast<int>(column_name.size()),
+             column_name.data());
   if (!is_valid_column_name(column_name)) return {};
 
   // 1) columnName : simple type
@@ -777,7 +783,7 @@ bool FilterObjectGenerator::has_asof() const { return !asof_gtid_.is_empty(); }
  */
 bool FilterObjectGenerator::parse_wmember(const std::string_view &name,
                                           Value *value) {
-  log_debug2("parse_wmember %s", name.data());
+  log_debug2("parse_wmember %.*s", static_cast<int>(name.size()), name.data());
   // 1) columnProperty
   auto result = parse_column_object(name, value);
 

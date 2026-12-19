@@ -68,6 +68,34 @@
 - `docs/fuzzing-plan.md` → resilience plan and status; `fuzz/` → fuzz targets, seed corpora, dictionaries (`fuzz/fuzz_util.h`: `MRSD_FUZZ_CHECK`, the SQL quoting oracle); `cmake/fuzzer.cmake` → `LIBFUZZER_ADD_TEST`; `src/http/tests/server_connection_driver.h` → the real `ServerConnection` over a fake socket (fuzzer and `test_server_connection.cc`); `.github/workflows/sanitizers.yml`.
 - `LICENSE` → the licensing manual in MariaDB Shell's form: one section per third-party component that is compiled in or bundled (Connector/C with dtoa, Duktape and Google Test (test-only, sources only), the GraalVM-based JIT executor library with the OpenJDK, GraalJS and tool notices, ICU, libcno/picohttpparser, OpenSSL, RapidJSON, zlib), the standard licenses they reference (Apache 2.0, GPLv2 with the Classpath Exception, LGPL 2.1, UPL 1.0) and MariaDB's written offer for source code; update it when a dependency is added, dropped or upgraded (GraalVM, zlib and OpenSSL versions are named in it). Reviewed by legal (2026-10-30).
 
+## Running the full test suite (manual)
+
+When the user asks for "the full test suite" (or "all tests"), run every step below on the checked-out tree and report one line per step: counts, duration, and each failure with its cause. Run the steps one at a time: they collide on ports, and no tree may be rebuilt while a step uses it. None of it runs in CI on its own (decided 2026-12-19: clang-tidy and the long runs stay manual; `rest-daemon-ci.yml` runs steps 1 to 4 on every PR, `sanitizers.yml` steps 1, 3, 5 and 7 only on `release/candidate` or by hand). Times are from macOS on Apple silicon, 18 cores (2026-12-19).
+
+**Once per machine:**
+- MariaDB **13** server package, for every step: MariaDB Shell's sandbox download, `export PKG=<home>/.local/share/mariadb-sandbox-server/13.2.1` (`bin/mariadbd`, `scripts/mariadb-install-db`). Not Homebrew's `mariadb` (12.3): the live-server unit tests' setup sends `SHOW BINARY LOG STATUS`, which 12.3 refuses (1064), and the suites' results are recorded on 13.
+- `mariadb-shell` on the `PATH` (26.10.2 or later; here `<dev>/mariadb-shell/build/bin`). Homebrew: `llvm` (sanitizers, libFuzzer, clang-tidy) and `mariadb-connector-c` (found by itself).
+- The functional suite's venv: `python3 -m venv venv && venv/bin/pip install -r tests/mrs/requirements.txt` (Python writes a `.gitignore` into it).
+- Build trees (`build-*` is ignored by git):
+  - `build-test`, Xcode's clang, for steps 1 to 4: `cmake -S . -B build-test -G Ninja -DCMAKE_BUILD_TYPE=Debug -DWITH_UNIT_TESTS=ON -DWITH_COMPONENT_TESTS=ON -DWITH_JIT_EXECUTOR=OFF`
+  - `build-asan`, ASan and UBSan, for steps 5 and 6: `cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=/opt/homebrew/opt/llvm/bin/clang -DCMAKE_CXX_COMPILER=/opt/homebrew/opt/llvm/bin/clang++ -DCMAKE_OSX_SYSROOT=$(xcrun --show-sdk-path) -DWITH_ASAN=ON -DWITH_UBSAN=ON -DWITH_JIT_EXECUTOR=OFF`
+  - `build-fuzz`, for step 7: as `build-asan`, but `-DWITH_UNIT_TESTS=ON -DWITH_FUZZERS=ON -DMRSD_FUZZ_SECONDS=60` instead of the two sanitizer options (`WITH_FUZZERS` turns them on itself; 60 s per target is the sanitizer workflow's default). Builds in about 1½ min.
+  - `CMAKE_OSX_SYSROOT` is needed with Homebrew's LLVM whenever its config names an SDK that is not installed (`MacOSX27.sdk` on 2026-12-19): without it, every compile fails.
+
+**Each time:** `cmake --build build-test -j 18 && cmake --build build-asan -j 18` (and `build-fuzz` for step 7), then:
+
+| # | Step | Command (from the repository root) | Time | Expected |
+|---|---|---|---|---|
+| 1 | Unit and component tests | `ctest --test-dir build-test -j 12 -LE fuzz` | 15 s | all pass, except `routertest_component_mrs_config` (`RouterMrsConfig.id_mismatch`) until it is fixed: since #32 restd sends a `SET @@SESSION.sql_mode` its mock server does not answer |
+| 2 | Live-server unit tests | `RUN_WITH_LIVE_MYSQLD=1 MARIADB_PACKAGE_DIR=$PKG build-test/runtime_output_directory/routertest_mrs_plugin --gtest_filter='DatabaseQuery*.*:JsonMapping*.*:-DatabaseQueryPut.special_types:DatabaseQueryPost.special_types'` | 3 min | 102 of 102 (the two `special_types` cases are the JSON-columns open point) |
+| 3 | MRS functional suite | `MRSD_BUILD=$PWD/build-test MARIADB_PACKAGE_DIR=$PKG venv/bin/python -m pytest tests/mrs -q -n 4` | 13 min | 114 passed, 7 skipped, 5 xfailed. `-n 8` takes 9½ min but sometimes crashes a `mariadbd` (exit -11): re-run that test alone with `-k <name>` |
+| 4 | Smoke test | `MRSD_BUILD=$PWD/build-test MARIADB_PACKAGE_DIR=$PKG MYSQLSH=$(command -v mariadb-shell) tools/smoke/run_smoke.sh <scratch>/smoke` | 20 s | exit 0, ending `OK (one registered instance)` |
+| 5 | Attack tests | `PATH="$PKG/bin:$PATH" MRSD_BUILD=$PWD/build-asan python3 tests/attack/run_tests.py` | 7½ min | 1250 passed. The sandbox takes the first `mariadbd` on the `PATH`. `test_changes.py::test_global_options_under_load` once missed its 504 in a full run and passed on re-runs: re-run a failure alone with `-k <name>` before reading it as a regression. Never on a plain Debug build: the memory bound fails from `test_exhaustion.py` on |
+| 6 | clang-tidy | `tools/analysis/run_clang_tidy.sh build-asan` | 30 s | `clang-tidy: no warnings`; any warning is fixed or marked at its line with `NOLINT(<check>)` and the reason |
+| 7 | Fuzz targets | `ctest --test-dir build-fuzz -L fuzz -j 9` | 1 min | 9 of 9 pass (all nine targets at once, 60 s each). A failing input lands in `artifacts/<target>/` of the target's build folder; see the README's Fuzzing paragraph |
+
+**Long runs, only when asked:** step 5 with `ATTACK_EXAMPLES=3000`; step 7 with `-DMRSD_FUZZ_SECONDS=1800 -DMRSD_FUZZ_JOBS=2` in `build-fuzz` and fewer targets at once (`-j 4`); a ThreadSanitizer tree (`-DWITH_TSAN=ON` instead of ASan/UBSan, with `TSAN_OPTIONS=suppressions=$PWD/tests/sanitizers/tsan.supp` for steps 3 and 5; not yet run on this Mac).
+
 ## Gotchas / things not to repeat
 
 - **Commits:** only after the user has reviewed and approved the changes (also amends, history rewrites, pushes); a "yes" to a fix approves the edit, not a commit. Check the current branch first: the user switches the working tree. No `Co-Authored-By` (or any Claude) trailer. Messages describe the change only: no test counts, VM names or other details of the dev environment.

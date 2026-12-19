@@ -97,10 +97,11 @@ bool HttpRequestRouter::RouteDirectMatcher::UrlPathKey::operator<(
   // if 'other' has more elements
   for (auto i = this->path_elements.size(); i < other.path_elements.size();
        i++) {
+    const auto &element = other.path_elements[i];
     // std::nullopt means optional so it's a match
-    if (!other.path_elements[i]) continue;
+    if (!element) continue;
     // if there is trailing slash the last element will be empty
-    if (other.path_elements[i]->empty() && this->allow_trailing_slash) continue;
+    if (element->empty() && this->allow_trailing_slash) continue;
 
     // matching elements are equal but we have less elements so we are <
     return true;

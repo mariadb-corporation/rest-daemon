@@ -161,6 +161,16 @@ entries are in `tests/mrs/disabled.def` and `tests/mrs/known_failures.def`.
   unchanged; like every auth app, this is only available over HTTPS. MRS
   accepted SCRAM only. Suite tests `authentication_mrs_password_post_jwt`
   and `authentication_mrs_password_get_cookie`.
+- **Row group security compares levels as its match level says.** For an
+  object with row group security (`mrs_rest_object_row_group_security`), a
+  user reads the rows of the groups whose level in the hierarchy is higher
+  than, equal to or higher than, equal to, equal to or lower than, or lower
+  than the configured level, as `match_level` names it. MRS read the ENUM's
+  index, which counts from 1, as the match level, which counts from 0, so
+  each level compared as the next one did and `LOWER` failed with 500. A user
+  in no group reads the rows of no group (MRS answered 500); a match level
+  restd does not know lets no group's rows through and is logged. Attack test
+  `test_row_groups.py`.
 
 ## Test-suite only
 

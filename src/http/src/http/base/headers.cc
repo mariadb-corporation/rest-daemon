@@ -31,13 +31,21 @@
 #include <utility>
 
 #include "http/base/headers.h"
-#include "m_string.h"  // NOLINT(build/include_subdir)
 
 namespace http::base {
 
+namespace {
+char ascii_lower(char c) {
+  return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+}  // namespace
+
 bool compare_case_insensitive(const std::string &l, const std::string_view &r) {
-  if (l.length() != r.length()) return false;
-  return 0 == native_strncasecmp(l.c_str(), r.data(), l.length());
+  // restd: compares every byte; strncasecmp() stopped at a NUL, and a view
+  // need not end in one.
+  return std::equal(l.begin(), l.end(), r.begin(), r.end(), [](char a, char b) {
+    return ascii_lower(a) == ascii_lower(b);
+  });
 }
 
 Headers::Headers() = default;

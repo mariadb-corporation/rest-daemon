@@ -28,8 +28,10 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "helper/string/contains.h"
+#include "helper/string/from.h"
 #include "helper/string/hex.h"
 #include "helper/string/trim.h"
+#include "helper/variant_pointer.h"
 #include "mrs/database/entry/auth_user.h"
 
 using helper::string::hex;
@@ -197,3 +199,32 @@ TEST_P(TrimStringTrimSuite, basic) {
 INSTANTIATE_TEST_SUITE_P(Instantation, TrimStringTrimSuite,
                          testing::Values(test_make<helper::trim>,
                                          helper::make_trim));
+
+TEST(helper_string, to_int) {
+  EXPECT_EQ(0, helper::to_int(nullptr));
+  EXPECT_EQ(0, helper::to_int(""));
+  EXPECT_EQ(0, helper::to_int("abc"));
+  EXPECT_EQ(12, helper::to_int("12abc"));
+  EXPECT_EQ(12, helper::to_int("  +12"));
+  EXPECT_EQ(-12, helper::to_int("-12"));
+  EXPECT_EQ(INT32_MAX, helper::to_int("99999999999999999999"));
+  EXPECT_EQ(INT32_MIN, helper::to_int("-99999999999999999999"));
+  EXPECT_EQ(INT64_MAX, helper::to_int<int64_t>("99999999999999999999"));
+  EXPECT_EQ(int64_t{4294967296}, helper::to_int<int64_t>("4294967296"));
+}
+
+TEST(helper_variant_pointer, seconds) {
+  std::chrono::seconds s{-1};
+  helper::VariantPointer p{&s};
+  p = "3600";
+  EXPECT_EQ(std::chrono::seconds{3600}, s);
+  p = "-5";
+  EXPECT_EQ(std::chrono::seconds{-5}, s);
+}
+
+TEST(helper_variant_pointer, integer) {
+  int i{-1};
+  helper::VariantPointer p{&i};
+  p = "42";
+  EXPECT_EQ(42, i);
+}

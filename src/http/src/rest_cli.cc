@@ -213,7 +213,7 @@ int RestClientFrontend::run() {
     throw FrontendError("URI is required");
   }
 
-  http::base::Uri u{rest_args.at(0)};
+  http::base::Uri u{rest_args.front()};
 
   if (u.get_scheme().empty()) {
     throw FrontendError("scheme required in URI");
@@ -302,6 +302,9 @@ int main(int argc, char **argv) {
     return frontend.run();
   } catch (const FrontendError &e) {
     std::cerr << e.what() << std::endl;
+    return -1;
+  } catch (const std::exception &e) {
+    std::cerr << "error: " << e.what() << std::endl;
     return -1;
   }
 }

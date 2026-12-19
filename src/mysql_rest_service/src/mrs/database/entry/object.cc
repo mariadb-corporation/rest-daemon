@@ -33,7 +33,7 @@ namespace entry {
 
 std::string Table::as_graphql(int depth, bool extended) const {
   std::string r;
-  auto indent = std::string(depth * 2, ' ');
+  auto indent = std::string(static_cast<size_t>(depth) * 2, ' ');
   r += "{\n";
 
   foreach_field<bool>(

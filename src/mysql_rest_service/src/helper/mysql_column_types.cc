@@ -31,6 +31,7 @@
 #include <map>
 #include <string_view>
 
+#include "helper/string/from.h"
 #include "mrsd/compat_client.h"  // charset_mbmaxlen
 #include "mysql/harness/string_utils.h"
 
@@ -270,7 +271,7 @@ ColumnType from_mysql_txt_column_type(const char *t) {
 
   auto num = strstr(t, "(");
   if (num) {
-    result.length = atoi(++num);
+    result.length = helper::to_int(++num);
   }
 
   if (result.type_mysql == MYSQL_TYPE_BIT &&

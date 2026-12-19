@@ -417,7 +417,7 @@ void RestApiComponentTest::fetch_and_validate_schema_and_resource(
       << http_server.get_full_output()
       << http_server.get_logfile_content("", "", 500);
 
-  for (HttpMethod::pos_type ndx = 0; ndx < HttpMethod::Pos::_LAST; ++ndx) {
+  for (HttpMethod::pos_type ndx = 0; ndx < HttpMethod::Pos::kLast; ++ndx) {
     if (test_params.methods.test(ndx)) {
       const auto method = 1 << ndx;
 

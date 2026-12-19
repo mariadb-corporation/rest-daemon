@@ -29,6 +29,7 @@
 
 #include <limits>
 
+#include "helper/string/from.h"
 #include "mysql/harness/logging/logging.h"
 #include "mysqlrouter/base64.h"
 
@@ -152,7 +153,7 @@ bool JsonTemplateNest::push_row_impl(const ResultRow &values,
         if (!columns[idx].is_bound) {
           value = ((*value != 0) ? "true" : "false");
         } else {
-          value = atoi(value) ? "true" : "false";
+          value = ::helper::to_int(value) ? "true" : "false";
         }
         serializer_.member_add_value(columns[idx].name, value, type_json);
       } break;

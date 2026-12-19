@@ -127,7 +127,6 @@ class HTTP_CLIENT_EXPORT Connection : public http::base::Connection<IOLayer> {
                              std::string{msg->method.data, msg->method.size});
 
     http::base::Headers input_headers;
-    const auto path = cno::to_string(msg->path);
     cno::Sequence<const cno_header_t> sequence{msg->headers, msg->headers_len};
 
     for (const auto &header : sequence) {

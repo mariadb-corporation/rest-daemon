@@ -80,7 +80,11 @@ class ObjectRowOwnership {
         m_row_groups(row_groups),
         m_user_groups(user_groups) {}
 
-  const mysqlrouter::sqlstring &owner_user_id() const { return *m_user_id; }
+  // Set whenever enabled(): HandlerDbObjectTable::row_ownership_info() answers
+  // 401 to a request without a user id on an object with enforced ownership.
+  const mysqlrouter::sqlstring &owner_user_id() const {
+    return *m_user_id;  // NOLINT(bugprone-unchecked-optional-access)
+  }
 
   const std::string &owner_column_name() const { return m_owner_column_name; }
 

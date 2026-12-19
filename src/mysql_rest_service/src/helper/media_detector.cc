@@ -43,11 +43,14 @@ MediaType MediaDetector::detect(const std::string &value) {
     bool match = true;
     for (auto entry : media.second) {
       for (uint32_t i = 0; i < entry.value.length(); ++i) {
-        int index = entry.offset < 0 ? value.length() - entry.offset -
-                                           entry.value.length() + i
-                                     : entry.offset + i;
+        const auto length = static_cast<int64_t>(value.length());
+        const int64_t index =
+            entry.offset < 0
+                ? length - entry.offset -
+                      static_cast<int64_t>(entry.value.length()) + i
+                : entry.offset + i;
 
-        if (index >= (int)value.length() || index < 0) {
+        if (index >= length || index < 0) {
           match = false;
           break;
         }

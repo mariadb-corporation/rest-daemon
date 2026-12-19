@@ -56,8 +56,8 @@ namespace http {
 namespace server {
 
 constexpr uint64_t kDefaultMaxHttpConnections{1024};
-constexpr uint64_t kDefaultMaxRequestBodySize{16 * 1024 * 1024};
-constexpr uint64_t kDefaultMaxResponseBodySize{16 * 1024 * 1024};
+constexpr uint64_t kDefaultMaxRequestBodySize{uint64_t{16} * 1024 * 1024};
+constexpr uint64_t kDefaultMaxResponseBodySize{uint64_t{16} * 1024 * 1024};
 constexpr uint64_t kMaxHttpConnectionsUpperBound{100000};
 constexpr uint64_t kMaxBodySizeUpperBound{2147483648ULL};
 

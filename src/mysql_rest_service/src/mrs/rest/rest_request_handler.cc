@@ -55,8 +55,8 @@ bool _match_glob(const std::string &pat, size_t ppos, const std::string &str,
   size_t send = str.length();
   // we allow the string to be matched up to the \0
   while (ppos < pend && spos <= send) {
-    int sc = str[spos];
-    int pc = pat[ppos];
+    char sc = str[spos];
+    char pc = pat[ppos];
     switch (pc) {
       case '*':
         // skip multiple consecutive *

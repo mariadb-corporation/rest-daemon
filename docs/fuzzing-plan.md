@@ -183,12 +183,74 @@ run in parallel, which none of the plugins do.
 - A finding becomes a fix, a regression test (a suite or unit test) and, for a
   fuzz target, a corpus input that is kept.
 
-## Phase 5: later
+## Phase 5: static analysis, the script-engine bridge, a hostile server
 
-- Static analysis (clang-tidy or CodeQL).
-- The bridge to the script engine (after the V8 decision, `docs/v8-plan.md`).
-- A hostile MariaDB server (bad result sets). The server is trusted, so this
-  comes last.
+Three parts, in this order: static analysis now, the hostile server after it,
+and the bridge to the script engine once the engine is decided.
+
+### 5.1 Static analysis with clang-tidy
+
+clang-tidy, not CodeQL (decided 2026-12-19): it runs locally on the build's
+`compile_commands.json`, in about 30 seconds for the daemon's code.
+
+- **Scope:** the daemon's own code: `src/mysql_rest_service/src`,
+  `src/http/src` and the headers under those two trees. Not the upstream
+  harness, router and protocol libraries, not `extra/`, not the tests. The JIT
+  executor plugin comes in with the V8 work (5.2).
+- **Checks:** `bugprone-*`, `clang-analyzer-*` and `cert-*`, without
+  `bugprone-easily-swappable-parameters` and `cert-err58-cpp`, in a
+  `.clang-tidy` at the root. A check found to be all noise is turned off there,
+  with the reason in a comment.
+- **Running it:** `tools/analysis/run_clang_tidy.sh <build>` runs
+  `run-clang-tidy` over the build's compile commands, limited to the scope, and
+  fails on any warning. On macOS it passes the SDK
+  (`-isysroot $(xcrun --show-sdk-path)`): Homebrew's clang reads the SDK from
+  its config file, which clang-tidy does not read, and without the SDK every
+  file fails on the C++ library's headers. Headers in `extra/` (RapidJSON) are
+  excluded explicitly: the analyzer reports into them even with a header
+  filter.
+- **Triage:** every warning is fixed, or silenced at its line with
+  `NOLINT(<check>)` and a reason. There is no baseline file: the tree stays at
+  zero warnings. A fix that changes behaviour gets a regression test, as with
+  the fuzzers' findings.
+- **Not in CI** (decided 2026-12-19): it stays a manual run, like the long
+  fuzz and attack runs, as it would add minutes to every CI run. Run it before
+  a change to the daemon's code is merged.
+
+The first run (LLVM 22.1.8, 2026-12-19) gave 269 warnings, none of them a
+compile error. To read first:
+
+| Check | Count | Why |
+|---|---|---|
+| `bugprone-suspicious-stringview-data-usage` | 12 | a `string_view`'s `data()` passed on as a C string: the NUL handling that the injection tests already touched (`filter_object_generator.cc`, `http/base/headers.cc`, `http/server/request.cc`) |
+| `bugprone-unchecked-optional-access` | 24 | `std::optional` read without a check (`json_input.h`, `www_authentication_handler.cc`, `http_request_router.cc`) |
+| `bugprone-unchecked-string-to-number-conversion` | 15 | `atoi`-style conversions that take garbage as 0 |
+| `bugprone-exception-escape` | 17 | an exception out of a destructor, a `noexcept` function or a thread's entry: `std::terminate` |
+| `bugprone-exception-copy-constructor-throws` | 13 | exception types whose copy can throw |
+| `clang-analyzer-*` | 5 | all in RapidJSON's headers (`dtoa.h`, `stack.h`): read them, then exclude `extra/` |
+
+Most of the rest is volume: `bugprone-narrowing-conversions` (57),
+`bugprone-throwing-static-initialization` (37), `bugprone-branch-clone` (22),
+`bugprone-derived-method-shadowing-base-method` (17). Each is fixed, silenced
+per line, or turned off after a look at a sample.
+
+### 5.2 The bridge to the script engine
+
+Waits for the V8 decision (`docs/v8-plan.md`, PR #7). Then: a fuzz target for
+what crosses the bridge (the arguments of `Session.runSql` and the other
+callbacks, the conversion of a script's result to JSON), the JIT executor
+plugin in the clang-tidy scope, and attack tests on a content set with
+scripts.
+
+### 5.3 A hostile MariaDB server
+
+The server is trusted, so this comes last. What to check: result sets that do
+not match the metadata (fewer or more columns, other types, a NULL in a key,
+a value over the bind buffer, invalid UTF-8, an id of the wrong length), a
+connection closed in the middle of a result, and a server that answers very
+slowly. Upstream's `mysql_server_mock` (`src/mock_server`, still built) serves
+scripted answers over the classic protocol and is the likely vehicle; details
+when this part starts.
 
 ## Order
 
@@ -197,6 +259,8 @@ run in parallel, which none of the plugins do.
 3. Phase 3: protocol abuse and the authentication state machine.
 4. Phase 4.
 5. Fuzz targets 5 and 6, the rest of phase 3.
+6. Phase 5: clang-tidy (5.1), then the hostile server (5.3); the bridge (5.2)
+   once the script engine is decided.
 
 ## Status
 
@@ -216,6 +280,28 @@ Done (2026-12-16):
   with a seed corpus; the three upstream HTTP targets build again.
 - `.github/workflows/sanitizers.yml`.
 
+Phase 5.1 (2026-12-19), in progress: `.clang-tidy` and
+`tools/analysis/run_clang_tidy.sh`. Fixed or marked at their line with the
+reason: `string_view` `data()`, unchecked `std::optional`, unchecked
+string-to-number conversions (`helper::to_int()`, `atoi()` without its
+undefined behaviour) and exceptions escaping destructors. Turned off: copies of
+exception types that may throw (they copy strings); `bugprone-exception-escape`
+ignores allocation failures. From the unchecked conversions: row group
+security's match level, confirmed live and fixed.
+
+Then the rest, down to no warnings: `isprint()` was given negative `char`s
+(SCRAM nonce characters), `ref_buffers::operator=` returned nothing, and the
+retry after a dropped pooled connection ran a statement without a result again
+and then threw the first error anyway (it now returns; not reproducible live,
+as the pool drops a killed connection before reuse). Counters take any integer
+type instead of narrowing to `int32_t`; the lengths passed to OpenSSL are
+checked or cast. Turned off, each with the reason in `.clang-tidy`: switches
+without a default (all handle the other values after the switch), static
+objects whose constructor may throw (string constants), branches with the same
+body (all deliberate), and methods hiding a base class's (RapidJSON handlers);
+narrowing leaves out same-width signed conversions and integers to `double`.
+Not in CI: it stays a manual run.
+
 Changes from the findings, each with a regression test:
 
 | Change | Where |
@@ -233,6 +319,11 @@ Changes from the findings, each with a regression test:
 | A MariaDB error the client's data causes is answered 400 with a fixed text ("Invalid value.", "Missing or NULL value.", "Duplicate or conflicting row."), not 500; the server's text is not sent, as it names schemas, tables and constraints | `err_to_http_error()` in `src/mysql_rest_service/src/mrs/rest/rest_request_handler.cc`; suite tests `json_view`, `function_item`, `response_cache`, attack tests |
 | A DELETE without a filter, or with an empty one or one with `$orderby`, is answered 400, not 500 | `handler_db_object_table.cc`, `query_rest_table_updater.cc`; attack tests |
 | A PUT of a row that does not exist, on an object without `@INSERT`, is answered 404, not 500; an error of the row lookup other than a lock timeout is no longer taken for a missing row | `query_rest_table_updater.cc`; `test_put_of_a_missing_row` |
+| HTTP header names and values are compared case-insensitively over their whole length; `strncasecmp()` stopped at a NUL (clang-tidy) | `compare_case_insensitive()` in `src/http/src/http/base/headers.cc`; `test_headers.cc` |
+| A script endpoint whose content-set options are NULL (the column allows it) is refused like options that are not a JSON object, instead of reading an empty `std::optional` (clang-tidy) | `handler_db_object_script.cc` |
+| `VariantPointer` for `std::chrono::seconds` (an OAuth2 token response's `expires_in`) wrote an `int` through the wrong union member (clang-tidy) | `helper/variant_pointer.h`; `test_helper_string.cc` |
+| Row group security maps `match_level` by its name; it read the ENUM's index, which counts from 1, as `MatchLevel`, which counts from 0. An unknown level lets no group's rows through; the operator map is `const` (clang-tidy) | `query_entry_group_row_security.cc`, `query_rest_table.cc`; `test_row_groups.py` |
+| Row group security for a user in no group writes `IN (NULL)`, not `IN ()`, which was 500 | `query_rest_table.cc`; `test_row_groups.py` |
 
 Noted, not changed:
 

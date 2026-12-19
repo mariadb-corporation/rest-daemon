@@ -121,9 +121,11 @@ class HandlerDbObjectScript::Impl {
                             m_owner->entry_->request_path);
     }
 
+    // restd: the options column may be NULL, which is refused like options
+    // that are not a JSON object.
+    const auto &options = m_owner->entry_->content_set_def->options;
     rapidjson::Document doc;
-    doc.Parse((*m_owner->entry_->content_set_def->options).data(),
-              (*m_owner->entry_->content_set_def->options).size());
+    if (options.has_value()) doc.Parse(options->data(), options->size());
     if (!doc.IsObject()) {
       throw http::Error(
           HttpStatusCode::InternalError,
@@ -301,9 +303,12 @@ HttpResult HandlerDbObjectScript::handle_script(
         }
       });
 
+      // Impl::update() refuses an entry without it.
+      const auto &cset_def =
+          *entry_->content_set_def;  // NOLINT(bugprone-unchecked-optional-access)
       auto result = context->get()->execute(
-          m_impl->entry_script(), entry_->content_set_def->class_name,
-          entry_->content_set_def->name, parameters, timeout, result_type,
+          m_impl->entry_script(), cset_def.class_name, cset_def.name,
+          parameters, timeout, result_type,
           {// Get Session Callback
            [&, this](
                bool read_only) -> std::shared_ptr<jit_executor::db::ISession> {

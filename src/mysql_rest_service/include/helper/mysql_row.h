@@ -43,6 +43,7 @@
 
 #include "helper/mysql_time.h"
 #include "helper/optional.h"
+#include "helper/string/from.h"
 
 namespace helper {
 
@@ -217,7 +218,7 @@ class MySQLRow {
       return;
     }
 
-    *out_value = atoi(in_value);
+    *out_value = helper::to_int(in_value);
   }
 
   // restd: metadata ids are `BINARY(16)` in schema 4 and `UUID` in schema 5;
@@ -261,7 +262,7 @@ class MySQLRow {
   void convert([[maybe_unused]] unsigned field_index, int32_t *out_value,
                const char *in_value) {
     if (in_value)
-      *out_value = atoi(in_value);
+      *out_value = helper::to_int<int32_t>(in_value);
     else
       *out_value = 0;
   }

@@ -65,7 +65,7 @@ using StringOption = mysql_harness::StringOption;
 #define GET_OPTION_CHECKED(option, section, name, value)                       \
   static_assert(                                                               \
       mysql_harness::str_in_collection(http_backend_supported_options, name)); \
-  option = get_option(section, name, value);
+  (option) = get_option(section, name, value);
 namespace {
 class HtpasswdPluginConfig : public mysql_harness::BasePluginConfig {
  public:

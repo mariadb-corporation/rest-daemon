@@ -28,6 +28,7 @@
 #include "mrs/database/query_state.h"
 #include "mrs/database/metadata_schema.h"
 
+#include "helper/string/from.h"
 #include "mrs/database/helper/query_audit_log_maxid.h"
 
 namespace mrs {
@@ -48,7 +49,7 @@ void QueryState::on_row(const ResultRow &r) {
 
   if (r.size() < 2) return;
   has_rows_ = true;
-  new_state.service_enabled = atoi(r[0]) > 0;
+  new_state.service_enabled = ::helper::to_int(r[0]) > 0;
 
   if (r[1]) new_state.data = r[1];
 

@@ -64,8 +64,8 @@ FetchedFile PersistentDataContentFile::fetch_file(
     MySQLSession ctxts_sql_session) {
   if (response_cache_) {
     auto cached_entry = response_cache_->lookup_file(entry_->id);
-    if (cached_entry) {
-      return {cached_entry->data, cached_entry->media_type.value()};
+    if (cached_entry && cached_entry->media_type) {
+      return {cached_entry->data, *cached_entry->media_type};
     }
   }
 

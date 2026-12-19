@@ -113,9 +113,10 @@ struct GeneratorNonceCharacters : public helper::GeneratorBase {
   static std::vector<char> get_prinatable_characters() {
     std::vector<char> result;
 
-    for (int ch = std::numeric_limits<char>::min();
-         ch <= std::numeric_limits<char>::max(); ch++) {
-      if (isprint(ch) && ch != ',') result.push_back(ch);
+    // restd: isprint() takes the values of unsigned char (or EOF); a negative
+    // char is undefined behaviour.
+    for (int ch = 0; ch <= std::numeric_limits<unsigned char>::max(); ch++) {
+      if (isprint(ch) && ch != ',') result.push_back(static_cast<char>(ch));
     }
 
     return result;
@@ -123,7 +124,8 @@ struct GeneratorNonceCharacters : public helper::GeneratorBase {
 
   static char generate() {
     static std::vector<char> printable_characters = get_prinatable_characters();
-    return printable_characters[get_random_int(printable_characters.size())];
+    return printable_characters[get_random_int(
+        static_cast<int>(printable_characters.size()))];
   }
 };
 

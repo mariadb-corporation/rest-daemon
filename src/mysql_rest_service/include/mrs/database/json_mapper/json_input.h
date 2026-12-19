@@ -65,11 +65,11 @@ class JSONInputObject : public JSONInput {
   struct MemberReference {
     MemberReference() {}
 
-    std::string_view new_name() const { return (*new_)->name.GetString(); }
-    std::string_view old_name() const { return (*old_)->name.GetString(); }
-
+    // Callers check has_new() and has_old() first.
+    // NOLINTBEGIN(bugprone-unchecked-optional-access)
     const rapidjson::Value &new_value() const { return (*new_)->value; }
     const rapidjson::Value &old_value() const { return (*old_)->value; }
+    // NOLINTEND(bugprone-unchecked-optional-access)
 
     bool has_new() const {
       return new_.has_value() &&

@@ -124,7 +124,7 @@ class ServerConnection : public http::base::Connection<Socket> {
     }
 
     if (!result.content_length.has_value()) {
-      result.content_length = *parsed;
+      result.content_length = parsed;
     } else if (*result.content_length != *parsed) {
       result.invalid_content_length = true;
     }
@@ -225,7 +225,7 @@ class ServerConnection : public http::base::Connection<Socket> {
     // is out of range for the shift and for the allowed-methods bitset
     // (undefined behaviour); such a request gets 501 like a method that isn't
     // allowed.
-    const bool known_method = method_pos <= base::method::Pos::_LAST;
+    const bool known_method = method_pos <= base::method::Pos::kLast;
     const auto method_key =
         known_method ? static_cast<base::method::key_type>(1 << method_pos)
                      : base::method::key_type{0};

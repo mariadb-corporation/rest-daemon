@@ -25,8 +25,8 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifndef _MYSQL_REST_SERVICE_INCLUDE_HELPER_SQLSTRING_UTILS_H_
-#define _MYSQL_REST_SERVICE_INCLUDE_HELPER_SQLSTRING_UTILS_H_
+#ifndef MYSQL_REST_SERVICE_INCLUDE_HELPER_SQLSTRING_UTILS_H_
+#define MYSQL_REST_SERVICE_INCLUDE_HELPER_SQLSTRING_UTILS_H_
 
 #include <string>
 #include "mrs/endpoint/handler/helper/utilities.h"
@@ -69,4 +69,4 @@ inline mysqlrouter::sqlstring get_sql_formatted(const rapidjson::Value &value,
 
 }  // namespace helper
 
-#endif /* _MYSQL_REST_SERVICE_INCLUDE_HELPER_SQLSTRING_UTILS_H_ */
+#endif /* MYSQL_REST_SERVICE_INCLUDE_HELPER_SQLSTRING_UTILS_H_ */

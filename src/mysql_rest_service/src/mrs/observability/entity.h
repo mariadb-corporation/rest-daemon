@@ -31,6 +31,8 @@
 #include <atomic>
 #include <cassert>
 #include <shared_mutex>
+#include <string>
+#include <type_traits>
 
 namespace mrs {
 namespace observability {
@@ -60,9 +62,13 @@ class EntityWithId : public Entity {
 template <uint64_t counter_id>
 class EntityCounter : public EntityWithId<counter_id> {
  public:
-  static void increment(int32_t inc = 1) {
+  // restd: any integer type, without narrowing it first; a negative value
+  // decrements (unsigned arithmetic wraps)
+  template <typename T = int>
+  static void increment(T inc = 1) {
+    static_assert(std::is_integral_v<T>);
     auto lock = std::shared_lock<std::shared_mutex>(Common::mutex);
-    value_ += inc;
+    value_ += static_cast<uint64_t>(inc);
   }
 
   EntityCounter(const std::string &name) : name_{name} {}
@@ -92,9 +98,11 @@ class EntityAverageInt : public EntityCounter<counter_id> {
   using Parent = EntityCounter<counter_id>;
   using Parent::EntityCounter;
 
-  static void increment(int32_t inc = 1) {
+  template <typename T = int>
+  static void increment(T inc = 1) {
+    static_assert(std::is_integral_v<T>);
     auto lock = std::shared_lock<std::shared_mutex>(Common::mutex);
-    Parent::value_ += inc;
+    Parent::value_ += static_cast<uint64_t>(inc);
     ++count_;
   }
 
