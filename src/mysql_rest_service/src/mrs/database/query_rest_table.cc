@@ -53,6 +53,19 @@ namespace database {
 using sqlstring = mysqlrouter::sqlstring;
 using MySQLSession = mysqlrouter::MySQLSession;
 
+namespace {
+
+// restd: the user's groups for `IN (...)`; NULL, which matches no group, when
+// the user is in none (an empty list made `IN ()`, which is no SQL).
+sqlstring group_ids(const std::set<entry::UniversalId> &ids) {
+  if (ids.empty()) return sqlstring{"NULL"};
+  sqlstring result{"?"};
+  result << ids;
+  return result;
+}
+
+}  // namespace
+
 QueryRestTable::QueryRestTable(const JsonTemplateFactory *factory,
                                bool encode_bigints_as_strings,
                                bool include_links,
@@ -128,7 +141,9 @@ void QueryRestTable::on_row(const ResultRow &r) {
 const sqlstring &QueryRestTable::build_where(
     const ObjectRowOwnership &row_ownership) {
   using MatchLevel = RowGroupOwnership::MatchLevel;
-  static std::map<MatchLevel, sqlstring> operations{
+  // restd: const and read with at(): operator[] added a missing level to the
+  // map, which every request thread shares.
+  static const std::map<MatchLevel, sqlstring> operations{
       {MatchLevel::kHigher, ">"},
       {MatchLevel::kEqualOrHigher, ">="},
       {MatchLevel::kEqual, "="},
@@ -192,9 +207,9 @@ const sqlstring &QueryRestTable::build_where(
     where_.reset(query.c_str());
 
     for (auto &group : row_ownership.row_groups()) {
-      where_ << group.row_group_ownership_column << row_ownership.user_groups()
-             << group.hierarhy_id << group.hierarhy_id
-             << operations[group.match] << group.level;
+      where_ << group.row_group_ownership_column
+             << group_ids(row_ownership.user_groups()) << group.hierarhy_id
+             << group.hierarhy_id << operations.at(group.match) << group.level;
     }
 
     for (auto &group : row_ownership.row_groups()) {
@@ -237,9 +252,9 @@ const sqlstring &QueryRestTable::build_where(
   where_ << row_ownership.owner_column_name() << row_ownership.owner_user_id();
 
   for (auto &group : row_ownership.row_groups()) {
-    where_ << group.row_group_ownership_column << row_ownership.user_groups()
-           << group.hierarhy_id << group.hierarhy_id << operations[group.match]
-           << group.level;
+    where_ << group.row_group_ownership_column
+           << group_ids(row_ownership.user_groups()) << group.hierarhy_id
+           << group.hierarhy_id << operations.at(group.match) << group.level;
   }
 
   where_ << user_ownership_column;
@@ -255,7 +270,9 @@ const sqlstring &QueryRestTable::build_where(
     const std::vector<RowGroupOwnership> &row_groups,
     const std::set<UniversalId> &user_groups) {
   using MatchLevel = RowGroupOwnership::MatchLevel;
-  static std::map<MatchLevel, sqlstring> operations{
+  // restd: const and read with at(): operator[] added a missing level to the
+  // map, which every request thread shares.
+  static const std::map<MatchLevel, sqlstring> operations{
       {MatchLevel::kHigher, ">"},
       {MatchLevel::kEqualOrHigher, ">="},
       {MatchLevel::kEqual, "="},
@@ -319,9 +336,9 @@ const sqlstring &QueryRestTable::build_where(
     where_.reset(query.c_str());
 
     for (auto &group : row_groups) {
-      where_ << group.row_group_ownership_column << user_groups
+      where_ << group.row_group_ownership_column << group_ids(user_groups)
              << group.hierarhy_id << group.hierarhy_id
-             << operations[group.match] << group.level;
+             << operations.at(group.match) << group.level;
     }
 
     for (auto &group : row_groups) {
@@ -364,9 +381,9 @@ const sqlstring &QueryRestTable::build_where(
   where_ << user_ownership_column << to_sqlstring(*user_id);
 
   for (auto &group : row_groups) {
-    where_ << group.row_group_ownership_column << user_groups
-           << group.hierarhy_id << group.hierarhy_id << operations[group.match]
-           << group.level;
+    where_ << group.row_group_ownership_column << group_ids(user_groups)
+           << group.hierarhy_id << group.hierarhy_id
+           << operations.at(group.match) << group.level;
   }
 
   where_ << user_ownership_column;

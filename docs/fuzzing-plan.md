@@ -285,10 +285,8 @@ reason: `string_view` `data()`, unchecked `std::optional`, unchecked
 string-to-number conversions (`helper::to_int()`, `atoi()` without its
 undefined behaviour) and exceptions escaping destructors. Turned off: copies of
 exception types that may throw (they copy strings); `bugprone-exception-escape`
-ignores allocation failures. 184 warnings left of 269. Open: the row group
-security's match level (`query_entry_group_row_security.cc` reads
-`match_level + 0`, 1 to 5, into `MatchLevel`, 0 to 4; to be confirmed
-live).
+ignores allocation failures. 184 warnings left of 269. From the unchecked
+conversions: row group security's match level, confirmed live and fixed.
 
 Changes from the findings, each with a regression test:
 
@@ -310,6 +308,8 @@ Changes from the findings, each with a regression test:
 | HTTP header names and values are compared case-insensitively over their whole length; `strncasecmp()` stopped at a NUL (clang-tidy) | `compare_case_insensitive()` in `src/http/src/http/base/headers.cc`; `test_headers.cc` |
 | A script endpoint whose content-set options are NULL (the column allows it) is refused like options that are not a JSON object, instead of reading an empty `std::optional` (clang-tidy) | `handler_db_object_script.cc` |
 | `VariantPointer` for `std::chrono::seconds` (an OAuth2 token response's `expires_in`) wrote an `int` through the wrong union member (clang-tidy) | `helper/variant_pointer.h`; `test_helper_string.cc` |
+| Row group security maps `match_level` by its name; it read the ENUM's index, which counts from 1, as `MatchLevel`, which counts from 0. An unknown level lets no group's rows through; the operator map is `const` (clang-tidy) | `query_entry_group_row_security.cc`, `query_rest_table.cc`; `test_row_groups.py` |
+| Row group security for a user in no group writes `IN (NULL)`, not `IN ()`, which was 500 | `query_rest_table.cc`; `test_row_groups.py` |
 
 Noted, not changed:
 
