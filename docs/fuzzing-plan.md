@@ -190,8 +190,8 @@ and the bridge to the script engine once the engine is decided.
 
 ### 5.1 Static analysis with clang-tidy
 
-clang-tidy, not CodeQL (decided 2026-12-19): it runs locally and in CI on
-the build's `compile_commands.json`, in about 30 seconds for the daemon's code.
+clang-tidy, not CodeQL (decided 2026-12-19): it runs locally on the build's
+`compile_commands.json`, in about 30 seconds for the daemon's code.
 
 - **Scope:** the daemon's own code: `src/mysql_rest_service/src`,
   `src/http/src` and the headers under those two trees. Not the upstream
@@ -213,8 +213,9 @@ the build's `compile_commands.json`, in about 30 seconds for the daemon's code.
   `NOLINT(<check>)` and a reason. There is no baseline file: the tree stays at
   zero warnings. A fix that changes behaviour gets a regression test, as with
   the fuzzers' findings.
-- **CI:** a `clang-tidy` job in `sanitizers.yml` (Linux, LLVM's clang-tidy,
-  configured the same way as the sanitizer leg), uploading the report.
+- **Not in CI** (decided 2026-12-19): it stays a manual run, like the long
+  fuzz and attack runs, as it would add minutes to every CI run. Run it before
+  a change to the daemon's code is merged.
 
 The first run (LLVM 22.1.8, 2026-12-19) gave 269 warnings, none of them a
 compile error. To read first:
@@ -299,7 +300,7 @@ without a default (all handle the other values after the switch), static
 objects whose constructor may throw (string constants), branches with the same
 body (all deliberate), and methods hiding a base class's (RapidJSON handlers);
 narrowing leaves out same-width signed conversions and integers to `double`.
-Still to do: the CI job.
+Not in CI: it stays a manual run.
 
 Changes from the findings, each with a regression test:
 
