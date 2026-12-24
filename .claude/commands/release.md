@@ -1,6 +1,6 @@
 ---
-description: Run the mariadb-restd release end to end -- version bump, release/candidate build and verification, publish. Usage: /release [--official] [--dry-run] [--help]
-argument-hint: "[--official] [--dry-run] [--help]"
+description: Run the mariadb-restd release end to end -- version bump, release/candidate build and verification, publish. Usage: /release [--official] [--dry-run] [--notes FILE] [--help]
+argument-hint: "[--official] [--dry-run] [--notes FILE] [--help]"
 ---
 
 # Release Command
@@ -31,22 +31,25 @@ Parse `$ARGUMENTS`:
 |---|---|---|
 | `--official` | publish with `prerelease=false` | pre-release (`prerelease=true`) |
 | `--dry-run` | publish with `dry_run=true`: assembled and checked, nothing released | off |
+| `--notes FILE` | publish with the Markdown in `FILE` as `notes`: it goes into the release notes before their install section (for example a `## Changes since <v>` section); the file must exist and not be empty | no notes of its own |
 | `--help` | print the help below and stop | — |
 
 With `--help`, print the block below exactly as written and stop. Run
 nothing, not even `preflight`, and ignore any other flag given with it. If
 there is any other unknown argument, stop and print the usage line,
-`Usage: /release [--official] [--dry-run] [--help]`. Before step 1, print the
+`Usage: /release [--official] [--dry-run] [--notes FILE] [--help]`. Before step 1, print the
 mode in effect, for example: `Mode: pre-release, real publish`.
 
 ```
-/release [--official] [--dry-run] [--help]
+/release [--official] [--dry-run] [--notes FILE] [--help]
 
 Takes mariadb-restd from "main is ready" to a published GitHub release.
 
   --official   publish an official release (default: pre-release)
   --dry-run    run everything, but publish-release assembles and checks
                the release without creating it (default: off)
+  --notes FILE Markdown placed in the release notes before the install
+               section, such as a "## Changes since <v>" section
   --help       show this help
 
 Steps, in order. Each one checks first and does only what is missing, so
@@ -301,7 +304,8 @@ marker artifact.
    is about to be sent:
    - the exact `gh workflow run publish-release.yml …` inputs: `run_id`,
      `prerelease`, `dry_run=false` (`tag` is left blank, so it is
-     `v<VERSION>` at the build's commit);
+     `v<VERSION>` at the build's commit), and with `--notes` the file
+     passed as `notes` and its headings;
    - the release it creates: tag `v<v>`, title `mariadb-restd <v>`,
      pre-release or official, at the Rest-Daemon-Release run's commit, with
      the five packages, `SHA256SUMS`, `install.sh` and `install.ps1`;
@@ -331,8 +335,12 @@ marker artifact.
 
    ```
    gh workflow run publish-release.yml -R mariadb-corporation/rest-daemon --ref main \
-       -f run_id=<BUILD> -f prerelease=<true unless --official> -f dry_run=<true if --dry-run>
+       -f run_id=<BUILD> -f prerelease=<true unless --official> -f dry_run=<true if --dry-run> \
+       [-F notes=@<FILE>]      # only with --notes
    ```
+
+   A re-publish of a release that exists writes its notes again: without
+   `--notes`, a notes section it was published with is gone.
 
    Report the inputs given. For a real publish they must be exactly the ones
    the user confirmed. If anything changed since, for example main moved or
@@ -350,7 +358,8 @@ marker artifact.
      giving the URL, the pre-release flag and the asset count (eight: five
      packages, `SHA256SUMS`, `install.sh` and `install.ps1`; six for a build
      from before the installers, which the run warns about).
-   - **Dry run:** the `dry-run-assets-<BUILD>` artifact on the run. State
+   - **Dry run:** the `dry-run-assets-<BUILD>` artifact on the run, which
+     holds the rendered notes as `release-notes.md`. State
      plainly that nothing was published. Running `/release` again without
      `--dry-run` publishes the same build, because every earlier step is
      `skipped` or reused.
@@ -369,7 +378,7 @@ read on its own. Use one row per item, and `—` when a step had nothing to do:
 | release/candidate | old → new SHA, or unchanged |
 | Build | Rest-Daemon-Release run, link, whether it was reused or new, its two environment approvals (`/release`, by hand, or not needed), and the macOS signing marker with its Team ID |
 | Verification | Verify Packages run, link, marker artifact |
-| Publish | Publish Release run, link, the inputs given (prerelease, dry_run); for a real publish, the user's confirmation |
+| Publish | Publish Release run, link, the inputs given (prerelease, dry_run, notes file); for a real publish, the user's confirmation |
 | Result | release URL, pre-release flag and asset count, or "dry run, nothing published" with the assets artifact |
 | Deadlines | when the build's artifacts expire, when relevant |
 | Runs cancelled | any, with the reason |
