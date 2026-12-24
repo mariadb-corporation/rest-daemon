@@ -330,11 +330,10 @@ SaslResult ScramHandler::client_response(RequestContext &ctxt, Session *session,
 
   const auto authe_message = session_data->scram->get_auth_message();
 
-  auto client_sig = crypto_hmac(session_data->ksi.stored_key, authe_message);
-  auto client_key = crypto_xor(client_sig, auth_continue.client_proof);
-  auto stored_key_from_client = crypto_sha256(client_key);
-
-  if (stored_key_from_client != session_data->ksi.stored_key)
+  // restd: the proof must be exactly as long as the client signature, and the
+  // stored keys are compared in constant time (crypto_scram_proof_matches)
+  if (!crypto_scram_proof_matches(session_data->ksi.stored_key, authe_message,
+                                  auth_continue.client_proof))
     return SaslResult(get_problem_description(HttpStatusCode::Unauthorized));
 
   // copied, not moved: a replay of this message passes the proof again and

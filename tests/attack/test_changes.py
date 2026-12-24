@@ -177,6 +177,26 @@ def print_errors(d, load):
         print(f"{count:6} {line}")
 
 
+def print_timeout_log(d, start=0):
+    """The daemon's log lines on the query timeout since offset start: the
+    timeout it configured, the KILLs it sent or failed to send, and errors
+    (with MRSD_LOG_LEVEL=debug also each configure)."""
+    if not d.log_path.exists():
+        return
+    with open(d.log_path, encoding="utf-8", errors="replace") as log:
+        log.seek(start)
+        lines = [line.rstrip() for line in log
+                 if "sqlQueryTimeout" in line or "killing" in line
+                 or "Error killing" in line or "query killed" in line
+                 or "route turn" in line or " ERROR " in line
+                 or "WARNING" in line]
+    kills = [line for line in lines if "SQL time out, killing" in line]
+    others = [line for line in lines if line not in kills]
+    print(f"{len(kills)} KILLs sent, the last: {kills[-3:]}")
+    for line in others[-40:]:
+        print(line)
+
+
 def wait_until(predicate, message, timeout=CHANGE_TIMEOUT):
     deadline = time.monotonic() + timeout
     while not predicate():
@@ -417,16 +437,33 @@ def test_global_options_under_load(daemon, db):
     original = db.run_sql(f"SELECT data FROM {M}.config WHERE id = 1").fetch_one()[0]
     load_requests = [r for r in CHURN_LOAD if not r[1].startswith("/churn/")]
     load_requests += [SLOW_CALL, ("POST", "/svc/attack/echo", {"v": "x"})]
+    log_start = daemon.log_path.stat().st_size if daemon.log_path.exists() else 0
+
+    def slow_call_gets(want, message):
+        """Waits until the slow call gets want; on a time out, says what it
+        got and what the daemon logged on the timeout meanwhile."""
+        seen = collections.Counter()
+
+        def probe():
+            got = status(daemon, *SLOW_CALL)
+            seen[got] += 1
+            return got == want
+
+        try:
+            wait_until(probe, message)
+        except AssertionError:
+            print_timeout_log(daemon, log_start)
+            raise AssertionError(f"timed out waiting for {message}: the slow call got "
+                                 f"{dict(seen)}; load {load.summary()}") from None
+
     try:
         with Load(daemon, load_requests) as load:
-            for _ in range(2):
+            for round_ in range(2):
                 db.run_sql(GLOBAL_OPTIONS)
-                wait_until(lambda: status(daemon, *SLOW_CALL) == 504,
-                           "the short timeout to be applied")
+                slow_call_gets(504, f"the short timeout to be applied (round {round_ + 1})")
                 time.sleep(0.5)
                 db.run_sql(f"UPDATE {M}.config SET data = ? WHERE id = 1", [original])
-                wait_until(lambda: status(daemon, *SLOW_CALL) == 200,
-                           "the timeout to be reset")
+                slow_call_gets(200, f"the timeout to be reset (round {round_ + 1})")
                 time.sleep(0.5)
     finally:
         db.run_sql(f"UPDATE {M}.config SET data = ? WHERE id = 1", [original])

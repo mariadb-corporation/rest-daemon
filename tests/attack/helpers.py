@@ -114,12 +114,15 @@ SEED_SQL = [
     " CONTENT SET /static CONTENT 'inner' AUTHENTICATION NOT REQUIRED",
     # Resource exhaustion (test_exhaustion.py): a million rows, made by the
     # SEQUENCE engine, on a service of their own, so that the OpenAPI tests
-    # of /svc never page through them
+    # of /svc never page through them. Its queries get 30 s, not the default
+    # 2 s: several reads of every row at once take longer than that on a
+    # sanitizer build, and their timeout is not what the tests are about.
     "CREATE VIEW attack.many AS SELECT seq AS id, CONCAT('row-', seq) AS label"
     " FROM attack.seq_1_to_1000000",
     "CREATE OR REPLACE REST SERVICE /heavy PUBLISHED",
     "CREATE OR REPLACE REST SCHEMA /attack ON SERVICE /heavy FROM `attack`"
-    " AUTHENTICATION NOT REQUIRED",
+    " AUTHENTICATION NOT REQUIRED"
+    " OPTIONS {\"sqlQuery\": {\"timeout\": 30000}}",
     "CREATE OR REPLACE REST VIEW /many ON SERVICE /heavy SCHEMA /attack"
     " AS `attack`.`many` { id: id @KEY, label: label }"
     " AUTHENTICATION NOT REQUIRED",
