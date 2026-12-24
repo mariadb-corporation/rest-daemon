@@ -269,7 +269,10 @@ assembles and checks everything without creating a release; `prerelease`
 keeps it out of `/releases/latest/`. The packages are self-contained, so a
 release is the five packages and their checksums, plus the build commit's
 `install.sh` and `install.ps1` as a record (users run the ones on `main`); its
-notes give the install commands, with the tag pinned for a pre-release.
+notes give the install commands, with the tag pinned for a pre-release, and
+`notes` puts Markdown of its own before them, such as the changes of the
+release (`gh workflow run publish-release.yml ... -F notes=@changes.md`; a
+re-publish without it drops that part).
 
 **The whole procedure** (version bump PR, moving `release/candidate` and
 starting the signed build, the build's two approvals, verification, publish) is the Claude Code command `/release`
