@@ -48,6 +48,12 @@ std::string crypto_scram_stored_key(const char *password,
                                     uint64_t iterations);
 // restd: compares in a time that doesn't depend on where they differ
 bool crypto_equal(const std::string &a, const std::string &b);
+// restd: whether a SCRAM-SHA-256 ClientProof proves the password whose
+// StoredKey is `stored_key`, for `auth_message`: the proof must be as long as
+// the ClientSignature (crypto_xor() takes inputs of any length)
+bool crypto_scram_proof_matches(const std::string &stored_key,
+                                const std::string &auth_message,
+                                const std::string &client_proof);
 
 }  // namespace authentication
 }  // namespace mrs

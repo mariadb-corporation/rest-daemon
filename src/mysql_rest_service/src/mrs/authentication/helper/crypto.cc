@@ -127,5 +127,21 @@ bool crypto_equal(const std::string &a, const std::string &b) {
          0 == CRYPTO_memcmp(a.data(), b.data(), a.length());
 }
 
+bool crypto_scram_proof_matches(const std::string &stored_key,
+                                const std::string &auth_message,
+                                const std::string &client_proof) {
+  if (stored_key.empty()) return false;
+
+  const auto client_signature = crypto_hmac(stored_key, auth_message);
+  // a shorter proof would leave the ClientSignature's last bytes as they are
+  // in the ClientKey, which matches when those bytes of the proof are zero
+  if (client_signature.empty() ||
+      client_proof.length() != client_signature.length())
+    return false;
+
+  const auto client_key = crypto_xor(client_signature, client_proof);
+  return crypto_equal(crypto_sha256(client_key), stored_key);
+}
+
 }  // namespace authentication
 }  // namespace mrs

@@ -161,6 +161,12 @@ entries are in `tests/mrs/disabled.def` and `tests/mrs/known_failures.def`.
   unchanged; like every auth app, this is only available over HTTPS. MRS
   accepted SCRAM only. Suite tests `authentication_mrs_password_post_jwt`
   and `authentication_mrs_password_get_cookie`.
+- **A SCRAM proof must be as long as the client signature.** The
+  `clientProof` of the final SCRAM message must have exactly the 32 bytes of
+  SCRAM-SHA-256's client signature; a shorter or longer one is refused with
+  401. MRS took a proof of any length and left the signature's bytes past its
+  end as they were, so a valid proof without its last byte was accepted when
+  that byte was zero. Unit test `MrsScramProof.a_proof_of_another_length_does_not`.
 - **Row group security compares levels as its match level says.** For an
   object with row group security (`mrs_rest_object_row_group_security`), a
   user reads the rows of the groups whose level in the hierarchy is higher

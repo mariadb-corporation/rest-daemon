@@ -363,7 +363,10 @@ rate limits change. Changed by it: the sign-in requests of one session run
 one at a time (`Session::sign_in_mutex`, held by `RequestContext` until the
 answer), as parallel SCRAM messages on one session raced on its exchange
 state; a JWT whose `user_id` or `iss` is not 32 hex digits is refused
-instead of answered with 500. Noted by it, not changed:
+instead of answered with 500; a SCRAM proof must be exactly as long as the
+client signature (`crypto_scram_proof_matches()`): a valid proof without its
+last byte was accepted when that byte was zero, which `test_wrong_proofs`
+sends and hit once in 256 runs. Noted by it, not changed:
 
 - Every first message of a sign-in creates a session, signed in or not,
   kept for `session.expiration` (15 minutes by default) with no limit on
