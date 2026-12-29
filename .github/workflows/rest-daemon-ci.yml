@@ -18,6 +18,11 @@ on:
         type: boolean
         required: false
         default: true
+      hosted_runner:
+        description: 'Run on a hosted runner with the latest shell release, as for a fork pull request'
+        type: boolean
+        required: false
+        default: false
   workflow_call:
     inputs:
       test:
@@ -25,17 +30,26 @@ on:
         type: boolean
         required: false
         default: true
+      hosted_runner:
+        description: 'Run on a hosted runner with the latest shell release, as for a fork pull request'
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   ensure-runner:
       # A PR tagged [bypass-ci] skips every build step, so there is no point
       # spinning the self-hosted runner up for it.
-      if: ${{ !contains(github.event.pull_request.title, '[bypass-ci]') }}
+      # A run on the hosted runner (hosted_runner) does not need it either.
+      if: ${{ !contains(github.event.pull_request.title, '[bypass-ci]') && !inputs.hosted_runner }}
       uses: ./.github/workflows/devtools-ci-start.yml
       secrets: inherit
 
   build:
-    name: Rest-Daemon-CI-Verification
+    # Not the check to require: a skipped job counts as passed for a required
+    # check, and this one is skipped when the runner failed to start. The
+    # verify job at the end is the check to require.
+    name: Build and Test
 
     needs: ensure-runner
 
@@ -48,7 +62,7 @@ jobs:
     # The runner is chosen before the steps' `if:` are evaluated, so the paths
     # that never start the VM have to land on a hosted runner here, or the job
     # waits for a self-hosted runner that isn't coming.
-    runs-on: ${{ (github.event.pull_request.head.repo.fork || contains(github.event.pull_request.title, '[bypass-ci]')) && 'ubuntu-latest' || 'self-hosted' }}
+    runs-on: ${{ (github.event.pull_request.head.repo.fork || inputs.hosted_runner || contains(github.event.pull_request.title, '[bypass-ci]')) && 'ubuntu-latest' || 'self-hosted' }}
 
     env:
       BUILD_DIR: build
@@ -201,10 +215,34 @@ jobs:
       # 5. SETUP THE TEST ENVIRONMENT
       # =============================
       # The suites that need a server and the shell take them from
-      # ~/.cache/ci, so they run on the self-hosted runner only.
+      # ~/.cache/ci. The self-hosted runner keeps there the server package of
+      # the weekly server build and the shell built from mariadb-shell's main.
+      # A hosted runner (a fork pull request, or hosted_runner) has neither,
+      # so it takes the newest mariadb-shell release (prereleases included):
+      # its Linux x86-64 shell package and the newest sandbox server package
+      # it carries, placed where the next step looks. The release lags behind
+      # main, so a change that needs an unreleased shell fails there.
+      - name: Download MariaDB Shell and a MariaDB Server (hosted runner)
+        if: env.RUN_TESTS == 'true' && steps.build.outcome == 'success' && runner.environment != 'self-hosted'
+        run: |
+          set -euo pipefail
+          repo=mariadb-corporation/mariadb-shell
+          tag=$(gh release list -R "$repo" --limit 1 --json tagName --jq '.[0].tagName')
+          echo "MariaDB Shell release: $tag"
+          mkdir -p ~/.cache/ci && cd ~/.cache/ci
+          gh release download "$tag" -R "$repo" \
+            -p 'mariadb-shell-*-linux-glibc*-x86-64bit.tar.gz' \
+            -p 'mariadb-*-linux-glibc*-x86-64bit-sandbox.tar.gz'
+          server=$(printf '%s\n' mariadb-*-x86-64bit-sandbox.tar.gz | sort -V | tail -n 1)
+          echo "MariaDB Server package: $server"
+          tar -xzf "$server"
+          rm -f mariadb-*-x86-64bit-sandbox.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+
       - name: Setup test environment
         id: testenv
-        if: env.RUN_TESTS == 'true' && steps.build.outcome == 'success' && runner.environment == 'self-hosted'
+        if: env.RUN_TESTS == 'true' && steps.build.outcome == 'success'
         run: |
           set -euo pipefail
 
@@ -273,3 +311,33 @@ jobs:
             mrs-suite.xml
           if-no-files-found: warn
           retention-days: 7
+
+  # ==========================================================================
+  # THE CHECK TO REQUIRE
+  #
+  # GitHub counts a skipped job as passed for a required check, and the build
+  # above is skipped whenever ensure-runner fails (otherwise it would wait for
+  # a runner that is not coming), so it cannot be the required check itself: a
+  # run whose runner failed to start would let the pull request be merged
+  # untested. This job runs whatever happened before it, unless the run was
+  # cancelled, on a hosted runner, and passes only if the build passed. The
+  # build runs, and passes without steps, for a [bypass-ci] pull request, and
+  # builds and tests on a hosted runner for one from a fork.
+  # ==========================================================================
+  verify:
+    name: Rest-Daemon-CI-Verification
+    needs: [ ensure-runner, build ]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Check The Build Result
+        env:
+          ENSURE_RUNNER: ${{ needs.ensure-runner.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "ensure-runner: $ENSURE_RUNNER, build: $BUILD"
+          if [ "$BUILD" != success ]; then
+            echo "::error::The build did not pass (build: $BUILD; ensure-runner: $ENSURE_RUNNER). Re-run the failed jobs once the cause is fixed."
+            exit 1
+          fi
