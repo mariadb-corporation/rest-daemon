@@ -163,6 +163,18 @@ TEST_F(ReplicationSelectorTest, an_old_primary_that_returns_is_not_used) {
   EXPECT_EQ("", reason_of(sut_, kNode1));
 }
 
+// the daemon started while the primary didn't answer
+TEST_F(ReplicationSelectorTest, an_old_primary_gives_the_writes_back) {
+  set(primary("0-1-7", 0), down(), down());
+  ASSERT_EQ(kNode1, sut_.snapshot()->writer);
+
+  sut_.update(kNode3, replica("0-2-20"), {});
+  sut_.update(kNode2, primary("0-2-20", 1), {});
+  EXPECT_EQ(kNode2, sut_.snapshot()->writer);
+  EXPECT_THAT(reason_of(sut_, kNode1), HasSubstr("second primary"));
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode3));
+}
+
 TEST_F(ReplicationSelectorTest, follows_a_promotion) {
   set(primary(), replica(), replica());
 

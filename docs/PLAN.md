@@ -817,9 +817,14 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
       (Sequence numbers decide, as everywhere: an old primary with unreplicated writes
       of its own can look newer. Then the one with replicas wins, or nobody.)
   - The monitor hands each polled position to the `$asof` cache (`GtidManager`), so a
-    node that lost transactions isn't trusted for `gtid.cache.refreshRate`. The wait
-    for a GTID now asks `Slave_running`, not `Slaves_running`: a replica that is
-    stopped or has lost its primary moves the read on at once.
+    node that lost transactions isn't trusted for `gtid.cache.refreshRate`.
+  - Review: a writer that no node replicates from gives the writes to a primary that
+    has replicas (an old primary that was chosen while the primary didn't answer).
+    Two things the polls can't tell, now requirements for the docs of M7.2: a replica
+    is `read_only` (one that isn't, with its replication stopped or broken, answers as
+    a primary does), and it uses the default replication connection (`Slave_running`
+    says nothing of a named one; such a replica takes reads only when no other
+    replicates. The wait of `$asof` counts named connections too).
   - `failover_sync_reads` and `failover_discover_nodes` are refused with `replication`.
   - A write refused by `read_only` (1290) is a 503, in every mode: it was a 500.
   - Unit tests: `ReplicationSelectorTest*`, `ReplicationMonitorTest*`.

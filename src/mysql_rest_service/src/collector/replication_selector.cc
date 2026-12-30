@@ -136,7 +136,18 @@ void ReplicationSelector::choose() {
   // The writer stays while it is a primary. A new one is chosen once every
   // node has answered or failed to: the first primary to answer may be an
   // old one.
-  if (writer_ && !find(*writer_)->is_primary()) writer_.reset();
+  // And it gives way to a primary that has replicas when it has none
+  // itself: then it is an old primary that got the writes while the
+  // primary didn't answer.
+  if (writer_) {
+    const auto &writer = *find(*writer_);
+    const bool has_rival = std::any_of(
+        entries_.begin(), entries_.end(), [&writer](const Entry &e) {
+          return &e != &writer && e.for_writes && e.is_primary() &&
+                 e.status->replicas > 0 && writer.status->replicas == 0;
+        });
+    if (!writer.is_primary() || has_rival) writer_.reset();
+  }
   if (!writer_ && snapshot->complete) {
     if (const auto *writer = choose_writer()) writer_ = writer->node;
   }

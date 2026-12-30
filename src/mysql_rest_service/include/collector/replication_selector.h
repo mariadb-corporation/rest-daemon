@@ -36,8 +36,9 @@ namespace collector {
  * Writes go to the primary: the node of the read-write list that is not
  * read-only and replicates from nobody. It stays the writer while it is one:
  * a second such node, an old primary that came back, is an error and not
- * used. Without a writer the primary with the most replicas takes the
- * writes, then the one with the newest position, then the first in the
+ * used; unless that one has replicas and the writer has none, then the
+ * writes move there. Without a writer the primary with the most replicas takes
+ * the writes, then the one with the newest position, then the first in the
  * list; but not one that nobody replicates from and that lacks transactions
  * another node has: that is an old primary, too.
  *
@@ -46,6 +47,11 @@ namespace collector {
  * the writer.
  *
  * What the rules take for granted:
+ * - A replica is read-only. One that is not, and whose replication is
+ *   stopped or broken, answers a poll as a primary does.
+ * - A replica uses the default replication connection: Slave_running says
+ *   nothing of a named one, and such a replica takes reads only when no
+ *   other replicates.
  * - "Has transactions another lacks" compares sequence numbers per domain
  *   (see GtidSet::contains()). A replica with writes of its own, or with a
  *   domain of its own, looks ahead of a primary: one that no node
