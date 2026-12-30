@@ -79,8 +79,9 @@ MysqlFixedPoolManager::ConnectionParameters new_connection_params(
     DestinationProvider *destination, const std::string &user,
     const mysql_harness::SecureString &password) {
   MysqlFixedPoolManager::ConnectionParameters result;
-  const auto node =
-      destination->get_node(DestinationProvider::kWaitUntilAvaiable);
+  // no wait: this runs on the thread of a login request, and a provider that
+  // follows a cluster would hold it until a node is usable
+  const auto node = destination->get_node(DestinationProvider::kNoWait);
 
   if (!node.has_value())
     throw std::runtime_error(

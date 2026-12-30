@@ -18,7 +18,11 @@
 #include "collector/galera_monitor.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
+#ifndef _WIN32
+#include <strings.h>
+#endif
 
 #include "mysql/harness/logging/logging.h"
 #include "mysqld_error.h"
@@ -44,8 +48,18 @@ const char kStatusQuery[] =
     " UNION ALL SELECT 'read_only', @@GLOBAL.read_only"
     " UNION ALL SELECT 'wsrep_reject_queries', @@GLOBAL.wsrep_reject_queries";
 
+#ifdef _WIN32
+#define strcasecmp _stricmp
+#endif
+
 bool is_on(const char *value) {
   return strcmp(value, "ON") == 0 || strcmp(value, "1") == 0;
+}
+
+// read_only has more values than ON on newer servers (NO_LOCK,
+// NO_LOCK_NO_ADMIN): all but OFF refuse writes
+bool is_off(const char *value) {
+  return strcmp(value, "OFF") == 0 || strcmp(value, "0") == 0;
 }
 
 class SessionProbe : public GaleraNodeProbe {
@@ -96,7 +110,7 @@ class SessionProbe : public GaleraNodeProbe {
     } else if (strcasecmp(name, "wsrep_cluster_state_uuid") == 0) {
       status->cluster_uuid = value;
     } else if (strcasecmp(name, "read_only") == 0) {
-      status->read_only = is_on(value);
+      status->read_only = !is_off(value);
     } else if (strcasecmp(name, "wsrep_reject_queries") == 0) {
       status->reject_queries = value;
     }
