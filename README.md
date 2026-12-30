@@ -557,7 +557,7 @@ much:
 
 | Option | |
 |---|---|
-| `failover_max_replica_lag` | seconds a replica may be behind the primary and still take reads (default 10; `0`: any) |
+| `failover_max_replica_lag` | seconds a replica may be behind the primary and still take reads (default 10; `0`: any; at most a year) |
 
 `failover_check_interval` and `failover_check_timeout` apply as for a Galera
 Cluster, and so do the log and `/api/20190715/daemon/failover`, which also

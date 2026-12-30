@@ -393,6 +393,29 @@ TEST_F(ReplicationLagTest, without_a_writer_the_verdict_stays) {
   EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
 }
 
+// a replica is behind as of its own poll, not as of the polls of the others
+// that come before its next one
+TEST_F(ReplicationLagTest, the_polls_of_other_nodes_do_not_age_a_replica) {
+  poll(0, "0-1-10", "0-1-10", "0-1-10");
+  sut_.update(kNode1, primary("0-1-20"), start_ + 15s);
+  sut_.update(kNode1, primary("0-1-20"), start_ + 27s);
+  EXPECT_EQ(0s, lag_of(sut_, kNode2));
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2, kNode3));
+}
+
+// a replica that is behind and doesn't answer for a moment is still behind
+TEST_F(ReplicationLagTest, a_replica_that_was_gone_keeps_the_verdict) {
+  poll(0, "0-1-10", "0-1-10", "0-1-5");
+  poll(20, "0-1-10", "0-1-10", "0-1-5");
+  ASSERT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
+  // the writer's positions start anew
+  sut_.update(kNode1, down(), start_ + 21s);
+  sut_.update(kNode1, primary("0-1-10"), start_ + 22s);
+  sut_.update(kNode3, down(), start_ + 23s);
+  sut_.update(kNode3, replica("0-1-5"), start_ + 24s);
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
+}
+
 TEST_F(ReplicationLagTest, replicas_that_are_all_behind_still_take_reads) {
   poll(0, "0-1-10", "0-1-5", "0-1-5");
   poll(20, "0-1-10", "0-1-5", "0-1-5");

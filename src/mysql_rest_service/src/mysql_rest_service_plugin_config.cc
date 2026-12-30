@@ -281,8 +281,11 @@ PluginConfig::PluginConfig(const ConfigSection *section,
       get_option(section, k_option_failover_sync_reads, mysql_harness::BoolOption{});
   failover_discover_nodes_ = get_option(
       section, k_option_failover_discover_nodes, mysql_harness::BoolOption{});
-  failover_max_replica_lag_ = get_option(
-      section, k_option_failover_max_replica_lag, MilliSecondsOption{0});
+  // at most a year: the selector counts it in the clock's unit, which a
+  // value without bound overflows
+  failover_max_replica_lag_ =
+      get_option(section, k_option_failover_max_replica_lag,
+                 MilliSecondsOption{0, 365 * 24 * 3600.0});
   if (failover_mode_ != FailoverMode::kReplication &&
       section->has(k_option_failover_max_replica_lag))
     throw std::invalid_argument("option `" + k_option_failover_max_replica_lag +

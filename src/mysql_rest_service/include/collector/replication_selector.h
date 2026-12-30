@@ -106,6 +106,8 @@ class ReplicationSelector : public FailoverSelector {
     std::string logged_reason;
     /// behind the writer by more than max_lag, as far as is known
     bool behind{false};
+    /// when the last poll was taken in
+    Clock::time_point polled_at;
 
     bool is_primary() const { return status && status->is_primary(); }
   };
@@ -120,7 +122,7 @@ class ReplicationSelector : public FailoverSelector {
   std::string unusable_reason(const Entry &entry) const;
   /// Sets the replica's lag and whether it is behind, and says a change of
   /// that in the log.
-  void update_lag(Entry *replica, Clock::time_point now);
+  void update_lag(Entry *replica);
   Entry *find(const Node &node);
   /// The primary to send the writes to when there is no writer; nullptr:
   /// none.

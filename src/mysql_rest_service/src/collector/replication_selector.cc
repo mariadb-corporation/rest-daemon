@@ -80,6 +80,7 @@ int ReplicationSelector::update(const Node &node,
     entry->gtids = mrs::database::to_position(status.position);
     entry->position = status.position;
     entry->polled = true;
+    entry->polled_at = now;
     entry->state = state_of(status);
     entry->server_read_only = status.read_only;
     choose(now);
@@ -150,13 +151,16 @@ void ReplicationSelector::record_writer_position(Clock::time_point now) {
     writer_positions_.pop_front();
 }
 
-void ReplicationSelector::update_lag(Entry *replica, Clock::time_point now) {
+void ReplicationSelector::update_lag(Entry *replica) {
   const bool was_behind = replica->behind;
   const bool replicates =
       replica->reason.empty() && replica->status->replicating;
   replica->lag.reset();
-  if (!replicates) {
+  if (replica->is_primary()) {
     replica->behind = false;
+  } else if (!replicates) {
+    // it doesn't answer, or its replication is stopped for now: nothing is
+    // known, the verdict stays
   } else if (!writer_positions_.empty()) {
     // the oldest position of the writer that the replica hasn't reached
     const auto &newest = writer_positions_.back();
@@ -167,8 +171,13 @@ void ReplicationSelector::update_lag(Entry *replica, Clock::time_point now) {
                              return is_ahead(seen.position, replica->gtids);
                            });
     }
-    const auto lag = lacks == writer_positions_.end() ? Clock::duration::zero()
-                                                      : now - lacks->since;
+    // At the time of the replica's own poll: the polls of the other nodes
+    // come in between, and a position the writer got after the replica
+    // answered is not one the replica is known to lack.
+    const auto lag = lacks == writer_positions_.end()
+                         ? Clock::duration::zero()
+                         : std::max(Clock::duration::zero(),
+                                    replica->polled_at - lacks->since);
     replica->lag = std::chrono::duration_cast<std::chrono::milliseconds>(lag);
     // One that lacks even the oldest position known may be behind by much
     // more: it stays behind if it was.
@@ -250,7 +259,7 @@ void ReplicationSelector::choose(Clock::time_point now) {
     if (!e.status) continue;
     e.reason = unusable_reason(e);
     log_node_change(&e);
-    update_lag(&e, now);
+    update_lag(&e);
 
     if (!e.reason.empty() || !e.for_reads || writer_ == e.node) continue;
     if (e.is_primary()) {

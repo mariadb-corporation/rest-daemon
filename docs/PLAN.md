@@ -856,6 +856,11 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
     else the server must be a primary and the nodes its replicas.
   - README ("Failover for a primary with replicas", with what the servers have to be
     like), sample configuration.
+  - Review: the lag is measured at the replica's own poll, not at the poll that came
+    last (with a check interval above the limit, the wait between polls counted as
+    lag); a replica that is behind stays so while it doesn't answer or its
+    replication is stopped, only a primary loses the verdict; the limit is at most a
+    year (more is a configuration error: it overflowed the clock's unit).
   - Unit tests: `ReplicationLagTest*`, `ReplicationMonitorTest.a_write_waits_through_a_promotion`.
   - Live (`restd.sh setup <n> failover`): a promotion under load: 2 writes of 1734
     answered 503 (those running on the old primary as it became read-only, error
