@@ -464,6 +464,7 @@ log messages and docs.
 | `failover_check_interval` | time between two polls of a node |
 | `failover_check_timeout` | connect and read timeout of a poll |
 | `failover_failback_delay` | how long a returning node must be usable before it takes the writes back |
+| `failover_discover_nodes` | `off` (default) or `on`: also use the cluster's members that aren't configured (M6.5) |
 
 ### Phase M6.0: spike on a three-node cluster
 - Record what a client sees (status values, error codes, timing) when a node is killed,
@@ -502,18 +503,34 @@ log messages and docs.
   README and `docs/mariadb-differences.md`.
 - **Exit:** a cluster can be set up from the README alone.
 
+### Phase M6.5: finding nodes automatically (opt-in)
+- With `failover_discover_nodes=on` the monitor reads the member list from the usable
+  nodes (`wsrep_incoming_addresses`, or `mysql.wsrep_cluster_members`) and polls those
+  members as well. The configured servers stay the starting points.
+- Order: the configured servers first, in their order, then the discovered ones sorted by
+  address. Daemons with the same configuration still choose the same writer.
+- Discovered nodes serve reads, and writes only when no configured node is usable.
+- A discovered node that can't be reached (internal address, or a certificate that doesn't
+  match under `VERIFY_IDENTITY`) is reported once in the log and not used. It never causes
+  a request to fail.
+- A discovered node is dropped when it leaves the member list; a configured one never is.
+- The discovered list isn't stored: after a restart the daemon starts from the configured
+  servers. The docs say to configure at least two.
+- M6.0 records what the nodes advertise in the usual deployments (bare metal, containers,
+  Kubernetes), to settle which source to read.
+- **Exit:** a node added to the cluster is used without a configuration change; a member
+  with an unreachable address changes nothing for the REST clients.
+
 ### Tests
 - Unit tests with scripted node states, and component tests with several
   `mysql_server_mock` processes: no cluster needed.
 - Failover tests on a real three-node cluster on Linux. Started by hand at first, to keep
   the CI time down.
 
-### Open points
-1. Finding nodes automatically (from the cluster's member list) instead of only the
-   configured ones. Left out of the draft: node addresses are often internal ones that the
-   daemon can't reach.
-2. Failover for a primary with asynchronous replicas: a different monitor on the same
-   provider. Not planned here.
+### Open point
+Failover for a primary with asynchronous replicas: a different monitor on the same
+provider. Not planned here; it would follow Milestone 4, since reads from a lagging
+replica need the GTID work.
 
 ## Open point: GTID read-your-writes on MariaDB (Milestone 4)
 
@@ -809,3 +826,5 @@ mrsd/
   is opened and no listener for other clients is planned (user). Writes go to a single
   node (user). Reference is MySQL Router 26.7.0, the fork's origin; its
   client-facing proxy code isn't ported.
+- 2026-12-30: finding the cluster's nodes automatically is the last phase of Milestone 6
+  (M6.5), opt-in (user). Failover for asynchronous replicas stays out.
