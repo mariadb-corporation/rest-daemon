@@ -231,6 +231,8 @@ void MrsdSetup::prepare_command_options() {
       CmdOptionValueReq::required, "nodes", [this](const std::string &value) {
         for (auto node : mysql_harness::split_string(value, ',', false)) {
           mysql_harness::trim(node);
+          // "db2, ": no node without a host, which would be this host
+          if (node.empty()) continue;
           auto tcp = mysql_harness::make_tcp_destination(node);
           if (!tcp) {
             throw std::runtime_error("--failover-nodes: invalid node '" + node +

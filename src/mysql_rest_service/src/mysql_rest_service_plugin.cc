@@ -395,12 +395,12 @@ static void init(mysql_harness::PluginFuncEnv *env) {
         sections.front(),
         get_configured_router_name(*info->config, kDefaultHttpPort),
         get_configured_http_port(*info->config, kDefaultHttpPort)));
-    // as the [rest_daemon] plugin reads it: served with the section alone,
-    // behind the realm it names, if any
+    // Only behind a realm: the answer names the nodes and carries their
+    // error texts, which are not for everyone who reaches the HTTP port.
     for (const auto *section : info->config->sections()) {
-      if (section->name == "rest_daemon")
-        g_mrs_configuration->status_realm_ =
-            section->has("require_realm") ? section->get("require_realm") : "";
+      if (section->name == "rest_daemon" && section->has("require_realm") &&
+          !section->get("require_realm").empty())
+        g_mrs_configuration->status_realm_ = section->get("require_realm");
     }
 
   } catch (const std::invalid_argument &exc) {

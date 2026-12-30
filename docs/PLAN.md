@@ -608,7 +608,7 @@ Done, in `src/mysql_rest_service` (`collector/`):
 - The log names each change of the writer and of a node's state once, with the reason
   (M6.1).
 - Status: `/api/20190715/daemon/failover`, next to `/daemon/status` and behind the realm
-  of the `[rest_daemon]` section (not served without that section): the writer, and per
+  of the `[rest_daemon]` section (not served without that section or without a realm): the writer, and per
   node what the configuration lets it do, its state (`synced`, `desynced`, `unusable`
   with the reason, `unknown` before the first check) and whether writes and reads go to
   it now.

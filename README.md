@@ -462,8 +462,9 @@ writes this, after checking that the nodes are in the server's cluster.
 
 Each change is logged once (`Failover: writes move from db1:3306 to
 db2:3306`, `Failover: node db1:3306 is not used: ...`). With the
-`[rest_daemon]` plugin configured, `/api/20190715/daemon/failover` returns the
-writer and the state of every node.
+`[rest_daemon]` plugin configured and a `require_realm` set for it,
+`/api/20190715/daemon/failover` returns the writer and the state of every
+node to the users of that realm.
 
 A request that is running on a node that stops answering without closing its
 connections (a frozen host, a network partition) waits for the read timeout

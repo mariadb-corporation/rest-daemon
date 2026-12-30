@@ -80,7 +80,7 @@ class Configuration {
   // reads wait until their node has applied what the cluster committed
   bool failover_sync_reads_{true};
   // the realm of the [rest_daemon] section, where the failover status is
-  // served too; unset: no status API configured
+  // served too; unset: no status API configured, or one without a realm
   std::optional<std::string> status_realm_;
   std::optional<std::string> router_name_;
   uint32_t default_mysql_cache_instances_;
