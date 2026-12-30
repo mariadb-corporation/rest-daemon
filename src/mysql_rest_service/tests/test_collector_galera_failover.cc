@@ -639,3 +639,32 @@ TEST(GaleraFailoverSyncReads, the_connections_of_a_cluster_wait) {
                                        configuration)
                    .sync_reads_);
 }
+
+// --- the status endpoint (M6.4)
+
+TEST(GaleraFailoverStatus, the_state_of_every_node) {
+  GaleraSelector sut{{kNode1, kNode2}, {kNode2, kNode3}, 30s};
+  EXPECT_EQ(R"({"mode":"galera","writer":null,"nodes":[]})",
+            sut.snapshot()->to_json());
+
+  sut.update(0, synced(), {});
+  sut.update(1, down(), {});
+  EXPECT_EQ(
+      R"({"mode":"galera","writer":"node1:3306","nodes":[)"
+      R"({"address":"node1:3306","readWrite":true,"readOnly":false,)"
+      R"("state":"synced","serverReadOnly":false,"writes":true,"reads":true},)"
+      R"({"address":"node2:3306","readWrite":true,"readOnly":true,)"
+      R"("state":"unusable","reason":"Can't connect",)"
+      R"("writes":false,"reads":false},)"
+      R"({"address":"node3:3306","readWrite":false,"readOnly":true,)"
+      R"("state":"unknown","writes":false,"reads":false}]})",
+      sut.snapshot()->to_json());
+
+  sut.update(2, donor(), {});
+  const auto json = sut.snapshot()->to_json();
+  EXPECT_THAT(json, HasSubstr(R"("address":"node3:3306","readWrite":false,)"
+                              R"("readOnly":true,"state":"desynced")"));
+  // the writer is Synced: it keeps the reads
+  EXPECT_THAT(json, HasSubstr(R"("serverReadOnly":false,"writes":false,)"
+                              R"("reads":false}]})"));
+}

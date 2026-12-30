@@ -70,6 +70,8 @@
 #include "mysql/harness/logging/logger_plugin.h"
 #include "mysql_rest_service_plugin_config.h"
 #include "mysqlrouter/http_constants.h"
+#include "mysqlrouter/rest_api_component.h"
+#include "mysqlrouter/rest_api_utils.h"
 #include "mysqlrouter/router_config_utils.h"
 
 #include "supported_mysql_rest_service_options.h"
@@ -110,6 +112,33 @@ std::optional<std::string> find_existing_routers(
 }
 
 }  // namespace
+
+// restd: the failover state, next to the [rest_daemon] plugin's
+// /daemon/status and behind the same realm
+class RestFailoverStatus : public RestApiHandler {
+ public:
+  static constexpr const char path_regex[] = "^/daemon/failover$";
+
+  RestFailoverStatus(const std::string &require_realm,
+                     std::shared_ptr<collector::GaleraMonitor> monitor)
+      : RestApiHandler(require_realm, HttpMethod::Get),
+        monitor_{std::move(monitor)} {}
+
+  bool on_handle_request(http::base::Request &req, const std::string &,
+                         const std::vector<std::string> &) override {
+    if (!ensure_no_params(req)) return true;
+
+    req.get_output_headers().add("Content-Type", "application/json");
+    req.send_reply(HttpStatusCode::Ok, "Ok", monitor_->snapshot()->to_json());
+    return true;
+  }
+
+ private:
+  const std::shared_ptr<collector::GaleraMonitor> monitor_;
+};
+
+// the realm of the [rest_daemon] section; unset: no status API configured
+std::optional<std::string> g_status_realm;
 
 class MrsModule {
  public:
@@ -216,6 +245,10 @@ class MrsModule {
       failover->start();
       failover->wait_for(
           [](const auto &s) { return s.writer.has_value() || s.complete; });
+      if (g_status_realm)
+        failover_status.emplace(
+            RestApiComponent::get_instance(), RestFailoverStatus::path_regex,
+            std::make_unique<RestFailoverStatus>(*g_status_realm, failover));
     }
     init();
     slow_monitor.start();
@@ -226,6 +259,7 @@ class MrsModule {
 
   virtual void stop() {
     // restd: first, so that nothing keeps waiting for a usable node
+    failover_status.reset();
     if (auto &failover = configuration.failover_monitor_) failover->stop();
     slow_monitor.stop();
     mrs_monitor.stop();
@@ -243,6 +277,7 @@ class MrsModule {
   using AuthorizeManager = mrs::authentication::AuthorizeManager;
 
   const ::mrs::Configuration &configuration;
+  std::optional<RestApiComponentPath> failover_status;
   std::shared_ptr<mrs::interface::EndpointConfiguration> endpoint_configuration{
       std::make_shared<mrs::EndpointConfiguration>(configuration)};
   const std::string jwt_secret;
@@ -358,6 +393,12 @@ static void init(mysql_harness::PluginFuncEnv *env) {
           "', only one allowed");
 
     init_metadata_logger(info->config, sections.front());
+
+    g_status_realm.reset();
+    for (const auto *section : info->config->sections()) {
+      if (section->name == "rest_daemon" && section->has("require_realm"))
+        g_status_realm = section->get("require_realm");
+    }
 
     g_mrs_configuration.reset(new mrs::PluginConfig(
         sections.front(),

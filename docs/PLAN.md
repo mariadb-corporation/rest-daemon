@@ -604,12 +604,19 @@ Done, in `src/mysql_rest_service` (`collector/`):
   `repl.causal_read_timeout` (30 s) fails with error 1205; these connections' read
   timeout is 35 s, so that the error arrives. Not tested against a lagging node.
 
-### Phase M6.4: visibility, setup and docs
-- Log each change of the writer and of a node's state once, with the reason; show the
-  nodes and their state in the daemon's status endpoint.
-- `--setup` accepts several servers and the failover options; `packaging/sample.conf`,
-  README and `docs/mariadb-differences.md`.
-- **Exit:** a cluster can be set up from the README alone.
+### Phase M6.4: visibility, setup and docs (done)
+- The log names each change of the writer and of a node's state once, with the reason
+  (M6.1).
+- Status: `/api/20190715/daemon/failover`, next to `/daemon/status` and behind the realm
+  of the `[rest_daemon]` section (not served without that section): the writer, and per
+  node what the configuration lets it do, its state (`synced`, `desynced`, `unusable`
+  with the reason, `unknown` before the first check) and whether writes and reads go to
+  it now.
+- `--setup --failover-nodes host[:port],...`: checks that each node is reachable with the
+  setup account and reports the server's `wsrep_cluster_state_uuid`, then writes both
+  destination lists and `failover_mode=galera`. `tests/galera/restd.sh` uses it.
+- README ("Galera Cluster failover"), `packaging/sample.conf`,
+  `docs/mariadb-differences.md`.
 
 ### Phase M6.5: finding nodes automatically (opt-in)
 - With `failover_discover_nodes=on` the monitor reads the member list from the usable

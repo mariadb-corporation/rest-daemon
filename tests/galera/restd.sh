@@ -32,7 +32,6 @@ BUILD=${MRSD_BUILD:-$PWD/../../build}
 BIN=$BUILD/runtime_output_directory
 DEPLOY=$PWD/.restd
 HTTP_PORT=18443
-NODES=127.0.0.1:13301,127.0.0.1:13302,127.0.0.1:13303
 
 case "${1:-}" in
   setup)
@@ -48,15 +47,12 @@ case "${1:-}" in
     # command line
     sed -n 's/^MARIADB_ROOT_PASSWORD=//p' .env |
       "$BIN/mariadb-restd" --setup root@127.0.0.1:13301 -d "$DEPLOY" \
+        --failover-nodes 127.0.0.1:13302,127.0.0.1:13303 \
         --jwt-secret "$(openssl rand -hex 16)" \
         --conf-set-option=DEFAULT.plugin_folder="$BUILD/plugin_output_directory" \
         --conf-set-option=http_server.port=$HTTP_PORT \
         --conf-set-option=http_server.ssl=0 \
         --conf-set-option=logger.level=debug
-    # --setup knows one server: name all three and turn the failover on
-    sed -i.bak "s/^read_write_destinations=.*/read_write_destinations=$NODES\\
-read_only_destinations=$NODES\\
-failover_mode=galera/" "$DEPLOY/mariadb-restd.conf"
     ;;
   start)
     "$BIN/mariadb-restd" -c "$DEPLOY/mariadb-restd.conf" "${@:2}" \

@@ -79,12 +79,30 @@ class GaleraSelector {
   using Node = mysql_harness::Destination;
   using Clock = std::chrono::steady_clock;
 
+  /// What is known of a configured node, for the status endpoint.
+  struct NodeState {
+    Node node;
+    bool for_writes{false};
+    bool for_reads{false};
+    /// polled at least once
+    bool checked{false};
+    /// why the node isn't used; empty: it is usable
+    std::string reason;
+    bool synced{false};
+    bool read_only{false};
+  };
+
   struct Snapshot {
     std::optional<Node> writer;
     /// empty: reads go to the writer
     std::vector<Node> readers;
     /// every node was polled at least once
     bool complete{false};
+    /// every configured node, in the order of nodes()
+    std::vector<NodeState> nodes;
+
+    /// The failover state as the status endpoint serves it.
+    std::string to_json() const;
   };
 
   GaleraSelector(const std::vector<Node> &read_write,

@@ -85,8 +85,12 @@ class SessionProbe : public GaleraNodeProbe {
         session_.reset();
         status.reachable = false;
         // the server's or the client library's text, without the statement
-        status.error = e.message() == "<not set>" ? e.what() : e.message();
-        status.error += " (" + std::to_string(e.code()) + ")";
+        // (a failed connect has no message of its own: what() ends in the
+        // code already)
+        if (e.message() == "<not set>")
+          status.error = e.what();
+        else
+          status.error = e.message() + " (" + std::to_string(e.code()) + ")";
       }
     } catch (const std::exception &e) {
       session_.reset();

@@ -20,6 +20,13 @@
 #include <algorithm>
 #include <map>
 
+#ifdef RAPIDJSON_NO_SIZETYPEDEFINE
+#include "my_rapidjson_size_t.h"
+#endif
+
+#include <rapidjson/stringbuffer.h>
+#include <rapidjson/writer.h>
+
 #include "mysql/harness/logging/logging.h"
 
 IMPORT_LOG_FUNCTIONS()
@@ -39,6 +46,56 @@ std::string GaleraNodeStatus::unusable_reason() const {
   if (reject_queries != "NONE")
     return "wsrep_reject_queries is " + reject_queries;
   return {};
+}
+
+std::string GaleraSelector::Snapshot::to_json() const {
+  rapidjson::StringBuffer buffer;
+  rapidjson::Writer<rapidjson::StringBuffer> json{buffer};
+  const auto string = [&json](const char *key, const std::string &value) {
+    json.Key(key);
+    json.String(value.c_str(), value.size());
+  };
+  const auto contains = [](const std::vector<Node> &nodes, const Node &node) {
+    return std::find(nodes.begin(), nodes.end(), node) != nodes.end();
+  };
+
+  json.StartObject();
+  string("mode", "galera");
+  json.Key("writer");
+  if (writer)
+    json.String(writer->str().c_str());
+  else
+    json.Null();
+  json.Key("nodes");
+  json.StartArray();
+  for (const auto &n : nodes) {
+    const bool takes_writes = writer == n.node;
+    json.StartObject();
+    string("address", n.node.str());
+    // what the configuration lets the node do
+    json.Key("readWrite");
+    json.Bool(n.for_writes);
+    json.Key("readOnly");
+    json.Bool(n.for_reads);
+    string("state", !n.checked          ? "unknown"
+                    : !n.reason.empty() ? "unusable"
+                    : !n.synced         ? "desynced"
+                                        : "synced");
+    if (!n.reason.empty()) string("reason", n.reason);
+    if (n.checked && n.reason.empty()) {
+      json.Key("serverReadOnly");
+      json.Bool(n.read_only);
+    }
+    // what the daemon sends to the node now
+    json.Key("writes");
+    json.Bool(takes_writes);
+    json.Key("reads");
+    json.Bool(readers.empty() ? takes_writes : contains(readers, n.node));
+    json.EndObject();
+  }
+  json.EndArray();
+  json.EndObject();
+  return buffer.GetString();
 }
 
 GaleraSelector::GaleraSelector(const std::vector<Node> &read_write,
@@ -154,6 +211,8 @@ void GaleraSelector::choose(Clock::time_point now) {
   std::vector<Node> synced_readers;
   std::vector<Node> donor_readers;
   for (auto &e : entries_) {
+    snapshot->nodes.push_back(NodeState{e.node, e.for_writes, e.for_reads});
+    auto &state = snapshot->nodes.back();
     if (!e.status) {
       snapshot->complete = false;
       continue;
@@ -163,6 +222,10 @@ void GaleraSelector::choose(Clock::time_point now) {
       e.reason = "it belongs to another cluster (" + e.status->cluster_uuid +
                  ", the others: " + uuid + ")";
     log_node_change(&e);
+    state.checked = true;
+    state.reason = e.reason;
+    state.synced = e.status->synced();
+    state.read_only = e.status->read_only;
 
     const bool usable = e.reason.empty();
     if (!usable || e.status->read_only) {

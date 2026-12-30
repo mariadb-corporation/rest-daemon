@@ -27,6 +27,7 @@
 
 #include "mysql/harness/arg_handler.h"
 #include "mysql/harness/auto_cleaner.h"
+#include "mysql/harness/destination.h"
 #include "mysqlrouter/accounts_cleaner.h"
 #include "mysqlrouter/keyring_info.h"
 #include "mysqlrouter/mysql_session.h"
@@ -100,6 +101,12 @@ class MrsdSetup {
 
   std::string router_name() const;
   std::string mysql_destination() const;
+  /// read_write_destinations: the server, then --failover-nodes
+  std::string mysql_destinations() const;
+  std::unique_ptr<mysqlrouter::MySQLSession> open_session(
+      const std::string &host, uint16_t port, const std::string &socket);
+  /// --failover-nodes: each is reachable and of the server's cluster
+  void check_failover_nodes();
   uint16_t http_port() const;
   bool http_ssl() const;
 
@@ -116,6 +123,8 @@ class MrsdSetup {
   std::string name_;
   std::string report_host_;
   std::string socket_;
+  // --failover-nodes: the other nodes of the server's Galera Cluster
+  std::vector<mysql_harness::TcpDestination> failover_nodes_;
   int connect_timeout_{mysqlrouter::MySQLSession::kDefaultConnectTimeout};
   int read_timeout_{mysqlrouter::MySQLSession::kDefaultReadTimeout};
   std::map<std::string, std::string> ssl_options_;  // config option -> value
