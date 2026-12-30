@@ -23,13 +23,14 @@ x-node: &node
   image: ${MARIADB_IMAGE:-mariadb:11.8}
   env_file: .env
   networks: [replication]
-  # Read-only at each start: a server takes writes when cluster.sh makes it
-  # the primary, and a restarted one doesn't by itself.
+  # The server id is the server's number until cluster.sh sets the server up
+  # again (rejoin). Read-only at each start: a server takes writes when
+  # cluster.sh makes it the primary, and a restarted one doesn't by itself.
   entrypoint:
     - bash
     - -c
     - |
-      exec docker-entrypoint.sh mariadbd --server_id="$${HOSTNAME#db}" \
+      exec docker-entrypoint.sh mariadbd --server_id="$$SERVER_ID" \
         --log_bin=binlog --log_slave_updates=ON --gtid_strict_mode=ON \
         --binlog_format=ROW --read_only=ON --innodb_buffer_pool_size=128M
 
@@ -37,16 +38,19 @@ services:
   db1:
     <<: *node
     hostname: db1
+    environment: {SERVER_ID: "${SERVER_ID_1:-1}"}
     ports: ["127.0.0.1:13311:3306"]
     volumes: [data1:/var/lib/mysql]
   db2:
     <<: *node
     hostname: db2
+    environment: {SERVER_ID: "${SERVER_ID_2:-2}"}
     ports: ["127.0.0.1:13312:3306"]
     volumes: [data2:/var/lib/mysql]
   db3:
     <<: *node
     hostname: db3
+    environment: {SERVER_ID: "${SERVER_ID_3:-3}"}
     ports: ["127.0.0.1:13313:3306"]
     volumes: [data3:/var/lib/mysql]
   client:

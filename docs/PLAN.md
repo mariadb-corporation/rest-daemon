@@ -733,7 +733,10 @@ planned.
   `Seconds_Behind_Master` for the daemon's accounts.
   - replica, fine: `read_only=1 Slave_running=ON Slaves_running=1`
   - replica, stopped or broken: `Slave_running=OFF Slaves_running=0`
-  - replica, its primary gone: `Slave_running=OFF Slaves_running=1`
+  - replica, its primary gone: `Slave_running=OFF Slaves_running=1`. At once when
+    the primary is killed; when it is cut off the network (`partition`), `Slave_running`
+    stays ON for `slave_net_timeout` (60 s by default) first: it is no proof that a
+    replica still gets its primary's writes.
   - primary: `read_only=0 Slaves_running=0`, `Slaves_connected` counts its replicas
 - A write on a replica is 1290 for an account without `READ_ONLY ADMIN`; root writes
   there, and breaks the replica.
