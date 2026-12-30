@@ -755,6 +755,8 @@ planned.
     named in the log as an error and not used. With no writer yet and several
     candidates: the one with the most replicas connected, then the highest position,
     then the configured order. None: no writes.
+    A node that replicates and is not read-only (a replica restarted without
+    `read_only` in its configuration) is a replica: it takes reads, no writes.
   - readers: the replicas that replicate (`Slave_running`) and are not behind by more
     than `failover_max_replica_lag`; when there is none, every replica that answers
     (their primary is gone: old data is what there is), then the primary.
@@ -779,8 +781,10 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
 
 ### Phases, each on a branch of its own
 - **M7.0 spike (done):** a primary with two replicas in Docker (`tests/replication/
-  cluster.sh`: up, down, status, sql, kill, promote, delay, replication stop/start), and
-  what the statements above answer.
+  cluster.sh`: up, down, status, sql, kill, promote, replicate, readonly, delay,
+  replication stop/start, partition, heal, rejoin), and what the statements above
+  answer. Its servers start read-only; `readonly <n> off` on a primary that came back
+  makes the second primary of the finding above.
 - **M4.1 GTIDs of MariaDB:** the types, `_metadata.gtid` in the answers of writes.
 - **M4.2 `$asof`:** the wait, the per-node positions, the move to the writer on a
   timeout; the 400 goes.

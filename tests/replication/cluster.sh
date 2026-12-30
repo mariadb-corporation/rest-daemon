@@ -16,126 +16,178 @@
 
 # Drives the primary and its two replicas of docker-compose.yml.
 #
-#   cluster.sh up              start db1 as the primary, db2 and db3 as its
-#                              replicas (GTID, read-only); later: start the
-#                              stopped servers again
+#   cluster.sh up              start the servers; a new one is set up: db1 as
+#                              the primary if there is none, the others as
+#                              its replicas (GTID)
 #   cluster.sh down            stop them and delete their data
-#   cluster.sh status          role, read_only, GTID position and lag of each
+#   cluster.sh status          role, read_only, GTID position, replication
 #   cluster.sh sql <n> <sql>   run a statement on server <n> (1..3) as root
 #   cluster.sh kill|stop|start|pause|unpause <n>
+#                              a server is read-only after a start: a primary
+#                              that comes back takes no writes by itself
+#   cluster.sh readonly <n> on|off
 #   cluster.sh promote <n>     make replica <n> the primary; the other
 #                              servers that answer become its replicas
-#   cluster.sh delay <n> <s>   replica <n> applies each change <s> seconds late
+#   cluster.sh replicate <n> <primary>
+#                              make server <n> a replica of <primary>, from
+#                              the position it has (an old primary that is
+#                              back; it must not be ahead)
 #   cluster.sh replication stop|start <n>
+#   cluster.sh delay <n> <s>   replica <n> applies each change <s> seconds late
+#   cluster.sh partition|heal <n>   cut server <n> off the network / reconnect
+#   cluster.sh rejoin <n>      delete server <n>'s data and set it up again
 #
 # The passwords are random, written to .env (not in git) on the first `up`.
 set -euo pipefail
 self=$(basename "$0")
 cd "$(dirname "$0")"
 
-compose() { docker compose "$@"; }
 node() { echo "db${1:?server number}"; }
-container() { compose ps -a -q "$(node "$1")"; }
-
-# Runs in the client container; the passwords stay in its environment.
-in_client() { compose exec -T client bash -c "$@"; }
+container() { docker compose ps -a -q "$(node "$1")"; }
 
 sql_on() { # <host> <sql>
-  in_client 'exec mariadb -h "$0" -uroot -p"$MARIADB_ROOT_PASSWORD" \
-    --connect-timeout=3 -N -B -e "$1"' "$1" "$2"
+  docker compose exec -T client mariadb -h "$1" -uroot --connect-timeout=3 \
+    -N -B -e "$2"
 }
+
+# Runs in the client container, where REPL_PASSWORD is.
+in_client() { docker compose exec -T client bash -c "$@"; }
 
 wait_up() { # <host>
-  in_client 'for _ in $(seq 120); do
-      mariadb -h "$0" -uroot -p"$MARIADB_ROOT_PASSWORD" --connect-timeout=3 \
-        -e "SELECT 1" >/dev/null 2>&1 && exit
-      sleep 1
-    done
-    echo "$0 did not start" >&2
-    exit 1' "$1"
+  in_client 'until mariadb -h "$0" -uroot --connect-timeout=3 -e "SELECT 1" \
+        >/dev/null 2>&1; do
+      [ $SECONDS -lt 120 ] || { echo "$0 did not start" >&2; exit 1; }
+      sleep 0.5
+    done' "$1"
 }
 
-# Makes <host> a replica of <primary>, from its own GTID position.
+# Makes <host> a replica of <primary>, from the position it has.
 replicate() { # <host> <primary>
-  in_client 'exec mariadb -h "$0" -uroot -p"$MARIADB_ROOT_PASSWORD" -e "
+  in_client 'exec mariadb -h "$0" -uroot --connect-timeout=3 -e "
       STOP SLAVE;
+      SET GLOBAL read_only=ON;
+      SET GLOBAL gtid_slave_pos=@@gtid_current_pos;
       CHANGE MASTER TO MASTER_HOST=\"$1\", MASTER_USER=\"repl\",
         MASTER_PASSWORD=\"$REPL_PASSWORD\", MASTER_USE_GTID=slave_pos,
         MASTER_CONNECT_RETRY=1;
-      SET GLOBAL read_only=ON;
       START SLAVE;"' "$1" "$2"
+}
+
+# The first server that takes writes; nothing if there is none.
+primary() {
+  for host in db1 db2 db3; do
+    if [ "$(sql_on "$host" 'SELECT @@read_only' 2>/dev/null)" = 0 ]; then
+      echo "$host"
+      return
+    fi
+  done
+}
+
+status() {
+  in_client 'for host in db1 db2 db3; do
+      mariadb -h $host -uroot --connect-timeout=3 -N -B -e "$0" \
+        >/tmp/status.$host 2>&1 &
+    done
+    wait
+    for host in db1 db2 db3; do
+      echo "$host: $(tail -1 /tmp/status.$host)"
+    done' "SELECT CONCAT_WS(' ',
+      IF((SELECT COUNT(*) FROM information_schema.SLAVE_STATUS) > 0,
+         'replica', 'primary'),
+      CONCAT('read_only=', @@read_only),
+      CONCAT('pos=', @@gtid_current_pos),
+      (SELECT CONCAT('of=', Master_Host, ' io=', Slave_IO_Running,
+                     ' sql=', Slave_SQL_Running,
+                     ' behind=', IFNULL(Seconds_Behind_Master, 'NULL'))
+         FROM information_schema.SLAVE_STATUS LIMIT 1))"
 }
 
 case "${1:-}" in
   up)
-    new=
     if [ ! -f .env ]; then
-      new=1
       (umask 077
-       printf 'MARIADB_ROOT_PASSWORD=%s\nMARIADB_ROOT_HOST=%%\nREPL_PASSWORD=%s\n' \
+       printf 'MARIADB_ROOT_PASSWORD=%s\nREPL_PASSWORD=%s\n' \
          "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > .env)
     fi
-    compose up -d
-    for n in 1 2 3; do
-      wait_up "$(node $n)"
-      [ -n "$new" ] || continue
+    docker compose up -d
+    for host in db1 db2 db3; do
+      wait_up "$host"
+      # set up once per server: it has the replication account then
+      [ "$(sql_on "$host" \
+        "SELECT COUNT(*) FROM mysql.user WHERE User='repl'")" = 0 ] || continue
       # the servers start from the same, empty position: what the image's
       # setup wrote to the binary log is not for the others
-      in_client 'exec mariadb -h "$0" -uroot -p"$MARIADB_ROOT_PASSWORD" -e "
+      in_client 'exec mariadb -h "$0" -uroot -e "
           SET sql_log_bin=0;
           CREATE USER repl@\"%\" IDENTIFIED BY \"$REPL_PASSWORD\";
           GRANT REPLICATION SLAVE ON *.* TO repl@\"%\";
           RESET MASTER;
-          SET GLOBAL gtid_slave_pos=\"\";"' "$(node $n)"
-      [ $n = 1 ] || replicate "$(node $n)" db1
+          SET GLOBAL gtid_slave_pos=\"\";"' "$host"
+      current=$(primary)
+      if [ -z "$current" ]; then
+        sql_on "$host" 'SET GLOBAL read_only=OFF'
+      else
+        replicate "$host" "$current"
+      fi
     done
-    "./$self" status
+    status
     ;;
   down)
-    compose down -v
+    docker compose down -v
     rm -f .env
     ;;
   status)
-    for n in 1 2 3; do
-      printf 'db%s: ' "$n"
-      sql_on "$(node $n)" "SELECT CONCAT_WS(' ',
-          IF((SELECT COUNT(*) FROM information_schema.SLAVE_STATUS) > 0,
-             'replica', 'primary'),
-          CONCAT('read_only=', @@read_only),
-          CONCAT('pos=', @@gtid_current_pos),
-          (SELECT CONCAT('io=', Slave_IO_Running, ' sql=', Slave_SQL_Running,
-                         ' behind=', IFNULL(Seconds_Behind_Master, 'NULL'))
-             FROM information_schema.SLAVE_STATUS LIMIT 1))" 2>&1 || true
-    done
+    status
     ;;
   sql)
-    sql_on "$(node "${2:-}")" "${3:?statement}"
+    sql_on "$(node "${2:-}")" "${*:3}"
     ;;
-  kill|stop|start|pause|unpause)
-    compose "$1" "$(node "${2:-}")"
+  kill | stop | start | pause | unpause)
+    docker compose "$1" "$(node "${2:-}")"
+    [ "$1" != start ] || wait_up "$(node "$2")"
+    ;;
+  readonly)
+    case "${3:-}" in
+      on | off) sql_on "$(node "${2:-}")" "SET GLOBAL read_only=$3" ;;
+      *) "./$self"; exit 2 ;;
+    esac
     ;;
   promote)
     new=$(node "${2:-}")
     sql_on "$new" 'STOP SLAVE; RESET SLAVE ALL; SET GLOBAL read_only=OFF'
-    for n in 1 2 3; do
-      [ "$(node $n)" = "$new" ] && continue
-      replicate "$(node $n)" "$new" || echo "db$n: not reachable, left as it is"
+    for host in db1 db2 db3; do
+      [ "$host" = "$new" ] && continue
+      replicate "$host" "$new" || echo "$host: not reachable, left as it is"
     done
-    "./$self" status
+    status
+    ;;
+  replicate)
+    replicate "$(node "${2:-}")" "$(node "${3:-}")"
+    ;;
+  replication)
+    case "${2:-}" in
+      stop | start) sql_on "$(node "${3:-}")" "$2 SLAVE" ;;
+      *) "./$self"; exit 2 ;;
+    esac
     ;;
   delay)
     sql_on "$(node "${2:-}")" \
       "STOP SLAVE; CHANGE MASTER TO MASTER_DELAY=${3:?seconds}; START SLAVE"
     ;;
-  replication)
-    case "${2:-}" in
-      stop) sql_on "$(node "${3:-}")" 'STOP SLAVE' ;;
-      start) sql_on "$(node "${3:-}")" 'START SLAVE' ;;
-      *) echo "usage: $self replication stop|start <n>" >&2; exit 2 ;;
-    esac
+  partition)
+    docker network disconnect restd-replication "$(container "${2:-}")"
+    ;;
+  heal)
+    docker network connect --alias "$(node "${2:-}")" restd-replication \
+      "$(container "$2")"
+    ;;
+  rejoin)
+    docker compose rm -sf "$(node "${2:-}")"
+    docker volume rm "restd-replication-data$2"
+    "./$self" up
     ;;
   *)
-    sed -n '/^# Drives/,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'
+    sed -n '/^# Drives/,/^# The passwords/s/^# \{0,1\}//p' "$self"
     exit 2
     ;;
 esac
