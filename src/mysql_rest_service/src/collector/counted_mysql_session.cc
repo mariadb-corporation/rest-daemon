@@ -116,7 +116,11 @@ CountedMySQLSession::get_connection_parameters() const {
 
 void CountedMySQLSession::report_node_failure(
     const Error &e, const ConnectionParameters &params) {
-  if (provider_ && is_node_failure(e.code()))
+  // also a write refused by read_only (1290): the node stays in service, so
+  // the request is not answered as a node failure, but the provider should
+  // see at once that the writes have to move
+  if (provider_ &&
+      (is_node_failure(e.code()) || e.code() == ER_OPTION_PREVENTS_STATEMENT))
     provider_->report_failure(params.conn_opts.destination);
 }
 
@@ -151,12 +155,21 @@ bool CountedMySQLSession::reconnected_after(const Error &e) {
 
 void CountedMySQLSession::reconnect() {
   auto params = connection_params_;
-  if (provider_)
+  // the same node while the provider still gives it out: another one of a
+  // fixed list may be down, and is not what closed this connection
+  if (provider_ && !on_supported_node())
     params.conn_opts.destination =
         provider_->require_node(DestinationProvider::kNoWait);
   disconnect();
   // a copy: connect_and_set_opts() assigns to initial_sqls_
-  connect_and_set_opts(params, Sqls{initial_sqls_});
+  try {
+    connect_and_set_opts(params, Sqls{initial_sqls_});
+  } catch (...) {
+    // connected, but a statement that sets the session up failed: not a
+    // connection to use, and one that is_connected() would let a pool reuse
+    if (is_connected()) disconnect();
+    throw;
+  }
 }
 
 void CountedMySQLSession::execute_initial_sqls() {

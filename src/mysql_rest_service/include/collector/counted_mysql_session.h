@@ -101,8 +101,9 @@ class CountedMySQLSession : public mysqlrouter::MySQLSession {
   /// Replaces the statements that run after every (re)connect.
   void set_initial_sqls(const Sqls &sqls) { initial_sqls_ = sqls; }
   /**
-   * Connects again with the session's parameters and initial statements, to
-   * the node its provider names now. Throws NoDestinationError, Error.
+   * Connects again with the session's parameters and initial statements: to
+   * the same node while its provider still gives it out, else to the node
+   * the provider names now. Throws NoDestinationError, Error.
    */
   void reconnect();
   // restd: the server's sql_mode without NO_BACKSLASH_ESCAPES, which the

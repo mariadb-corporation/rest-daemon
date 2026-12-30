@@ -562,6 +562,7 @@ TEST_F(GaleraFailoverPoolTest, an_idle_connection_to_a_left_node_is_dropped) {
 
 TEST_F(GaleraFailoverPoolTest, a_connection_to_a_left_node_is_not_kept) {
   SessionOnNode session{kNode1};
+  ON_CALL(session, is_connected()).WillByDefault(Return(true));
   ON_CALL(session, last_errno()).WillByDefault(Return(0));
   move_writes_to_node2();
   EXPECT_FALSE(callbacks_->object_before_cache(&session, false));

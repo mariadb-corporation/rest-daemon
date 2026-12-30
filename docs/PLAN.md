@@ -575,6 +575,7 @@ Done, in `src/mysql_rest_service` (`collector/`):
   | writer killed | the 4 writes in flight (503) | 0 |
   | writes move back after 30 s | none | 0 |
   | writer frozen | the 4 writes in flight, answered 503 after the 30 s read timeout | 0 |
+  | writer set to `read_only` | 1 write (500), which has the node polled at once | 0 |
   | quorum lost for 12 s | all, 503, until the cluster is back | 0 |
 
 - Limits: a request in flight on a frozen node waits for the read timeout (30 s), also

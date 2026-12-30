@@ -141,6 +141,9 @@ void MysqlCacheManager::MysqlCacheCallbacks::object_remove(Object obj) {
 
 bool MysqlCacheManager::MysqlCacheCallbacks::object_before_cache(Object obj,
                                                                  bool dirty) {
+  // restd: a reconnect that failed leaves the session closed, without an
+  // error on its handle
+  if (!obj->is_connected()) return false;
   auto last_error = obj->last_errno();
   if (mrsd::is_client_error(last_error)) return false;
   // If we are at other server, then just drop such connection,
