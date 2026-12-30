@@ -25,8 +25,6 @@
 
 #include "mrs/database/helper/query_gtid_executed.h"
 
-#include <algorithm>
-
 #include "helper/string/from.h"
 #include "mysql/harness/string_utils.h"
 #include "mysql/harness/logging/logging.h"
@@ -51,13 +49,6 @@ GtidSets parse_position(const char *position) {
   return result;
 }
 
-bool contains(const GtidSets &position, const std::string &gtid) {
-  const Gtid wanted{gtid};
-  return std::any_of(
-      position.begin(), position.end(),
-      [&wanted](const auto &set) { return set.contains(wanted); });
-}
-
 }  // namespace
 
 // What the server has: a GTID per domain. @@gtid_current_pos is right on a
@@ -68,30 +59,29 @@ GtidSets get_gtid_executed(mysqlrouter::MySQLSession *session) {
   return parse_position((*row)[0]);
 }
 
-bool is_gtid_executed(mysqlrouter::MySQLSession *session,
-                      const std::string &gtid) {
-  return contains(get_gtid_executed(session), gtid);
+bool has_gtid(mysqlrouter::MySQLSession *session, GtidManager *cache,
+              const mysql_harness::Destination &addr, const Gtid &gtid) {
+  if (cache->is_executed_on_server(addr, gtid) == GtidAction::k_is_on_server)
+    return true;
+  const auto position = get_gtid_executed(session);
+  cache->reinitialize(addr, position);
+  return contains(position, gtid);
 }
 
 // MASTER_GTID_WAIT() waits for the replication to reach the GTID: on a
-// primary it only times out, also for the primary's own writes. So the
-// position is compared first, and only a server that replicates waits for
-// what it hasn't got.
-bool wait_gtid_executed(mysqlrouter::MySQLSession *session,
-                        const std::string &gtid, uint64_t timeout) {
-  auto row = session->query_one(
-      "SELECT @@gtid_current_pos, (SELECT VARIABLE_VALUE FROM "
-      "information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = "
-      "'SLAVES_RUNNING')");
-  if (!row || row->size() < 2) return false;
-  if (contains(parse_position((*row)[0]), gtid)) return true;
-  const bool replicates = (*row)[1] && ::helper::to_int((*row)[1]) > 0;
-  if (!replicates) return false;
-
-  mysqlrouter::sqlstring wait{"SELECT MASTER_GTID_WAIT(?, ?)"};
-  wait << gtid << timeout;
+// primary it only times out, also for the primary's own writes. So only a
+// server that replicates waits, and the caller has compared the position
+// first. Not by the kind of the connection: a connection for reads may well
+// be one to the primary.
+bool wait_gtid_executed(mysqlrouter::MySQLSession *session, const Gtid &gtid,
+                        uint64_t timeout) {
+  mysqlrouter::sqlstring wait{
+      "SELECT IF((SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS "
+      "WHERE VARIABLE_NAME = 'SLAVES_RUNNING') > 0, MASTER_GTID_WAIT(?, ?), "
+      "-1)"};
+  wait << gtid.to_string() << timeout;
   log_debug("query: %s", wait.str().c_str());
-  row = session->query_one(wait);
+  auto row = session->query_one(wait);
   return row && row->size() && (*row)[0] && ::helper::to_int((*row)[0]) == 0;
 }
 

@@ -39,7 +39,7 @@ using testing::Test;
 
 class FilterObjectsTest : public Test {
  public:
-  FilterObjectsTest() : sut_({}, false, 0) {}
+  FilterObjectsTest() : sut_({}, false) {}
 
   FilterObjectGenerator sut_;
 };

@@ -32,7 +32,6 @@
 #include <chrono>
 #include <map>
 #include <mutex>
-#include <numeric>
 #include <shared_mutex>
 #include <vector>
 
@@ -64,7 +63,6 @@ class GtidManager {
     clock::time_point last_update;
     std::map<Uid, GtidSet> all_sets;
     std::shared_mutex mutex_gtid_access_;
-    uint64_t initial_size_{0};
     bool requested_initialization_{false};
     bool requested_update_{false};
 
@@ -76,12 +74,6 @@ class GtidManager {
 
       return true;
     }
-
-    uint64_t calculate_gtid_items() const {
-      return std::accumulate(
-          all_sets.begin(), all_sets.end(), 0,
-          [](auto v, auto &kv) { return v + kv.second.size(); });
-    }
   };
 
  public:
@@ -92,7 +84,6 @@ class GtidManager {
     enable_ = cnf.enable.value_or(true);
     std::lock_guard lock(mutex_refresh_);
     refresh_timeout_ = cnf.d.value_or(std::chrono::minutes(1));
-    refresh_after_ = cnf.refresh_after;
     using helper::to_string;
     using std::to_string;
 
@@ -100,8 +91,6 @@ class GtidManager {
     //    log_debug("GtidManager::enable_: %s", to_string(enable_).c_str());
     //    log_debug("GtidManager::timeout_: %s",
     //              to_string(refresh_timeout_.count()).c_str());
-    //    log_debug("GtidManager::after_: %s",
-    //    to_string(refresh_after_).c_str());
   }
 
   GtidAction is_executed_on_server(const mysql_harness::Destination &addr,
@@ -140,17 +129,10 @@ class GtidManager {
     //    log_debug("GtidManager - remember (%s - %s)", addr.str().c_str(),
     //              gtid.to_string().c_str());
 
-    GtidSet *set;
     auto ctxt = get_context(addr);
     auto l = std::unique_lock<std::shared_mutex>(ctxt->mutex_gtid_access_);
 
-    if (!ctxt->get_gtidset_by_gtid_uid(gtid.get_uid(), &set)) {
-      set = &ctxt->all_sets[gtid.get_uid()];
-      set->set(gtid);
-      return;
-    }
-
-    if (!set->try_merge(gtid)) set->insert(gtid);
+    ctxt->all_sets[gtid.get_uid()].merge(gtid);
   }
 
   bool needs_update(const mysql_harness::Destination &addr) {
@@ -176,7 +158,6 @@ class GtidManager {
 
     ctxt->needs_refresh = false;
     ctxt->last_update = std::chrono::steady_clock::now();
-    ctxt->initial_size_ = ctxt->calculate_gtid_items();
     ctxt->requested_update_ = false;
 
     // Overwriting, the initialization could be done, without requesting.
@@ -188,7 +169,6 @@ class GtidManager {
    public:
     std::optional<bool> enable;
     std::optional<duration> d;
-    std::optional<uint64_t> refresh_after;
   };
 
   class ParseGtidOptions
@@ -218,9 +198,10 @@ class GtidManager {
         result_.enable = to_bool(vt);
       } else if (key == "gtid.cache.refreshRate") {
         result_.d = std::chrono::seconds{to_uint(vt)};
-      } else if (key == "gtid.cache.refreshWhenIncreasesBy") {
-        result_.refresh_after = to_uint(vt);
       }
+      // restd: "gtid.cache.refreshWhenIncreasesBy" is accepted and without
+      // effect: the cache holds one GTID per domain, there is nothing that
+      // grows to count
     }
 
     template <typename ValueType>
@@ -262,17 +243,9 @@ class GtidManager {
 
   bool needs_update(AddressContext *ctxt) {
     duration refresh_timeout;
-    std::optional<uint64_t> refresh_after;
     {
-      // restd: copies: the count below runs without the lock
       std::lock_guard lock(mutex_refresh_);
       refresh_timeout = refresh_timeout_;
-      refresh_after = refresh_after_;
-    }
-    if (refresh_after.has_value()) {
-      if (refresh_after.value() <
-          (ctxt->calculate_gtid_items() - ctxt->initial_size_))
-        return true;
     }
 
     if (!refresh_timeout.count()) return false;
@@ -302,7 +275,6 @@ class GtidManager {
   std::atomic<bool> enable_{true};
   std::mutex mutex_refresh_;
   duration refresh_timeout_{};
-  std::optional<uint64_t> refresh_after_{};
   std::mutex mutex_address_container_;
   std::map<mysql_harness::Destination, std::shared_ptr<AddressContext>>
       address_context_;

@@ -129,8 +129,8 @@ Object MysqlCacheManager::MysqlCacheCallbacks::object_allocate(bool wait) {
     sqls.push_back(kSetGaleraSyncWait);
   }
 
-  // restd: GTID tracking is parked (Milestone 4); execute_initial_sqls()
-  // skips it, a MariaDB server has no session_track_gtids
+  // restd: a connection for writes reports the GTID of each write, for
+  // `_metadata.gtid` (execute_initial_sqls())
   obj->set_track_own_gtids(connection_configuration_.is_rw());
   obj->set_destination_provider(connection_configuration_.provider_);
 

@@ -805,7 +805,11 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
     primary).
   - Unit tests: `Gtid*`, `GtidSet*`, `GtidManagerTest*`. The MTR tests of upstream for
     this need an InnoDB Cluster and stay disabled.
-- **M7.1 monitor:** `failover_mode=replication`, the selector's rules above.
+- **M7.1 monitor:** `failover_mode=replication`, the selector's rules above. The
+  monitor polls each node's position anyway: it resets the `$asof` position
+  cache from it (a node that lost history is otherwise trusted for
+  `gtid.cache.refreshRate`), and a reader the monitor knows not to replicate
+  skips the wait.
 - **M7.2 lag, visibility, setup, docs:** `failover_max_replica_lag`, the status
   endpoint's fields, `--setup`, README; load tests with a promotion.
 

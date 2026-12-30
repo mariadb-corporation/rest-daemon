@@ -398,8 +398,7 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
     raw_column = validate_raw_media_column(object, target_field);
   }
 
-  database::FilterObjectGenerator fog(object, true, get_options().query.wait,
-                                      get_options().query.embed_wait);
+  database::FilterObjectGenerator fog(object, true);
   fog.parse(uri_param.get_query_parameter("q"));
 
   if (raw_requested && fog.has_asof()) {
@@ -418,24 +417,18 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
                                     opt_sp_include_links, slow_query_timeout()};
       rest.set_max_response_size(ctxt->max_response_body_size);
 
-      monitored::QueryRetryOnRO query_retry{cache_,
-                                            session,
-                                            gtid_manager_,
-                                            fog,
-                                            get_options().query.wait,
-                                            get_options().query.embed_wait};
+      monitored::QueryRetryOnRO query_retry{cache_, session, gtid_manager_, fog,
+                                            get_options().query.wait};
 
-      do {
-        query_retry.before_query();
-        const bool is_default_limit = get_items_on_page() == limit;
+      query_retry.before_query();
+      const bool is_default_limit = get_items_on_page() == limit;
 
-        execute_and_handle_timeout([&]() {
-          rest.query_entries(
-              query_retry.get_session(), object, field_filter, offset, limit,
-              endpoint_url.join(), is_default_limit, row_ownership,
-              query_retry.get_fog(), !field_filter.is_filter_configured());
-        });
-      } while (query_retry.should_retry(rest.items));
+      execute_and_handle_timeout([&]() {
+        rest.query_entries(query_retry.get_session(), object, field_filter,
+                           offset, limit, endpoint_url.join(), is_default_limit,
+                           row_ownership, query_retry.get_fog(),
+                           !field_filter.is_filter_configured());
+      });
 
       Counter<kEntityCounterRestReturnedItems>::increment(rest.items);
 
@@ -479,21 +472,15 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
       log_debug("Rest select single row %s",
                 database::dv::format_key(*object, pk).str().c_str());
 
-      monitored::QueryRetryOnRO query_retry{cache_,
-                                            session,
-                                            gtid_manager_,
-                                            fog,
-                                            get_options().query.wait,
-                                            get_options().query.embed_wait};
+      monitored::QueryRetryOnRO query_retry{cache_, session, gtid_manager_, fog,
+                                            get_options().query.wait};
 
-      do {
-        query_retry.before_query();
-        execute_and_handle_timeout([&]() {
-          rest.query_entry(session.get(), object, pk, field_filter,
-                           endpoint_url.join(), row_ownership,
-                           query_retry.get_fog(), true);
-        });
-      } while (query_retry.should_retry(rest.items));
+      query_retry.before_query();
+      execute_and_handle_timeout([&]() {
+        rest.query_entry(session.get(), object, pk, field_filter,
+                         endpoint_url.join(), row_ownership,
+                         query_retry.get_fog(), true);
+      });
 
       if (rest.items == 0) throw http::Error(HttpStatusCode::NotFound);
       Counter<kEntityCounterRestReturnedItems>::increment(rest.items);
@@ -630,8 +617,7 @@ HttpResult HandlerDbObjectTable::handle_delete(rest::RequestContext *ctxt) {
   } else {
     auto query = get_rest_query_parameter(requests_uri);
 
-    database::FilterObjectGenerator fog(object, true, get_options().query.wait,
-                                        get_options().query.embed_wait);
+    database::FilterObjectGenerator fog(object, true);
 
     fog.parse(query);
 
@@ -639,23 +625,9 @@ HttpResult HandlerDbObjectTable::handle_delete(rest::RequestContext *ctxt) {
       // This is a write operation, thus the `session` is RW.
       mrs::monitored::count_using_wait_at_rw_connection();
 
-      for (int retry = 0; retry < 2; ++retry) {
-        auto result =
-            gtid_manager_->is_executed_on_server(addr, {fog.get_asof()});
-        if (result == mrs::GtidAction::k_needs_update) {
-          auto gtidsets = database::get_gtid_executed(session.get());
-          gtid_manager_->reinitialize(addr, gtidsets);
-          continue;
-        }
-        if (result == mrs::GtidAction::k_is_on_server) {
-          fog.reset(database::FilterObjectGenerator::Clear::kAsof);
-        }
-      }
-    }
-
-    if (!get_options().query.embed_wait && fog.has_asof()) {
-      auto gtid = fog.get_asof();
-      if (!database::wait_gtid_executed(session.get(), gtid,
+      const database::Gtid gtid{fog.get_asof()};
+      if (!database::has_gtid(session.get(), gtid_manager_, addr, gtid) &&
+          !database::wait_gtid_executed(session.get(), gtid,
                                         get_options().query.wait)) {
         monitored::throw_rest_error_asof_timeout();
       }
@@ -676,11 +648,6 @@ HttpResult HandlerDbObjectTable::handle_delete(rest::RequestContext *ctxt) {
           count = rest.delete_(session.get(), fog);
         },
         session.get(), get_options().query.timeout);
-
-    if (get_options().query.embed_wait && fog.has_asof() && 0 == count) {
-      mrs::monitored::throw_rest_error_asof_timeout_if_not_gtid_executed(
-          session.get(), fog.get_asof());
-    }
   }
 
   auto gtid = mrs::monitored::get_session_tracked_gtids_for_metadata_response(

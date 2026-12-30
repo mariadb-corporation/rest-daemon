@@ -18,6 +18,11 @@ transaction is there (`MASTER_GTID_WAIT`), for `sqlQuery.wait` seconds
 - The server needs the binary log; without it answers carry no GTID.
 - `$asof` takes one GTID. Anything else, a MySQL GTID included, is a 400.
 - `sqlQuery.embedWait` has no effect: the wait is a statement of its own.
+- `gtid.cache.refreshWhenIncreasesBy` has no effect: the cache holds one GTID
+  per domain and server, refreshed every `gtid.cache.refreshRate` seconds.
+- A domain must have one history (`gtid_strict_mode`, or one server that
+  writes): a later sequence number is taken to include every earlier one, as
+  `MASTER_GTID_WAIT` takes it.
 - A Galera Cluster needs none of this, see "Failover" below.
 
 ## Not available

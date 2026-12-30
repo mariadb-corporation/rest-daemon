@@ -46,13 +46,6 @@ void count_after_wait_timeout_switch_ro_to_rw() {
   Counter<kEntityCounterRestAsofSwitchesFromRo2Rw>::increment();
 }
 
-void throw_rest_error_asof_timeout_if_not_gtid_executed(
-    mysqlrouter::MySQLSession *session, const std::string &gtid) {
-  if (!mrs::database::is_gtid_executed(session, gtid)) {
-    throw_rest_error_asof_timeout();
-  }
-}
-
 void throw_rest_error_asof_timeout() {
   Counter<kEntityCounterRestAsofNumberOfTimeouts>::increment();
   throw mrs::interface::RestError(

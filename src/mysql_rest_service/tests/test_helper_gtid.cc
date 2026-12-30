@@ -32,6 +32,8 @@
 
 using Gtid = mrs::database::Gtid;
 using GtidSet = mrs::database::GtidSet;
+using GtidSets = mrs::database::GtidSets;
+using mrs::database::contains;
 
 TEST(Gtid, parses_domain_server_sequence) {
   Gtid gtid{"3-12-4500"};
@@ -92,28 +94,34 @@ TEST(GtidSet, contains_nothing_of_another_domain) {
 TEST(GtidSet, an_empty_set_or_an_invalid_gtid) {
   EXPECT_FALSE(GtidSet{}.contains(Gtid{"0-1-1"}));
   EXPECT_FALSE(GtidSet{"0-1-100"}.contains(Gtid{}));
-  EXPECT_EQ(0u, GtidSet{}.size());
-  EXPECT_EQ(1u, GtidSet{"0-1-100"}.size());
+}
+
+TEST(GtidSet, a_position_has_what_one_of_its_domains_has) {
+  const GtidSets position{GtidSet{"0-1-100"}, GtidSet{"1-5-7"}};
+  EXPECT_TRUE(contains(position, Gtid{"1-9-7"}));
+  EXPECT_FALSE(contains(position, Gtid{"1-5-8"}));
+  EXPECT_FALSE(contains(position, Gtid{"2-1-1"}));
+  EXPECT_FALSE(contains(GtidSets{}, Gtid{"0-1-1"}));
 }
 
 TEST(GtidSet, merging_moves_it_forward_only) {
   GtidSet set{"0-1-100"};
-  EXPECT_TRUE(set.try_merge(Gtid{"0-1-50"}));
+  EXPECT_TRUE(set.merge(Gtid{"0-1-50"}));
   EXPECT_EQ("0-1-100", set.to_string());
-  EXPECT_TRUE(set.try_merge(Gtid{"0-2-150"}));
+  EXPECT_TRUE(set.merge(Gtid{"0-2-150"}));
   EXPECT_EQ("0-2-150", set.to_string());
 }
 
 TEST(GtidSet, does_not_merge_another_domain_or_an_invalid_gtid) {
   GtidSet set{"0-1-100"};
-  EXPECT_FALSE(set.try_merge(Gtid{"1-1-500"}));
-  EXPECT_FALSE(set.try_merge(Gtid{}));
+  EXPECT_FALSE(set.merge(Gtid{"1-1-500"}));
+  EXPECT_FALSE(set.merge(Gtid{}));
   EXPECT_EQ("0-1-100", set.to_string());
 }
 
 TEST(GtidSet, an_empty_set_takes_the_first_gtid) {
   GtidSet set;
-  EXPECT_TRUE(set.insert(Gtid{"7-1-5"}));
+  EXPECT_TRUE(set.merge(Gtid{"7-1-5"}));
   EXPECT_EQ(7u, set.get_uid());
   EXPECT_TRUE(set.contains(Gtid{"7-1-5"}));
 }

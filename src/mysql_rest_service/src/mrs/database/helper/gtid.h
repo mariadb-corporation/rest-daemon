@@ -114,24 +114,21 @@ class GtidSet {
 
   GTIDuuid get_uid() const { return last_.get_uid(); }
 
+  /// The rule of MASTER_GTID_WAIT(). It takes a domain to have one history:
+  /// gtid_strict_mode, or one server that writes. With two primaries a
+  /// server at 0-2-8 need not have 0-1-7.
   bool contains(const Gtid &gtid) const {
     return last_.valid() && gtid.valid() && gtid.get_uid() == get_uid() &&
            gtid.sequence() <= last_.sequence();
   }
 
-  void set(const Gtid &gtid) { last_ = gtid; }
-
   /// Takes a GTID of this domain in; false for one of another domain.
-  bool try_merge(const Gtid &gtid) {
+  bool merge(const Gtid &gtid) {
     if (!gtid.valid() || (last_.valid() && gtid.get_uid() != get_uid()))
       return false;
     if (!last_.valid() || gtid.sequence() > last_.sequence()) last_ = gtid;
     return true;
   }
-  bool insert(const Gtid &gtid) { return try_merge(gtid); }
-
-  /// What the GtidManager counts to see a set grow: always one entry.
-  uint64_t size() const { return last_.valid() ? 1 : 0; }
 
   std::string to_string() const { return last_.to_string(); }
 
@@ -139,8 +136,14 @@ class GtidSet {
   Gtid last_;
 };
 
-using Gtids = std::vector<Gtid>;
+/// A server's position: what it has of each domain.
 using GtidSets = std::vector<GtidSet>;
+
+inline bool contains(const GtidSets &position, const Gtid &gtid) {
+  for (const auto &set : position)
+    if (set.contains(gtid)) return true;
+  return false;
+}
 
 }  // namespace database
 }  // namespace mrs

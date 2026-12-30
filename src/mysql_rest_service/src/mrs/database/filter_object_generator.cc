@@ -279,22 +279,8 @@ mysqlrouter::sqlstring to_sqlstring(entry::Column *dfield, Value *value) {
 }
 
 FilterObjectGenerator::FilterObjectGenerator(
-    std::shared_ptr<database::entry::Object> object, bool joins_allowed,
-    uint64_t wait_timeout, bool use_wait_in_where)
-    : object_metadata_{object},
-      joins_allowed_{joins_allowed},
-      wait_timeout_{wait_timeout},
-      use_wait_in_where_{use_wait_in_where} {}
-
-// restd: use_wait_in_where has no effect. Upstream could put MySQL's wait
-// for a GTID into the WHERE clause; MariaDB's MASTER_GTID_WAIT() is wrong on
-// a primary, so the wait is a statement of its own, after a look at the
-// server's position (wait_gtid_executed()).
-void FilterObjectGenerator::reconfigure(uint64_t wait_timeout,
-                                        bool use_wait_in_where) {
-  wait_timeout_ = wait_timeout;
-  use_wait_in_where_ = use_wait_in_where;
-}
+    std::shared_ptr<database::entry::Object> object, bool joins_allowed)
+    : object_metadata_{object}, joins_allowed_{joins_allowed} {}
 
 mysqlrouter::sqlstring FilterObjectGenerator::get_result() const {
   mysqlrouter::sqlstring tmp;
@@ -759,11 +745,10 @@ FilterObjectGenerator::parse_column_object(const std::string_view &column_name,
 
 std::string FilterObjectGenerator::get_asof() const { return asof_gtid_; }
 
-bool FilterObjectGenerator::has_where(bool filter_only) const {
-  // restd: the wait for `$asof` is a statement of its own (see reconfigure())
-  (void)filter_only;
-  return !where_.is_empty();
-}
+// restd: only the filter. Upstream could put MySQL's wait for the GTID of
+// `$asof` into the WHERE clause; MariaDB's MASTER_GTID_WAIT() is wrong on a
+// primary, so the wait is a statement of its own (wait_gtid_executed()).
+bool FilterObjectGenerator::has_where() const { return !where_.is_empty(); }
 
 bool FilterObjectGenerator::has_order() const { return !order_.is_empty(); }
 

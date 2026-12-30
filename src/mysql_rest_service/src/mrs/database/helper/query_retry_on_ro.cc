@@ -48,56 +48,40 @@ QueryRetryOnRO::QueryRetryOnRO(collector::MysqlCacheManager *cache,
                                CachedSession &session,
                                GtidManager *gtid_manager,
                                FilterObjectGenerator &fog,
-                               uint64_t wait_gtid_timeout,
-                               bool query_has_gtid_check)
+                               uint64_t wait_gtid_timeout)
     : session_{session},
       gtid_manager_{gtid_manager},
       cache_{cache},
       fog_{fog},
       filter_object_has_asof_{fog_.has_asof()},
-      wait_gtid_timeout_{wait_gtid_timeout},
-      query_has_gtid_check_{query_has_gtid_check} {
+      wait_gtid_timeout_{wait_gtid_timeout} {
   if (filter_object_has_asof_) {
     gtid_ = fog_.get_asof();
   }
 }
 
 void QueryRetryOnRO::before_query() {
+  if (!filter_object_has_asof_) return;
+
   const bool is_session_rw = is_rw(cache_->get_type(session_));
+  if (is_session_rw)
+    using_rw_connection();
+  else
+    using_ro_connection();
 
-  if (filter_object_has_asof_) {
-    if (!is_session_rw)
-      using_ro_connection();
-    else
-      using_rw_connection();
-  }
+  const auto addr = session_->get_connection_parameters().conn_opts.destination;
+  if (has_gtid(session_.get(), gtid_manager_, addr, gtid_)) return;
 
-  if (!fog_.has_asof()) return;
-
-  if (check_gtid(gtid_)) {
-    fog_.reset(FilterObjectGenerator::Clear::kAsof);
-
-    // Just to block retry
-    query_has_gtid_check_ = false;
+  if (wait_gtid_executed(session_.get(), gtid_, wait_gtid_timeout_)) {
+    gtid_manager_->remember(addr, gtid_);
     return;
   }
 
-  if (query_has_gtid_check_) {
-    return;
-  }
-
-  if (!wait_gtid_executed(session_.get(), gtid_, wait_gtid_timeout_)) {
-    if (is_session_rw) throw_timeout();
-    session_ =
-        cache_->get_instance(collector::kMySQLConnectionUserdataRW, false);
-
-    is_retry_ = true;
-    switch_ro_to_rw();
-    before_query();
-    return;
-  }
-  gtid_manager_->remember(
-      session_->get_connection_parameters().conn_opts.destination, {gtid_});
+  // the reader hasn't got it in time: the writer has, if anyone
+  if (is_session_rw) throw_timeout();
+  session_ = cache_->get_instance(collector::kMySQLConnectionUserdataRW, false);
+  switch_ro_to_rw();
+  before_query();
 }
 
 mysqlrouter::MySQLSession *QueryRetryOnRO::get_session() {
@@ -105,48 +89,6 @@ mysqlrouter::MySQLSession *QueryRetryOnRO::get_session() {
 }
 
 const FilterObjectGenerator &QueryRetryOnRO::get_fog() { return fog_; }
-
-bool QueryRetryOnRO::should_retry(const uint64_t affected) const {
-  if (!query_has_gtid_check_) return false;
-  if (!is_retry_ && !fog_.has_asof()) return false;
-  if (affected != 0) return false;
-
-  // Check the timeout
-  if (!is_gtid_executed(session_.get(), gtid_)) {
-    // Timeout, change session to RW
-    if (is_rw(cache_->get_type(session_))) {
-      throw_timeout();
-    }
-    log_debug("Retry on RW session.");
-    session_ =
-        cache_->get_instance(collector::kMySQLConnectionUserdataRW, false);
-
-    switch_ro_to_rw();
-    is_retry_ = true;
-
-    return !session_.empty();
-  }
-  // There was not timeout
-  return false;
-}
-
-bool QueryRetryOnRO::check_gtid(const std::string &gtid_str) {
-  mrs::database::Gtid gtid{gtid_str};
-  auto addr = session_->get_connection_parameters().conn_opts.destination;
-
-  for (int retry = 0; retry < 2; ++retry) {
-    auto result = gtid_manager_->is_executed_on_server(addr, gtid);
-
-    if (result == mrs::GtidAction::k_needs_update) {
-      auto gtidsets = get_gtid_executed(session_.get());
-      gtid_manager_->reinitialize(addr, gtidsets);
-      continue;
-    }
-    return result == mrs::GtidAction::k_is_on_server ? true : false;
-  }
-
-  return false;
-}
 
 }  // namespace database
 }  // namespace mrs

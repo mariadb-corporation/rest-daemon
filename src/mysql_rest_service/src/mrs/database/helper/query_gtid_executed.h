@@ -34,19 +34,23 @@
 #include "helper/string/from.h"
 #include "mrs/database/entry/universal_id.h"
 #include "mrs/database/helper/gtid.h"
+#include "mrs/gtid_manager.h"
 
 namespace mrs {
 namespace database {
 
+/// The server's position.
 GtidSets get_gtid_executed(mysqlrouter::MySQLSession *session);
 
-/// Whether the server has the GTID, waiting up to `timeout` seconds for a
-/// replica to get it.
-bool wait_gtid_executed(mysqlrouter::MySQLSession *session,
-                        const std::string &gtid, uint64_t timeout);
+/// Whether the server has the GTID: by what `cache` knows of the server at
+/// `addr`, else by the server's position, which the cache then takes.
+bool has_gtid(mysqlrouter::MySQLSession *session, GtidManager *cache,
+              const mysql_harness::Destination &addr, const Gtid &gtid);
 
-bool is_gtid_executed(mysqlrouter::MySQLSession *session,
-                      const std::string &gtid);
+/// Waits up to `timeout` seconds for a replica to get a GTID that it hasn't
+/// got (see has_gtid()). False at once on a server that doesn't replicate.
+bool wait_gtid_executed(mysqlrouter::MySQLSession *session, const Gtid &gtid,
+                        uint64_t timeout);
 
 }  // namespace database
 }  // namespace mrs

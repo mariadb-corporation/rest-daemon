@@ -61,7 +61,7 @@ class DatabaseQueryDelete : public DatabaseRestTableTest {
   void test_delete_f(std::shared_ptr<JsonMapping> root,
                      const std::string &filter,
                      const ObjectRowOwnership &row_owner = {}) {
-    FilterObjectGenerator fog(root, true, 0);
+    FilterObjectGenerator fog(root, true);
     fog.parse(filter);
 
     mrs::database::dv::JsonMappingUpdater rest(root, row_owner);

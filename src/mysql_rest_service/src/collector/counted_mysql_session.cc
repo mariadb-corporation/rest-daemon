@@ -184,7 +184,8 @@ void CountedMySQLSession::execute_initial_sqls() {
   if (track_own_gtids_) {
     // restd: MariaDB has no session_track_gtids; the GTID of the session's
     // last write is @@last_gtid, which the answer of each statement that
-    // changes it then carries (see tracked_last_gtid()). The other tracked
+    // changes it then carries (read in mrs/monitored/gtid_functions.cc). The
+    // other tracked
     // variables stay.
     try {
       execute(
