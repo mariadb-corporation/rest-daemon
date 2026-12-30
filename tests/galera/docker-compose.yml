@@ -1,0 +1,71 @@
+# Copyright (c) 2026, MariaDB plc.
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; version 2 of the License.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1335 USA
+
+# A three-node Galera Cluster for the failover tests (PLAN.md, Milestone 6),
+# driven by cluster.sh. The nodes listen on 127.0.0.1:13301..13303; inside the
+# network they are galera1..galera3. `client` is a container on the same
+# network to probe the nodes from (probe.sh).
+x-node: &node
+  image: ${GALERA_IMAGE:-mariadb:11.8}
+  env_file: .env
+  networks: [galera]
+  # The first start of galera1 forms the cluster; a node with a state file
+  # (a restart) joins the others.
+  entrypoint:
+    - bash
+    - -c
+    - |
+      new_cluster=
+      if [ "$$BOOTSTRAP" = 1 ] && [ ! -f /var/lib/mysql/grastate.dat ]; then
+        new_cluster=--wsrep-new-cluster
+      fi
+      exec docker-entrypoint.sh mariadbd \
+        --wsrep_on=ON --wsrep_provider=/usr/lib/galera/libgalera_smm.so \
+        --wsrep_cluster_name=restd_failover_test \
+        --wsrep_cluster_address=gcomm://galera1,galera2,galera3 \
+        --wsrep_node_name="$$HOSTNAME" --wsrep_node_address="$$HOSTNAME" \
+        --wsrep_sst_method=rsync --binlog_format=ROW \
+        --innodb_autoinc_lock_mode=2 --innodb_buffer_pool_size=128M \
+        $$new_cluster
+
+services:
+  galera1:
+    <<: *node
+    hostname: galera1
+    environment: {BOOTSTRAP: 1}
+    ports: ["127.0.0.1:13301:3306"]
+    volumes: [data1:/var/lib/mysql]
+  galera2:
+    <<: *node
+    hostname: galera2
+    ports: ["127.0.0.1:13302:3306"]
+    volumes: [data2:/var/lib/mysql]
+  galera3:
+    <<: *node
+    hostname: galera3
+    ports: ["127.0.0.1:13303:3306"]
+    volumes: [data3:/var/lib/mysql]
+  client:
+    image: ${GALERA_IMAGE:-mariadb:11.8}
+    env_file: .env
+    networks: [galera]
+    entrypoint: [sleep, infinity]
+
+networks:
+  galera:
+volumes:
+  data1:
+  data2:
+  data3:

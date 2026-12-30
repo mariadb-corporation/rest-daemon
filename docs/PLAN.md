@@ -439,8 +439,8 @@ log messages and docs.
   connections with the `metadata_user` account and the section's `ssl_*` options. It
   publishes an immutable snapshot, so requests never wait for a poll.
 - **Usable node:** `wsrep_cluster_status` = `Primary`, `wsrep_ready` = `ON`,
-  `wsrep_local_state` = 4 (Synced), `wsrep_reject_queries` = `NONE`; for writes also
-  `read_only` off. Nodes whose `wsrep_cluster_state_uuid` differs from the others' are
+  `wsrep_local_state` = 4 (Synced) or 2 (Donor/Desynced), `wsrep_reject_queries` =
+  `NONE`; for writes also `read_only` off. Reads prefer Synced nodes (M6.0). Nodes whose `wsrep_cluster_state_uuid` differs from the others' are
   refused with an error in the log: they belong to another cluster.
 - **Writes** go to one node (decided 2026-12-30; writing to all nodes would make
   certification conflicts a normal case for REST clients): the first usable one in the order of
@@ -466,12 +466,61 @@ log messages and docs.
 | `failover_failback_delay` | how long a returning node must be usable before it takes the writes back |
 | `failover_discover_nodes` | `off` (default) or `on`: also use the cluster's members that aren't configured (M6.5) |
 
-### Phase M6.0: spike on a three-node cluster
+### Phase M6.0: spike on a three-node cluster ✅ done (2026-12-30)
 - Record what a client sees (status values, error codes, timing) when a node is killed,
   frozen, partitioned, desynced, used as a donor and shut down cleanly.
 - Decide from it: the default interval and timeouts, whether a donor stays usable for
   reads, and the list of error codes that mean "leave this node".
 - **Exit:** the findings and the decisions are recorded here.
+
+Done on MariaDB 11.8.10 with Galera's default timeouts, three nodes in Docker on one
+machine (`tests/galera`: `cluster.sh` drives the cluster and injects the faults,
+`probe.sh` prints what a kept and a new connection see on each node twice a second).
+Timings on real hosts will differ; the order of events shouldn't.
+
+| Fault | On the failed node | On the other nodes |
+|---|---|---|
+| Killed (`SIGKILL`) | kept connection: 2013, then 2006; new: 2002 at once | writes wait about 6 s (Galera's `evs.suspect_timeout`, 5 s), then go on in a cluster of 2 |
+| Frozen | kept: no answer at all; new: 2013 in the handshake when the connect timeout ends | as killed |
+| Cut off the network | kept: the write waits, no answer; later `non-Primary`, state 0, `wsrep_ready` `OFF`, error 1047 | writes wait about 5 s |
+| Shut down cleanly | kept: 2013, 2006; new: 2002 | no wait at all |
+| Two of three killed | the survivor's writes wait about 6 s, fail with 1180, then 1047; it turns `non-Primary` | |
+| Rejoining (IST or SST) | not reachable, then usable when Synced | the donor is in state 2 for about 1 s; its writes take up to 1 s |
+| `wsrep_desync=ON` | state 2, `wsrep_ready` `ON`, reads and writes work | none |
+| `wsrep_reject_queries=ALL` | status unchanged; statements fail with 1047 | none |
+| `read_only=ON` | visible in `@@read_only`; an account with `READ ONLY ADMIN` still writes | none |
+
+Findings that shape the design:
+- **The status can be out of date.** For up to 6 s after a freeze ends or the quorum is
+  lost, a node still reports `Primary`, Synced and `wsrep_ready` `ON` while its writes fail
+  (1180). The errors of requests have to count as well, not only the polls.
+- **The status is readable in every state**, also on a `non-Primary` node and with
+  `wsrep_reject_queries=ALL`: `information_schema.GLOBAL_STATUS` and `@@` variables answer
+  where other statements get 1047.
+- **A frozen or cut-off node never answers.** Only timeouts end the wait: the connect
+  timeout for a new connection, the read timeout for a kept one.
+- **The cluster needs about 5 s to drop a dead node**, and writes on the healthy nodes
+  wait that long. The daemon can't shorten that.
+- **Rejoining is fast and makes a healthy node a donor** (state 2) for a moment.
+- Members are advertised as `galera1:0`: with `wsrep_node_incoming_address=AUTO` the port
+  can be 0, and the name is the one inside the cluster's network (for M6.5).
+
+Decisions:
+1. Defaults: `failover_check_interval` 1 s, `failover_check_timeout` 2 s (connect and
+   read), `failover_failback_delay` 30 s. A dead writer is left within about 3 s, before
+   the cluster itself has dropped it.
+2. A donor (state 2) stays usable. Leaving the writer each time a node rejoins would move
+   the writes for a second, for nothing. Reads prefer Synced nodes, because a desynced
+   node can fall behind without limit, and use a donor only when no Synced node is left.
+3. Errors of requests that make the monitor poll the node at once: the client's
+   connection errors (2002, 2003, 2005, 2006, 2013, 2026) and the server's 1047 and 1180.
+   1213 (certification conflict) says nothing about the node.
+4. A node with `read_only=ON` takes no writes, whatever the account may do.
+5. A member advertised with port 0 is tried on the port of the configured server that
+   reported it (M6.5).
+
+Limit, to be documented: with `wsrep_sst_method=rsync` a donor blocks its writes for the
+length of a full state transfer, and the status doesn't show it. `mariabackup` doesn't.
 
 ### Phase M6.1: monitor and provider
 - `GaleraMonitor`, `DestinationGalera`, the options above, their validation and the
@@ -524,8 +573,8 @@ log messages and docs.
 ### Tests
 - Unit tests with scripted node states, and component tests with several
   `mysql_server_mock` processes: no cluster needed.
-- Failover tests on a real three-node cluster on Linux. Started by hand at first, to keep
-  the CI time down.
+- Failover tests on a real three-node cluster (`tests/galera/cluster.sh`, Docker; the
+  nodes listen on 127.0.0.1:13301..13303). Started by hand, to keep the CI time down.
 
 ### Open point
 Failover for a primary with asynchronous replicas: a different monitor on the same
