@@ -65,7 +65,7 @@ class QueryRetryOnRO : public mrs::interface::QueryRetry {
   FilterObjectGenerator &fog_;
   mutable bool is_retry_{false};
   bool filter_object_has_asof_{false};
-  mysqlrouter::sqlstring gtid_;
+  std::string gtid_;
   uint64_t wait_gtid_timeout_;
   bool query_has_gtid_check_;
 };

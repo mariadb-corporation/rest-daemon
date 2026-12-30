@@ -135,7 +135,7 @@ class GtidManager {
   }
 
   void remember(const mysql_harness::Destination &addr, const Gtid &gtid) {
-    if (!enable_) return;
+    if (!enable_ || !gtid.valid()) return;
 
     //    log_debug("GtidManager - remember (%s - %s)", addr.str().c_str(),
     //              gtid.to_string().c_str());

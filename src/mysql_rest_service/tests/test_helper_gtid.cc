@@ -26,339 +26,94 @@
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
-#include <map>
 #include <string>
-#include <vector>
 
 #include "mrs/database/helper/gtid.h"
-
-#include "mysql/harness/utility/container/generic.h"
 
 using Gtid = mrs::database::Gtid;
 using GtidSet = mrs::database::GtidSet;
 
-static std::string make_uuid(const std::string &range) {
-  using namespace std::string_literals;
-  return "3E11FA47-71CA-11E1-9E33-C80AA9429562"s + range;
+TEST(Gtid, parses_domain_server_sequence) {
+  Gtid gtid{"3-12-4500"};
+  ASSERT_TRUE(gtid.valid());
+  EXPECT_EQ(3u, gtid.get_uid());
+  EXPECT_EQ(12u, gtid.server());
+  EXPECT_EQ(4500u, gtid.sequence());
+  EXPECT_EQ("3-12-4500", gtid.to_string());
 }
 
-TEST(GTID, invalid_gtids) {
-  Gtid g1;
-
-  ASSERT_FALSE(g1.parse(""));
-  ASSERT_FALSE(
-      g1.parse("ASSERT_FALSE(g1.parse("
-               "));"));
-  ASSERT_FALSE(g1.parse("3E11FA47-71CA"));
-  // UUID shorter, missing one character
-  ASSERT_FALSE(g1.parse("3E11FA47-71CA-11E1-9E33-C80AA942956:23"));
-  ASSERT_FALSE(g1.parse("3E11FA47-71CA-11E1-9E33-C80AA9429562"));
-  ASSERT_FALSE(g1.parse("3E11FA47-71CA-11E1-9E33-C80AA9429562:"));
-  ASSERT_FALSE(g1.parse(":23"));
+TEST(Gtid, takes_the_largest_values) {
+  Gtid gtid{"4294967295-4294967295-18446744073709551615"};
+  ASSERT_TRUE(gtid.valid());
+  EXPECT_EQ(4294967295u, gtid.get_uid());
+  EXPECT_EQ(18446744073709551615ull, gtid.sequence());
 }
 
-TEST(GTID, invalid_gtids_sets) {
-  GtidSet g1;
-
-  ASSERT_FALSE(g1.parse(""));
-  ASSERT_FALSE(
-      g1.parse("ASSERT_FALSE(g1.parse("
-               "));"));
-  ASSERT_FALSE(g1.parse("3E11FA47-71CA"));
-  // UUID shorter, missing one character
-  ASSERT_FALSE(g1.parse("3E11FA47-71CA-11E1-9E33-C80AA942956:23"));
-  ASSERT_FALSE(g1.parse("3E11FA47-71CA-11E1-9E33-C80AA9429562"));
-  ASSERT_FALSE(g1.parse("3E11FA47-71CA-11E1-9E33-C80AA9429562:"));
-  ASSERT_FALSE(g1.parse(":23"));
-}
-
-TEST(GTID, basic) {
-  Gtid g1_uuid1_23{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23"};
-  Gtid g2_uuid1_24{"3E11FA47-71CA-11E1-9E33-C80AA9429562:24"};
-  Gtid g3_uuid2_23{"3E11FA47-71CA-11E1-9E33-C80AA9429563:23"};
-  Gtid g4_uuid3_23{"3E11FA47-0000-11E1-9E33-C80AA9429562:23"};
-  Gtid g5_uuid3_1{"3E11FA47-0000-11E1-9E33-C80AA9429562:1"};
-  Gtid g6_uuid2_23{"3E11FA47-71CA-11E1-9E33-C80AA9429563:23"};
-  Gtid g7_uuid3_1_20{"3E11FA47-0000-11E1-9E33-C80AA9429562:1-20"};
-
-  ASSERT_EQ(g6_uuid2_23, g3_uuid2_23);
-  ASSERT_EQ(g3_uuid2_23, g6_uuid2_23);
-
-  ASSERT_FALSE(g2_uuid1_24 == g6_uuid2_23);
-  ASSERT_FALSE(g2_uuid1_24 == g3_uuid2_23);
-  ASSERT_FALSE(g3_uuid2_23 == g4_uuid3_23);
-  ASSERT_FALSE(g4_uuid3_23 == g5_uuid3_1);
-  ASSERT_FALSE(g7_uuid3_1_20 == g5_uuid3_1);
-
-  ASSERT_TRUE(g6_uuid2_23.contains(g3_uuid2_23));
-  ASSERT_TRUE(g3_uuid2_23.contains(g6_uuid2_23));
-
-  ASSERT_FALSE(g2_uuid1_24.contains(g6_uuid2_23));
-  ASSERT_FALSE(g2_uuid1_24.contains(g3_uuid2_23));
-  ASSERT_FALSE(g3_uuid2_23.contains(g4_uuid3_23));
-  ASSERT_FALSE(g4_uuid3_23.contains(g5_uuid3_1));
-  ASSERT_TRUE(g7_uuid3_1_20.contains(g5_uuid3_1));
-}
-
-TEST(GTID, gtid_set_basic) {
-  GtidSet g1_uuid1_23{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23"};
-  GtidSet g2_uuid1_24{"3E11FA47-71CA-11E1-9E33-C80AA9429562:24"};
-  GtidSet g3_uuid2_23{"3E11FA47-71CA-11E1-9E33-C80AA9429563:23"};
-  GtidSet g4_uuid3_23{"3E11FA47-0000-11E1-9E33-C80AA9429562:23"};
-  GtidSet g5_uuid3_1{"3E11FA47-0000-11E1-9E33-C80AA9429562:1"};
-  GtidSet g5_uuid3_1_20{"3E11FA47-0000-11E1-9E33-C80AA9429562:1-20"};
-  GtidSet g6_uuid2_23{"3E11FA47-71CA-11E1-9E33-C80AA9429563:23"};
-  GtidSet g7{"3E11FA47-0000-11E1-9E33-C80AA9429562:1-20:23"};
-
-  EXPECT_EQ(g6_uuid2_23, g3_uuid2_23);
-  EXPECT_EQ(g3_uuid2_23, g6_uuid2_23);
-
-  EXPECT_FALSE(g2_uuid1_24 == g6_uuid2_23);
-  EXPECT_FALSE(g2_uuid1_24 == g3_uuid2_23);
-  EXPECT_FALSE(g3_uuid2_23 == g4_uuid3_23);
-  EXPECT_FALSE(g4_uuid3_23 == g5_uuid3_1);
-
-  EXPECT_TRUE(g6_uuid2_23.contains(g3_uuid2_23));
-  EXPECT_TRUE(g3_uuid2_23.contains(g6_uuid2_23));
-
-  EXPECT_FALSE(g2_uuid1_24.contains(g6_uuid2_23));
-  EXPECT_FALSE(g2_uuid1_24.contains(g3_uuid2_23));
-  EXPECT_FALSE(g3_uuid2_23.contains(g4_uuid3_23));
-  EXPECT_FALSE(g4_uuid3_23.contains(g5_uuid3_1));
-
-  EXPECT_FALSE(g7 == g5_uuid3_1_20);
-  EXPECT_FALSE(g7 == g5_uuid3_1);
-  EXPECT_FALSE(g7 == g4_uuid3_23);
-
-  EXPECT_TRUE(g7.contains(g5_uuid3_1_20));
-  EXPECT_TRUE(g7.contains(g5_uuid3_1));
-  EXPECT_TRUE(g7.contains(g4_uuid3_23));
-}
-
-TEST(GTID, gtidset_contsains_point) {
-  using namespace std::string_literals;
-  GtidSet g_1x20_23x24_30{"3E11FA47-0000-11E1-9E33-C80AA9429562:1-20:23-24:30"};
-  std::vector<uint64_t> k_start_values{1,  2,  3,  4,  5,  6,  7,  8,
-                                       9,  10, 11, 12, 13, 14, 15, 16,
-                                       17, 18, 19, 20, 23, 24, 30};
-
-  for (auto v : k_start_values) {
-    Gtid g_point{
-        ("3E11FA47-0000-11E1-9E33-C80AA9429562:"s + std::to_string(v)).c_str()};
-    GtidSet gs_point{
-        ("3E11FA47-0000-11E1-9E33-C80AA9429562:"s + std::to_string(v)).c_str()};
-    EXPECT_FALSE(g_1x20_23x24_30 == gs_point);
-    EXPECT_TRUE(g_1x20_23x24_30.contains(g_point));
-    EXPECT_TRUE(g_1x20_23x24_30.contains(gs_point));
-  }
-
-  std::vector<uint64_t> non_acceptable;
-  for (int i = 1; i <= 50; ++i) {
-    if (!mysql_harness::utility::container::has(k_start_values, i))
-      non_acceptable.push_back(i);
-  }
-
-  for (auto v : non_acceptable) {
-    Gtid g_point{
-        ("3E11FA47-0000-11E1-9E33-C80AA9429562:"s + std::to_string(v)).c_str()};
-    GtidSet gs_point{
-        ("3E11FA47-0000-11E1-9E33-C80AA9429562:"s + std::to_string(v)).c_str()};
-    EXPECT_FALSE(g_1x20_23x24_30 == gs_point);
-    EXPECT_FALSE(g_1x20_23x24_30.contains(g_point));
-    EXPECT_FALSE(g_1x20_23x24_30.contains(gs_point));
+TEST(Gtid, refuses_anything_else) {
+  for (const char *text :
+       {"", "0", "0-1", "0-1-", "-1-2", "0--2", "0-1-2-3", "0-1-2,0-1-3",
+        "a-1-2", "0-1-2x", " 0-1-2", "0-1-2 ", "0-1--2", "+0-1-2",
+        "4294967296-1-2", "0-1-18446744073709551616",
+        // a MySQL GTID
+        "3e11fa47-71ca-11e1-9e33-c80aa9429562:23"}) {
+    Gtid gtid;
+    EXPECT_FALSE(gtid.parse(text)) << text;
+    EXPECT_FALSE(gtid.valid()) << text;
+    EXPECT_EQ("", gtid.to_string()) << text;
   }
 }
 
-TEST(GTID, gtid_contsains_point) {
-  Gtid g_range_23_40{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23-40"};
-  Gtid g_10{"3E11FA47-71CA-11E1-9E33-C80AA9429562:10"};
-  Gtid g_22{"3E11FA47-71CA-11E1-9E33-C80AA9429562:22"};
-  Gtid g_23{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23"};
-  Gtid g_30{"3E11FA47-71CA-11E1-9E33-C80AA9429562:30"};
-  Gtid g_40{"3E11FA47-71CA-11E1-9E33-C80AA9429562:40"};
-  Gtid g_41{"3E11FA47-71CA-11E1-9E33-C80AA9429562:41"};
-  Gtid g_50{"3E11FA47-71CA-11E1-9E33-C80AA9429562:50"};
-
-  ASSERT_FALSE(g_range_23_40.contains(g_10));
-  ASSERT_FALSE(g_range_23_40.contains(g_22));
-  ASSERT_TRUE(g_range_23_40.contains(g_23));
-  ASSERT_TRUE(g_range_23_40.contains(g_30));
-  ASSERT_TRUE(g_range_23_40.contains(g_40));
-  ASSERT_FALSE(g_range_23_40.contains(g_41));
-  ASSERT_FALSE(g_range_23_40.contains(g_50));
+TEST(Gtid, a_failed_parse_leaves_nothing_of_the_value_before) {
+  Gtid gtid{"0-1-2"};
+  EXPECT_FALSE(gtid.parse("junk"));
+  EXPECT_FALSE(gtid.valid());
+  EXPECT_EQ(Gtid{}, gtid);
 }
 
-TEST(GTID, gtid_contsains_range_wide) {
-  Gtid g_range_23_40{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23-40"};
-
-  Gtid g_10_15{"3E11FA47-71CA-11E1-9E33-C80AA9429562:10-15"};
-  Gtid g_10_23{"3E11FA47-71CA-11E1-9E33-C80AA9429562:10-23"};
-  Gtid g_10_25{"3E11FA47-71CA-11E1-9E33-C80AA9429562:10-25"};
-  Gtid g_10_41{"3E11FA47-71CA-11E1-9E33-C80AA9429562:10-41"};
-  Gtid g_10_40{"3E11FA47-71CA-11E1-9E33-C80AA9429562:10-40"};
-  Gtid g_10_39{"3E11FA47-71CA-11E1-9E33-C80AA9429562:10-39"};
-  Gtid g_23_41{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23-41"};
-  Gtid g_23_50{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23-50"};
-  Gtid g_39_41{"3E11FA47-71CA-11E1-9E33-C80AA9429562:39-41"};
-  Gtid g_39_50{"3E11FA47-71CA-11E1-9E33-C80AA9429562:39-50"};
-  Gtid g_40_50{"3E11FA47-71CA-11E1-9E33-C80AA9429562:40-50"};
-  Gtid g_41_50{"3E11FA47-71CA-11E1-9E33-C80AA9429562:41-50"};
-
-  Gtid g_23_24{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23-24"};
-  Gtid g_39_40{"3E11FA47-71CA-11E1-9E33-C80AA9429562:39-40"};
-  Gtid g_23_40{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23-40"};
-  Gtid g_30_25{"3E11FA47-71CA-11E1-9E33-C80AA9429562:30-35"};
-
-  ASSERT_FALSE(g_range_23_40.contains(g_10_15));
-  ASSERT_FALSE(g_range_23_40.contains(g_10_23));
-  ASSERT_FALSE(g_range_23_40.contains(g_10_25));
-  ASSERT_FALSE(g_range_23_40.contains(g_10_41));
-  ASSERT_FALSE(g_range_23_40.contains(g_10_40));
-  ASSERT_FALSE(g_range_23_40.contains(g_10_39));
-  ASSERT_FALSE(g_range_23_40.contains(g_23_41));
-  ASSERT_FALSE(g_range_23_40.contains(g_23_50));
-  ASSERT_FALSE(g_range_23_40.contains(g_39_41));
-  ASSERT_FALSE(g_range_23_40.contains(g_39_50));
-  ASSERT_FALSE(g_range_23_40.contains(g_40_50));
-  ASSERT_FALSE(g_range_23_40.contains(g_41_50));
-
-  ASSERT_TRUE(g_range_23_40.contains(g_23_24));
-  ASSERT_TRUE(g_range_23_40.contains(g_39_40));
-  ASSERT_TRUE(g_range_23_40.contains(g_23_40));
-  ASSERT_TRUE(g_range_23_40.contains(g_30_25));
+TEST(GtidSet, contains_everything_up_to_its_gtid) {
+  GtidSet set{"0-1-100"};
+  EXPECT_TRUE(set.contains(Gtid{"0-1-1"}));
+  EXPECT_TRUE(set.contains(Gtid{"0-1-100"}));
+  EXPECT_FALSE(set.contains(Gtid{"0-1-101"}));
 }
 
-TEST(GTID, gtid_contsains_range_short) {
-  Gtid g_range_23_24{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23-24"};
-
-  Gtid g_10_15{"3E11FA47-71CA-11E1-9E33-C80AA9429562:10-15"};
-  Gtid g_10_23{"3E11FA47-71CA-11E1-9E33-C80AA9429562:10-23"};
-  Gtid g_10_25{"3E11FA47-71CA-11E1-9E33-C80AA9429562:10-25"};
-  Gtid g_10_41{"3E11FA47-71CA-11E1-9E33-C80AA9429562:10-41"};
-  Gtid g_10_40{"3E11FA47-71CA-11E1-9E33-C80AA9429562:10-40"};
-  Gtid g_10_39{"3E11FA47-71CA-11E1-9E33-C80AA9429562:10-39"};
-  Gtid g_23_41{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23-41"};
-  Gtid g_23_50{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23-50"};
-  Gtid g_39_41{"3E11FA47-71CA-11E1-9E33-C80AA9429562:39-41"};
-  Gtid g_39_50{"3E11FA47-71CA-11E1-9E33-C80AA9429562:39-50"};
-  Gtid g_40_50{"3E11FA47-71CA-11E1-9E33-C80AA9429562:40-50"};
-  Gtid g_41_50{"3E11FA47-71CA-11E1-9E33-C80AA9429562:41-50"};
-  Gtid g_23_24{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23-24"};
-  Gtid g_39_40{"3E11FA47-71CA-11E1-9E33-C80AA9429562:39-40"};
-  Gtid g_23_40{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23-40"};
-  Gtid g_30_25{"3E11FA47-71CA-11E1-9E33-C80AA9429562:30-35"};
-  Gtid g_22{"3E11FA47-71CA-11E1-9E33-C80AA9429562:22"};
-  Gtid g_25{"3E11FA47-71CA-11E1-9E33-C80AA9429562:25"};
-
-  Gtid g_23{"3E11FA47-71CA-11E1-9E33-C80AA9429562:23"};
-  Gtid g_24{"3E11FA47-71CA-11E1-9E33-C80AA9429562:24"};
-
-  ASSERT_FALSE(g_range_23_24.contains(g_10_23));
-  ASSERT_FALSE(g_range_23_24.contains(g_10_25));
-  ASSERT_FALSE(g_range_23_24.contains(g_10_41));
-  ASSERT_FALSE(g_range_23_24.contains(g_10_40));
-  ASSERT_FALSE(g_range_23_24.contains(g_10_39));
-  ASSERT_FALSE(g_range_23_24.contains(g_23_41));
-  ASSERT_FALSE(g_range_23_24.contains(g_23_50));
-  ASSERT_FALSE(g_range_23_24.contains(g_39_41));
-  ASSERT_FALSE(g_range_23_24.contains(g_39_50));
-  ASSERT_FALSE(g_range_23_24.contains(g_40_50));
-  ASSERT_FALSE(g_range_23_24.contains(g_41_50));
-  ASSERT_FALSE(g_range_23_24.contains(g_39_40));
-  ASSERT_FALSE(g_range_23_24.contains(g_23_40));
-  ASSERT_FALSE(g_range_23_24.contains(g_30_25));
-  ASSERT_FALSE(g_range_23_24.contains(g_22));
-  ASSERT_FALSE(g_range_23_24.contains(g_25));
-
-  ASSERT_TRUE(g_range_23_24.contains(g_23_24));
-  ASSERT_TRUE(g_range_23_24.contains(g_23));
-  ASSERT_TRUE(g_range_23_24.contains(g_24));
+// after a promotion the next transactions carry the new primary's id
+TEST(GtidSet, the_server_does_not_matter) {
+  GtidSet set{"0-2-100"};
+  EXPECT_TRUE(set.contains(Gtid{"0-1-99"}));
+  EXPECT_FALSE(set.contains(Gtid{"0-1-101"}));
 }
 
-TEST(GTID, gtid_to_string) {
-  std::string k_g1{"3E11FA47-71CA-11E1-9E33-C80AA9429562:24"};
-  Gtid g1{k_g1};
-  ASSERT_EQ(k_g1, g1.to_string());
-
-  std::string k_g2{"3E11FA47-71CA-11E1-9E33-C80AA9429562:2-10"};
-  Gtid g2{k_g2};
-  ASSERT_EQ(k_g2, g2.to_string());
+TEST(GtidSet, contains_nothing_of_another_domain) {
+  GtidSet set{"0-1-100"};
+  EXPECT_FALSE(set.contains(Gtid{"1-1-1"}));
 }
 
-TEST(GTID, gtidset_to_string) {
-  std::string k_g1{"3E11FA47-71CA-11E1-9E33-C80AA9429562:24-24:50:60-70"};
-  GtidSet g1{k_g1};
-  ASSERT_EQ(k_g1, g1.to_string());
+TEST(GtidSet, an_empty_set_or_an_invalid_gtid) {
+  EXPECT_FALSE(GtidSet{}.contains(Gtid{"0-1-1"}));
+  EXPECT_FALSE(GtidSet{"0-1-100"}.contains(Gtid{}));
+  EXPECT_EQ(0u, GtidSet{}.size());
+  EXPECT_EQ(1u, GtidSet{"0-1-100"}.size());
 }
 
-TEST(GTID, gtidset_merge_point) {
-  std::string k_g1{};
-  GtidSet g1{make_uuid(":24-25:50:60-70")};
-  EXPECT_EQ(make_uuid(":24-25:50:60-70"), g1.to_string());
-
-  ASSERT_TRUE(g1.try_merge(Gtid(make_uuid(":71"))));
-  EXPECT_EQ(make_uuid(":24-25:50:60-71"), g1.to_string());
-
-  ASSERT_TRUE(g1.try_merge(Gtid(make_uuid(":23"))));
-  EXPECT_EQ(make_uuid(":23-25:50:60-71"), g1.to_string());
-
-  ASSERT_TRUE(g1.try_merge(Gtid(make_uuid(":26"))));
-  EXPECT_EQ(make_uuid(":23-26:50:60-71"), g1.to_string());
-
-  ASSERT_TRUE(g1.try_merge(Gtid(make_uuid(":71"))));
-  EXPECT_EQ(make_uuid(":23-26:50:60-71"), g1.to_string());
+TEST(GtidSet, merging_moves_it_forward_only) {
+  GtidSet set{"0-1-100"};
+  EXPECT_TRUE(set.try_merge(Gtid{"0-1-50"}));
+  EXPECT_EQ("0-1-100", set.to_string());
+  EXPECT_TRUE(set.try_merge(Gtid{"0-2-150"}));
+  EXPECT_EQ("0-2-150", set.to_string());
 }
 
-TEST(GTID, gtidset_merge_range) {
-  std::string k_g1{};
-  GtidSet g1{make_uuid(":24-25:50:60-70")};
-  EXPECT_EQ(make_uuid(":24-25:50:60-70"), g1.to_string());
-
-  EXPECT_TRUE(g1.try_merge(Gtid(make_uuid(":54-80"))));
-  EXPECT_EQ(make_uuid(":24-25:50:54-80"), g1.to_string());
-
-  EXPECT_TRUE(g1.try_merge(Gtid(make_uuid(":23-30"))));
-  EXPECT_EQ(make_uuid(":23-30:50:54-80"), g1.to_string());
-
-  EXPECT_TRUE(g1.try_merge(Gtid(make_uuid(":51"))));
-  EXPECT_EQ(make_uuid(":23-30:50-51:54-80"), g1.to_string());
-
-  EXPECT_TRUE(g1.try_merge(Gtid(make_uuid(":45-49"))));
-  EXPECT_EQ(make_uuid(":23-30:45-51:54-80"), g1.to_string());
-
-  EXPECT_TRUE(g1.try_merge(Gtid(make_uuid(":81-85"))));
-  EXPECT_EQ(make_uuid(":23-30:45-51:54-85"), g1.to_string());
+TEST(GtidSet, does_not_merge_another_domain_or_an_invalid_gtid) {
+  GtidSet set{"0-1-100"};
+  EXPECT_FALSE(set.try_merge(Gtid{"1-1-500"}));
+  EXPECT_FALSE(set.try_merge(Gtid{}));
+  EXPECT_EQ("0-1-100", set.to_string());
 }
 
-TEST(GTID, gtidset_insert_point) {
-  std::string k_g1{};
-  GtidSet g1{make_uuid(":24-25:50:60-70")};
-  EXPECT_EQ(make_uuid(":24-25:50:60-70"), g1.to_string());
-
-  EXPECT_TRUE(g1.insert(Gtid(make_uuid(":43"))));
-  EXPECT_EQ(make_uuid(":24-25:43:50:60-70"), g1.to_string());
-
-  EXPECT_TRUE(g1.insert(Gtid(make_uuid(":1"))));
-  EXPECT_EQ(make_uuid(":1:24-25:43:50:60-70"), g1.to_string());
-
-  EXPECT_TRUE(g1.insert(Gtid(make_uuid(":100"))));
-  EXPECT_EQ(make_uuid(":1:24-25:43:50:60-70:100"), g1.to_string());
-
-  EXPECT_TRUE(g1.insert(Gtid(make_uuid(":1000"))));
-  EXPECT_EQ(make_uuid(":1:24-25:43:50:60-70:100:1000"), g1.to_string());
-}
-
-TEST(GTID, gtidset_insert_range) {
-  std::string k_g1{};
-  GtidSet g1{make_uuid(":100")};
-  EXPECT_EQ(make_uuid(":100"), g1.to_string());
-
-  EXPECT_TRUE(g1.insert(Gtid(make_uuid(":43-50"))));
-  EXPECT_EQ(make_uuid(":43-50:100"), g1.to_string());
-
-  EXPECT_TRUE(g1.insert(Gtid(make_uuid(":10-20"))));
-  EXPECT_EQ(make_uuid(":10-20:43-50:100"), g1.to_string());
-
-  EXPECT_TRUE(g1.insert(Gtid(make_uuid(":101-200"))));
-  EXPECT_EQ(make_uuid(":10-20:43-50:100:101-200"), g1.to_string());
+TEST(GtidSet, an_empty_set_takes_the_first_gtid) {
+  GtidSet set;
+  EXPECT_TRUE(set.insert(Gtid{"7-1-5"}));
+  EXPECT_EQ(7u, set.get_uid());
+  EXPECT_TRUE(set.contains(Gtid{"7-1-5"}));
 }

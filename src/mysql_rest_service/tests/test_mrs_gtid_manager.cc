@@ -26,15 +26,11 @@
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
-#include <map>
 #include <string>
 #include <vector>
 
 #include "mrs/gtid_manager.h"
 
-#include "mysql/harness/utility/container/generic.h"
-
-using UID = mrs::database::GTIDuuid;
 using Gtid = mrs::database::Gtid;
 using GtidSet = mrs::database::GtidSet;
 
@@ -49,208 +45,135 @@ class GtidManagerTest : public testing::Test {
     return {"127.0.0."s + std::to_string(id), port};
   }
 
-  static Gtid make_gtid(int uid, std::string range) {
-    UID u;
-    memcpy(u.raw.data(), &uid, sizeof(uid));
-    Gtid result{u.to_string() + range};
-    return result;
-  }
-
-  struct Set {
-    int uid;
-    std::string range;
-  };
-  std::vector<GtidSet> make_sets(std::vector<Set> sets) {
-    std::vector<GtidSet> result;
-    for (auto &s : sets) {
-      UID u;
-      memcpy(u.raw.data(), &s.uid, sizeof(s.uid));
-      GtidSet set{u.to_string() + s.range};
-      result.push_back(set);
-    }
-
-    return result;
+  // a server's position, as @@gtid_current_pos lists it
+  static std::vector<GtidSet> position(std::vector<std::string> gtids) {
+    return {gtids.begin(), gtids.end()};
   }
 
   void SetUp() override {
     sut_.configure("{\"gtid\":{\"cache\":{\"enable\":true}}}");
   }
 
+  const mysql_harness::TcpDestination k_addr1{make_addr(1, 1000)};
+  const mysql_harness::TcpDestination k_addr2{make_addr(2, 1000)};
+  const mysql_harness::TcpDestination k_addr3{make_addr(2, 1001)};
   mrs::GtidManager sut_{};
 };
 
 TEST_F(GtidManagerTest, not_cached) {
-  const auto k_addr1 = make_addr(1, 1000);
-  const auto k_addr2 = make_addr(2, 1000);
-  const auto k_addr3 = make_addr(2, 1001);
-
-  const auto k_gtid1 = make_gtid(1, ":1");
-  const auto k_gtid2 = make_gtid(2, ":2");
-  const auto k_gtid3 = make_gtid(1, ":3");
-
-  sut_.reinitialize(k_addr1, {});
-  sut_.reinitialize(k_addr2, {});
-  sut_.reinitialize(k_addr3, {});
+  for (const auto &addr : {k_addr1, k_addr2, k_addr3})
+    sut_.reinitialize(addr, {});
 
   for (int i = 0; i < 2; ++i) {
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, k_gtid1));
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, k_gtid2));
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, k_gtid3));
-
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid1));
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid2));
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid3));
-
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr3, k_gtid1));
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr3, k_gtid2));
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr3, k_gtid3));
+    for (const auto &addr : {k_addr1, k_addr2, k_addr3}) {
+      for (const char *gtid : {"0-1-1", "1-1-2", "0-1-3"})
+        ASSERT_EQ(k_none, sut_.is_executed_on_server(addr, Gtid{gtid}));
+    }
   }
 }
 
-TEST_F(GtidManagerTest, insert_on_addr1_other_not_cached) {
-  const auto k_addr1 = make_addr(1, 1000);
-  const auto k_addr2 = make_addr(2, 1000);
-  const auto k_addr3 = make_addr(2, 1001);
-
-  const auto k_gtid1 = make_gtid(1, ":1");
-  const auto k_gtid2 = make_gtid(2, ":2");
-  const auto k_gtid3 = make_gtid(1, ":3");
-
+TEST_F(GtidManagerTest, remembered_on_one_server_only) {
   sut_.reinitialize(k_addr1, {});
   sut_.reinitialize(k_addr2, {});
-  sut_.reinitialize(k_addr3, {});
 
-  sut_.remember(k_addr1, k_gtid1);
-  sut_.remember(k_addr1, k_gtid2);
-  sut_.remember(k_addr1, k_gtid3);
+  sut_.remember(k_addr1, Gtid{"0-1-5"});
+  sut_.remember(k_addr1, Gtid{"1-1-2"});
 
-  for (int i = 0; i < 2; ++i) {
-    ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid1));
-    ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid2));
-    ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid3));
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-5"}));
+  // what came before it in the domain is there too
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-4"}));
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"1-1-2"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-6"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, Gtid{"2-1-1"}));
 
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid1));
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid2));
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid3));
-
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr3, k_gtid1));
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr3, k_gtid2));
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr3, k_gtid3));
-  }
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, Gtid{"0-1-5"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, Gtid{"1-1-2"}));
 }
 
-TEST_F(GtidManagerTest, insert_on_addr1_and_adde2_other_not_cached) {
-  const auto k_addr1 = make_addr(1, 1000);
-  const auto k_addr2 = make_addr(2, 1000);
-  const auto k_addr3 = make_addr(2, 1001);
-
-  const auto k_gtid1 = make_gtid(1, ":1");
-  const auto k_gtid2 = make_gtid(2, ":2");
-  const auto k_gtid3 = make_gtid(1, ":2");
-
+TEST_F(GtidManagerTest, remembered_on_two_servers) {
   sut_.reinitialize(k_addr1, {});
   sut_.reinitialize(k_addr2, {});
   sut_.reinitialize(k_addr3, {});
 
-  sut_.remember(k_addr1, k_gtid1);
-  sut_.remember(k_addr1, k_gtid2);
-  sut_.remember(k_addr1, k_gtid3);
+  sut_.remember(k_addr1, Gtid{"0-1-5"});
+  sut_.remember(k_addr2, Gtid{"0-1-3"});
 
-  sut_.remember(k_addr2, k_gtid1);
-  sut_.remember(k_addr2, k_gtid2);
-  sut_.remember(k_addr2, k_gtid3);
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-5"}));
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr2, Gtid{"0-1-3"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, Gtid{"0-1-5"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr3, Gtid{"0-1-3"}));
+}
 
-  for (int i = 0; i < 2; ++i) {
-    ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid1));
-    ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid2));
-    ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid3));
+// an older GTID arriving later (another connection's answer) takes nothing
+// back
+TEST_F(GtidManagerTest, remembering_an_older_gtid_keeps_the_newer_one) {
+  sut_.reinitialize(k_addr1, {});
+  sut_.remember(k_addr1, Gtid{"0-1-9"});
+  sut_.remember(k_addr1, Gtid{"0-1-4"});
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-9"}));
+}
 
-    ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr2, k_gtid1));
-    ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr2, k_gtid2));
-    ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr2, k_gtid3));
+// after a promotion: the new primary's GTIDs go on in the same domain
+TEST_F(GtidManagerTest, gtids_of_another_server_in_the_domain) {
+  sut_.reinitialize(k_addr1, position({"0-1-7"}));
+  sut_.remember(k_addr1, Gtid{"0-2-8"});
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-7"}));
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"0-2-8"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, Gtid{"0-2-9"}));
+}
 
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr3, k_gtid1));
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr3, k_gtid2));
-    ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr3, k_gtid3));
-  }
+TEST_F(GtidManagerTest, an_invalid_gtid_is_nowhere) {
+  sut_.reinitialize(k_addr1, position({"0-1-7"}));
+  sut_.remember(k_addr1, Gtid{"junk"});
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, Gtid{"junk"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, Gtid{""}));
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-7"}));
 }
 
 TEST_F(GtidManagerTest, missing_initialization_is_notified_to_user) {
-  const auto k_addr1 = make_addr(1, 1000);
-  const auto k_addr2 = make_addr(2, 1000);
+  // the first call for a server says that its position has to be read
+  ASSERT_EQ(k_update, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-1"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-1"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, Gtid{"1-1-2"}));
 
-  // Out of range on addr2
-  const auto k_gtid1 = make_gtid(1, ":1");
-  const auto k_gtid2 = make_gtid(2, ":2");
-  const auto k_gtid3 = make_gtid(2, ":200");
+  ASSERT_EQ(k_update, sut_.is_executed_on_server(k_addr2, Gtid{"0-1-1"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, Gtid{"0-1-1"}));
 
-  // First call on server1, announces thats update is required
-  ASSERT_EQ(k_update, sut_.is_executed_on_server(k_addr1, k_gtid1));
-  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, k_gtid1));
-  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, k_gtid2));
-
-  // First call on server2, announces thats update is required
-  ASSERT_EQ(k_update, sut_.is_executed_on_server(k_addr2, k_gtid1));
-  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid1));
-  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid2));
-
-  sut_.reinitialize(
-      k_addr1, make_sets({{1, ":1-10:20:100"}, {2, ":1-20:40-100:200-300"}}));
+  sut_.reinitialize(k_addr1, position({"0-1-100", "1-1-300"}));
   sut_.reinitialize(k_addr2, {});
 
-  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid1));
-  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid2));
-  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid3));
-
-  // Server2 updated done, returning that is not present in the cache
-  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid2));
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-1"}));
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"1-1-2"}));
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"1-1-200"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, Gtid{"1-1-2"}));
 }
 
 TEST_F(GtidManagerTest, reinitialize) {
-  const auto k_addr1 = make_addr(1, 1000);
-  const auto k_addr2 = make_addr(2, 1000);
-
-  // Out of range on addr2
-  const auto k_gtid1 = make_gtid(1, ":1");
-  const auto k_gtid2 = make_gtid(2, ":2");
-  const auto k_gtid3 = make_gtid(2, ":200");
-
-  // Out of range on both servers
-  const auto k_gtid4 = make_gtid(1, ":200");
-  const auto k_gtid5 = make_gtid(2, ":400");
-
-  sut_.reinitialize(
-      k_addr1, make_sets({{1, ":1-10:20:100"}, {2, ":1-20:40-100:200-300"}}));
+  sut_.reinitialize(k_addr1, position({"0-1-100", "1-1-300"}));
   sut_.reinitialize(k_addr2, {});
 
-  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid1));
-  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid2));
-  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid3));
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-1"}));
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"1-1-200"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, Gtid{"0-1-1"}));
 
-  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid1));
-  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid2));
-  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid3));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-200"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, Gtid{"1-1-400"}));
+}
 
-  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, k_gtid4));
-  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, k_gtid5));
-  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid4));
-  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr2, k_gtid5));
+// a server set up anew is behind what was known of it
+TEST_F(GtidManagerTest, reinitialize_takes_the_position_back) {
+  sut_.reinitialize(k_addr1, position({"0-1-100"}));
+  sut_.reinitialize(k_addr1, position({"0-1-40"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-100"}));
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-40"}));
 }
 
 TEST_F(GtidManagerTest, reinitialize_and_update) {
-  const auto k_addr1 = make_addr(1, 1000);
+  sut_.reinitialize(k_addr1, position({"0-1-100"}));
 
-  const auto k_gtid1 = make_gtid(1, ":1");
-  const auto k_gtid2 = make_gtid(1, ":2");
-  const auto k_gtid3 = make_gtid(1, ":200");
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-2"}));
+  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-200"}));
 
-  sut_.reinitialize(k_addr1, make_sets({{1, ":1-10:20:100"}}));
-
-  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid1));
-  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid2));
-
-  ASSERT_EQ(k_none, sut_.is_executed_on_server(k_addr1, k_gtid3));
-
-  sut_.remember(k_addr1, k_gtid3);
-  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, k_gtid3));
+  sut_.remember(k_addr1, Gtid{"0-1-200"});
+  ASSERT_EQ(k_ok, sut_.is_executed_on_server(k_addr1, Gtid{"0-1-200"}));
 }

@@ -57,7 +57,8 @@ class FilterObjectGenerator {
   void reconfigure(uint64_t wait_timeout = 0, bool use_wait_in_where = true);
   void parse(const std::string &filter_query);
   mysqlrouter::sqlstring get_result() const;
-  mysqlrouter::sqlstring get_asof() const;
+  /// the GTID of `$asof`, a valid one; empty: none
+  std::string get_asof() const;
   bool has_where(bool filter_only = true) const;
   bool has_order() const;
   bool has_asof() const;
@@ -100,7 +101,7 @@ class FilterObjectGenerator {
   mysqlrouter::sqlstring where_;
   std::list<std::string> argument_;
   mysqlrouter::sqlstring order_;
-  mysqlrouter::sqlstring asof_gtid_{};
+  std::string asof_gtid_{};
   uint64_t wait_timeout_{0};
   bool use_wait_in_where_{true};
 };

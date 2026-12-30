@@ -788,9 +788,23 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
   replication stop/start, partition, heal, rejoin), and what the statements above
   answer. Its servers start read-only; `readonly <n> off` on a primary that came back
   makes the second primary of the finding above.
-- **M4.1 GTIDs of MariaDB:** the types, `_metadata.gtid` in the answers of writes.
-- **M4.2 `$asof`:** the wait, the per-node positions, the move to the writer on a
-  timeout; the 400 goes.
+- **M4.1 GTIDs of MariaDB and `$asof` (done, one branch):**
+  - `Gtid` and `GtidSet` of `gtid.h` are MariaDB's (a position: the highest sequence of
+    a domain); the `GtidManager` is upstream's, on them.
+  - Connections for writes ask for `last_gtid` in `session_track_system_variables`,
+    and a write's answer carries it as `_metadata.gtid`. No binary log: no GTID.
+  - `$asof` takes one valid GTID (else 400). A read looks at the node's position
+    (cached per node), then waits with `MASTER_GTID_WAIT` for `sqlQuery.wait` seconds,
+    but only on a node that replicates; then it moves to the writer, as upstream did.
+    A GTID no node has is a 400 after the wait on the reader.
+  - `sqlQuery.embedWait` is accepted and without effect: `MASTER_GTID_WAIT` inside the
+    statement would be wrong on a primary.
+  - Seen on `tests/replication` (`asof.py`): replicas in step, 1 of 300 reads missed
+    its write without `$asof`, none with it (median 1.4 and 2.9 ms); replicas 1 s
+    late, 20 of 20 against none (the reads then take the wait of 1 s and run on the
+    primary).
+  - Unit tests: `Gtid*`, `GtidSet*`, `GtidManagerTest*`. The MTR tests of upstream for
+    this need an InnoDB Cluster and stay disabled.
 - **M7.1 monitor:** `failover_mode=replication`, the selector's rules above.
 - **M7.2 lag, visibility, setup, docs:** `failover_max_replica_lag`, the status
   endpoint's fields, `--setup`, README; load tests with a promotion.

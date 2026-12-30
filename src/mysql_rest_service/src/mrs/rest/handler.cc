@@ -118,7 +118,8 @@ class ParseOptions
     } else if (key == "sqlQuery.wait") {
       result_.query.wait = to_uint(vt);
     } else if (key == "sqlQuery.embedWait") {
-      result_.query.embed_wait = to_bool(vt);
+      // restd: accepted and without effect: the wait for a GTID is never
+      // part of the statement (FilterObjectGenerator::reconfigure())
     } else if (key == "sqlQuery.timeout") {
       result_.query.timeout = to_uint(vt);
     } else if (key == "http.allowedOrigin") {

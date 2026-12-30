@@ -97,8 +97,7 @@ void QueryRetryOnRO::before_query() {
     return;
   }
   gtid_manager_->remember(
-      session_->get_connection_parameters().conn_opts.destination,
-      {gtid_.str()});
+      session_->get_connection_parameters().conn_opts.destination, {gtid_});
 }
 
 mysqlrouter::MySQLSession *QueryRetryOnRO::get_session() {

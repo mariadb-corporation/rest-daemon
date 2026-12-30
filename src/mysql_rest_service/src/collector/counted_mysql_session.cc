@@ -181,8 +181,22 @@ void CountedMySQLSession::execute_initial_sqls() {
   for (const auto &sql : initial_sqls_) {
     execute(sql);
   }
-  if (track_own_gtids_ && !is_mariadb()) {
-    execute("SET @@SESSION.session_track_gtids=\"OWN_GTID\";");
+  if (track_own_gtids_) {
+    // restd: MariaDB has no session_track_gtids; the GTID of the session's
+    // last write is @@last_gtid, which the answer of each statement that
+    // changes it then carries (see tracked_last_gtid()). The other tracked
+    // variables stay.
+    try {
+      execute(
+          "SET SESSION session_track_system_variables = IF("
+          "FIND_IN_SET('last_gtid', @@session_track_system_variables) OR "
+          "@@session_track_system_variables = '*', "
+          "@@session_track_system_variables, CONCAT_WS(',', "
+          "NULLIF(@@session_track_system_variables, ''), 'last_gtid'))");
+    } catch (const Error &) {
+      // a server that doesn't track it: answers carry no GTID then, as on
+      // one without a binary log
+    }
   }
 }
 

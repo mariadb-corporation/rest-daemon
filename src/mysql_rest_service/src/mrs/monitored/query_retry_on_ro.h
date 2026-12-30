@@ -40,7 +40,7 @@ namespace monitored {
  * count in concrete case.
  */
 void throw_rest_error_asof_timeout_if_not_gtid_executed(
-    mysqlrouter::MySQLSession *session, const mysqlrouter::sqlstring &gtid);
+    mysqlrouter::MySQLSession *session, const std::string &gtid);
 
 /**
  * This function is dedicated for monitoring of generated timeouts

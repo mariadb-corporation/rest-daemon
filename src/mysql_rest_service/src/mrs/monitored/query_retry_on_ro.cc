@@ -47,7 +47,7 @@ void count_after_wait_timeout_switch_ro_to_rw() {
 }
 
 void throw_rest_error_asof_timeout_if_not_gtid_executed(
-    mysqlrouter::MySQLSession *session, const mysqlrouter::sqlstring &gtid) {
+    mysqlrouter::MySQLSession *session, const std::string &gtid) {
   if (!mrs::database::is_gtid_executed(session, gtid)) {
     throw_rest_error_asof_timeout();
   }

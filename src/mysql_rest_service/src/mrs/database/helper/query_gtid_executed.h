@@ -40,11 +40,13 @@ namespace database {
 
 GtidSets get_gtid_executed(mysqlrouter::MySQLSession *session);
 
+/// Whether the server has the GTID, waiting up to `timeout` seconds for a
+/// replica to get it.
 bool wait_gtid_executed(mysqlrouter::MySQLSession *session,
-                        const mysqlrouter::sqlstring &gtid, uint64_t timeout);
+                        const std::string &gtid, uint64_t timeout);
 
 bool is_gtid_executed(mysqlrouter::MySQLSession *session,
-                      const mysqlrouter::sqlstring &gtid);
+                      const std::string &gtid);
 
 }  // namespace database
 }  // namespace mrs

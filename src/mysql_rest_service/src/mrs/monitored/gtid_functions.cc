@@ -50,7 +50,16 @@ std::string get_most_relevant_gtid(const std::vector<std::string> &gtids) {
 
 std::string get_session_tracked_gtids_for_metadata_response(
     collector::CountedMySQLSession *session, mrs::GtidManager *gtid_manager) {
-  auto gtids = session->get_session_tracker_data(SESSION_TRACK_GTIDS);
+  // restd: MariaDB tracks @@last_gtid as a system variable: its name, then
+  // its value, in what the last answer of the server reported as changed.
+  // Empty on a server without a binary log: the answer carries no GTID.
+  std::vector<std::string> gtids;
+  const auto tracked =
+      session->get_session_tracker_data(SESSION_TRACK_SYSTEM_VARIABLES);
+  for (size_t i = 0; i + 1 < tracked.size(); i += 2) {
+    if (tracked[i] == "last_gtid" && !tracked[i + 1].empty())
+      gtids.push_back(tracked[i + 1]);
+  }
   if (gtids.size()) {
     Counter<kEntityCounterRestMetadataGtids>::increment();
     auto addr = session->get_connection_parameters().conn_opts.destination;
