@@ -607,6 +607,31 @@ TEST_F(ReplicationMonitorTest, a_write_waits_through_a_promotion) {
   promotion.join();
 }
 
+// A write was refused by the primary, which was made read-only a moment
+// ago: the request that runs again must not get the same server.
+TEST_F(ReplicationMonitorTest, a_reported_writer_is_looked_at_first) {
+  // polls so far apart that only the report brings the next one
+  FailoverMonitor::Options options;
+  options.check_interval = 1h;
+  options.check_timeout = 1s;
+  options.mode = FailoverMonitor::Mode::kReplication;
+  sut_ =
+      std::make_shared<FailoverMonitor>(kAll, kAll, options, servers_.probes());
+  rw_ = std::make_unique<DestinationFailover>(
+      sut_, DestinationFailover::Role::kReadWrite, mrs::SslConfiguration{});
+  sut_->start();
+  ASSERT_EQ(kNode1, rw_->get_node(DestinationProvider::kNoWait));
+
+  servers_.set(kNode1, stopped());
+  // nothing was polled since
+  ASSERT_EQ(kNode1, sut_->snapshot()->writer);
+
+  rw_->report_failure(kNode1);
+  rw_->wait_for_reported();
+  EXPECT_FALSE(sut_->snapshot()->writer);
+  EXPECT_TRUE(sut_->snapshot()->awaiting_writer);
+}
+
 TEST_F(ReplicationMonitorTest, the_observer_gets_the_positions) {
   std::mutex mutex;
   std::map<std::string, std::string> positions;

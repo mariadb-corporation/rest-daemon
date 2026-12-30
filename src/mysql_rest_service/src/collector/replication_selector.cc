@@ -91,23 +91,9 @@ int ReplicationSelector::update(const Node &node,
 
 void ReplicationSelector::log_settings(Entry *entry) {
   const auto &status = *entry->status;
-  std::string settings;
-  if (status.reachable) {
-    // a replica that never becomes the primary needs no binary log
-    if (!status.binary_log && entry->for_writes)
-      settings =
-          "it has no binary log (log_bin): no server can replicate from it "
-          "when it is the primary, and its writes have no GTID for $asof";
-    if (!status.gtid_strict_mode) {
-      if (!settings.empty()) settings += "; ";
-      settings +=
-          "gtid_strict_mode is OFF: positions are compared by their sequence "
-          "numbers, which only that keeps in order";
-    }
-  } else {
-    // nothing is known: what was said stays said
-    settings = entry->logged_settings;
-  }
+  // nothing is known: what was said stays said
+  if (!status.reachable) return;
+  auto settings = status.settings_warning(entry->for_writes);
   if (settings == entry->logged_settings) return;
   if (!settings.empty())
     log_warning("Failover: node %s: %s", entry->node.str().c_str(),
@@ -180,16 +166,15 @@ void ReplicationSelector::record_writer_position(Clock::time_point now) {
 
 void ReplicationSelector::update_lag(Entry *replica) {
   const bool was_behind = replica->behind;
-  // Slave_running is the default replication connection's. A replica over a
-  // named one is measured all the same: that it has the writer's positions
-  // shows that it replicates.
-  const bool replicates =
-      replica->reason.empty() &&
-      (replica->status->replicating || replica->status->is_replica());
+  // Every replica, not only one whose Slave_running is ON: that is the
+  // default replication connection's, and a replica over a named one shows
+  // that it replicates by having the writer's positions.
+  const bool measurable =
+      replica->reason.empty() && replica->status->is_replica();
   replica->lag.reset();
   if (replica->is_primary()) {
     replica->behind = false;
-  } else if (!replicates) {
+  } else if (!measurable) {
     // it doesn't answer, or its replication is stopped for now: nothing is
     // known, the verdict stays
   } else if (!writer_positions_.empty()) {
@@ -226,7 +211,7 @@ void ReplicationSelector::update_lag(Entry *replica) {
         static_cast<long long>(
             std::chrono::duration_cast<std::chrono::seconds>(max_lag_)
                 .count()));
-  } else if (replicates) {
+  } else if (measurable) {
     log_info("Failover: node %s has caught up with the writer",
              replica->node.str().c_str());
   }
@@ -301,7 +286,7 @@ void ReplicationSelector::choose(Clock::time_point now) {
       continue;
     }
     // known to replicate: by the default connection's state, or (a named
-    // connection, of which the server tells restd's account nothing) by a
+    // connection, whose state the server doesn't tell restd's account) by a
     // lag that was measured
     const bool replicates = e.status->replicating || e.lag.has_value();
     (replicates && !e.behind ? replicating : answering).push_back(e.node);

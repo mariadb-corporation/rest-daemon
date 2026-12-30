@@ -200,6 +200,8 @@ void FailoverMonitor::run(Watch *watch) {
   my_thread_self_setname("Failover check");
   std::unique_lock lock{mutex_};
   while (!leaving(*watch)) {
+    // this poll begins after what asked for it
+    const bool awaited = watch->check_awaited;
     watch->check_requested = false;
     lock.unlock();
     const auto status = watch->probe->check();  // up to the check timeout
@@ -213,6 +215,7 @@ void FailoverMonitor::run(Watch *watch) {
 
     const int intervals =
         selector_->update(watch->node, status, FailoverSelector::Clock::now());
+    if (awaited) watch->check_awaited = false;
     if (options_.discover_nodes) sync_watches();
     // members whose status is too old to be used: polled now
     bool recheck = false;
@@ -255,9 +258,21 @@ void FailoverMonitor::check_now(const Node &node) {
   {
     std::lock_guard lock{mutex_};
     for (auto &watch : watches_)
-      if (watch->node == node) watch->check_requested = true;
+      if (watch->node == node)
+        watch->check_requested = watch->check_awaited = true;
   }
   wake_.notify_all();
+}
+
+void FailoverMonitor::wait_for_checks() const {
+  std::unique_lock lock{mutex_};
+  changed_.wait_for(lock, max_wait(), [this] {
+    return state_ != State::kRunning ||
+           std::none_of(watches_.begin(), watches_.end(),
+                        [](const auto &watch) {
+                          return watch->check_awaited && !watch->removed;
+                        });
+  });
 }
 
 }  // namespace collector

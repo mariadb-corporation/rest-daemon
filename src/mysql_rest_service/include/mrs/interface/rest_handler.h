@@ -146,6 +146,11 @@ class RestHandler : public std::enable_shared_from_this<RestHandler> {
 
   virtual void initialize(const Configuration &configuration) = 0;
   virtual bool may_check_access() const = 0;
+  /// Whether what a request writes is one transaction: all of it or
+  /// nothing. Only then may a request that a server refused (read-only) run
+  /// a second time on another server. Not so for a procedure, a function or
+  /// a script, whose statements may each commit by themselves.
+  virtual bool writes_in_one_transaction() const { return false; }
   virtual Authorization requires_authentication() const = 0;
 
   virtual const std::string &get_url_host() const = 0;

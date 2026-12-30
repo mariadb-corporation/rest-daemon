@@ -883,8 +883,14 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
   - A write that a read-only server refuses (1290) while the writes follow a
     failover runs once more, on the server that takes the writes now
     (`RestRequestHandler`, around the handler's call; the request's body is kept
-    for it). It rests on a handler's writes being one statement or one
-    transaction. Refused again, or without failover: 503 as before.
+    for it). Only for a handler whose writes are one transaction
+    (`RestHandler::writes_in_one_transaction()`: the table handler; not a
+    procedure, a function or a script, whose statements may each commit by
+    themselves, and not a table of an engine without transactions that a request
+    writes several rows to). The second run waits until the monitor has polled the
+    server that refused (`FailoverMonitor::wait_for_checks()`), or it would get a
+    connection to the same one. Refused again, for other handlers, or without
+    failover: 503 as before.
   - A promotion is logged as "takes no writes any more, waiting for the new
     primary"; "no node can take writes" is an error only when none came in the
     time requests wait.
@@ -901,9 +907,20 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
     `HttpRequestRouterDirectMatchTest.a_successor_on_the_same_path`,
     `ReplicationLagTest.a_replica_over_a_named_connection_takes_reads`.
   - Live: a promotion under load, then the primary killed and another promoted
-    8 s later: no write failed in the promotion (2 before), none lost, no 404
+    8 s later: no write failed in the promotion (2 before; none in six more
+    promotions), none lost, no 404
     (2 before) after the metadata refresh failed and worked again; 503 for the
     writes while there was no primary.
+  - Simplify pass: the run-again per handler and its wait (above; it ran for every
+    handler, and at once); `--failover-mode` in any case; the setup prints the
+    settings' warnings the daemon would log; a replica is measured when
+    `Slaves_running` says it is one.
+  - Not taken from the reviews: one place in `EndpointBase` that holds every
+    handler an update retires, instead of the endpoints each keeping theirs (a
+    larger change of upstream's classes). Seen there, upstream's: the redirect of
+    a database object that is its schema's directory index is dropped right after
+    it is created (`DbObjectEndpoint::activate_public` adds it to the list that
+    `OptionEndpoint::update` then empties).
   - Left as it is: a poll replaces what the daemon remembers of a node's GTIDs,
     also when a request noted a newer one a moment ago (one position query more);
     replacing is what corrects a node that lost transactions.

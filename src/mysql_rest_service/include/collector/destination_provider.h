@@ -72,6 +72,9 @@ class DestinationProvider {
   /// A connection to the node failed in a way that puts the node in doubt
   /// (is_node_failure()); a provider that follows the nodes looks at it now.
   virtual void report_failure(const Node &) {}
+  /// Returns when the provider has looked at the nodes that were reported:
+  /// the next node it gives out is chosen with that known.
+  virtual void wait_for_reported() {}
 };
 
 }  // namespace collector

@@ -18,14 +18,6 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
-#include <chrono>
-#include <map>
-#include <mutex>
-#include <optional>
-
-#include <gmock/gmock.h>
-#include <gtest/gtest.h>
-
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -71,17 +63,9 @@ class CountedHandler : public NiceMock<MockRestHandler> {
         std::min(registered_->fewest_left, registered_->all());
   }
 
-  // what MockRestHandler leaves out
-  void initialize(const Configuration &) override {}
-  const std::string &get_protocol() const override { return empty_; }
-  const std::string &get_service_path() const override { return empty_; }
-  const std::string &get_schema_path() const override { return empty_; }
-  const std::string &get_db_object_path() const override { return empty_; }
-
  private:
   Registered *registered_;
   int generation_;
-  std::string empty_;
 };
 
 // A schema that is public whatever its parents are: the test has none.

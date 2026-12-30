@@ -153,6 +153,22 @@ ReplicationNodeStatus ReplicationNodeStatus::query(MySQLSession *session) {
   return status;
 }
 
+std::string ReplicationNodeStatus::settings_warning(
+    bool may_take_writes) const {
+  std::string warning;
+  if (!binary_log && may_take_writes)
+    warning =
+        "it has no binary log (log_bin): no server can replicate from it "
+        "when it is the primary, and its writes have no GTID for $asof";
+  if (!gtid_strict_mode) {
+    if (!warning.empty()) warning += "; ";
+    warning +=
+        "gtid_strict_mode is OFF: positions are compared by their sequence "
+        "numbers, which only that keeps in order";
+  }
+  return warning;
+}
+
 std::string GaleraNodeStatus::unusable_reason() const {
   if (!reachable) return error.empty() ? "it doesn't answer" : error;
   if (!is_galera) return "it is not a Galera node";

@@ -535,28 +535,30 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
     }
   };
 
-  // Where the writes follow a failover the handler may run a second time
-  // (below), and the body it takes out of the request is kept for that.
-  const bool may_run_again =
-      auth_manager_ && auth_manager_->get_cache()->writer_can_change();
-  const auto body = may_run_again ? input_buffer.copy(input_buffer.length())
-                                  : std::vector<uint8_t>{};
+  // A handler whose writes are one transaction may run a second time where
+  // the writes follow a failover (below); the body it takes out of the
+  // request is kept for that.
+  const bool may_run_again = handler->writes_in_one_transaction() &&
+                             auth_manager_ &&
+                             auth_manager_->get_cache()->writer_can_change();
+  const std::string body = may_run_again ? input_buffer.get() : std::string{};
 
   try {
     return dispatch();
   } catch (const mysqlrouter::MySQLSession::Error &e) {
     // restd: a write that a read-only server refused, where the writes
     // follow a failover: the primary was made a replica while this request
-    // was on its way to it (a promotion). The server ran nothing of it: a
-    // handler's writes are one statement or one transaction, and a server
-    // becomes read-only between transactions. The handler runs once more,
-    // with a connection to the server that takes the writes now; getting it
-    // waits for the promotion to finish. Without failover, and when it is
-    // refused again, the error is the answer (503).
+    // was on its way to it (a promotion). The server kept nothing of it: the
+    // handler's writes are one transaction. It runs once more, with a
+    // connection to the server that takes the writes now; getting it waits
+    // for the promotion to finish. For other handlers, without failover,
+    // and when it is refused again, the error is the answer (503).
     if (e.code() != ER_OPTION_PREVENTS_STATEMENT || !may_run_again) throw;
     logger_.debug("a read-only server refused the write: once more");
-    input_buffer.clear();
-    input_buffer.add(reinterpret_cast<const char *>(body.data()), body.size());
+    input_buffer.get() = body;
+    // the failover was told (by the connection) and looks at the server:
+    // not before it has, or the handler gets a connection to the same one
+    auth_manager_->get_cache()->wait_for_writer_check();
     return dispatch();
   }
 }

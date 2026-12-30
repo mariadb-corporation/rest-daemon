@@ -115,6 +115,11 @@ struct ReplicationNodeStatus {
   /// It takes writes and replicates from nobody.
   bool is_primary() const { return reachable && !read_only && !is_replica(); }
 
+  /// What of the server's settings the failover counts on and doesn't
+  /// find; empty: they fit. `may_take_writes`: it may become the primary (a
+  /// replica that never does needs no binary log).
+  std::string settings_warning(bool may_take_writes) const;
+
   /// Asks a server for its status, in one statement. Throws when the
   /// statement fails.
   static ReplicationNodeStatus query(mysqlrouter::MySQLSession *session);

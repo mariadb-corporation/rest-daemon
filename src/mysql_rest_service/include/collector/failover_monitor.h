@@ -120,6 +120,10 @@ class FailoverMonitor {
 
   /// Polls the node now instead of at its next turn (a request failed on it).
   void check_now(const Node &node);
+  /// Returns once every poll that check_now() asked for has been taken in,
+  /// at the latest after max_wait(): the snapshot then says what became of
+  /// the node a request failed on.
+  void wait_for_checks() const;
 
  private:
   /// A node and the thread that polls it.
@@ -127,6 +131,8 @@ class FailoverMonitor {
     Node node;
     std::unique_ptr<FailoverNodeProbe> probe;
     bool check_requested{false};
+    /// check_now() asked for a poll, and none that began after it is in
+    bool check_awaited{false};
     /// the node left the member list: the thread ends
     bool removed{false};
     /// the thread has left its loop
