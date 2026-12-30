@@ -417,8 +417,13 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
                                     opt_sp_include_links, slow_query_timeout()};
       rest.set_max_response_size(ctxt->max_response_body_size);
 
-      monitored::QueryRetryOnRO query_retry{cache_, session, gtid_manager_, fog,
-                                            get_options().query.wait};
+      monitored::QueryRetryOnRO query_retry{
+          cache_,
+          session,
+          gtid_manager_,
+          fog,
+          get_options().query.wait,
+          get_options().query.passthrough_db_user};
 
       query_retry.before_query();
       const bool is_default_limit = get_items_on_page() == limit;
@@ -472,8 +477,13 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
       log_debug("Rest select single row %s",
                 database::dv::format_key(*object, pk).str().c_str());
 
-      monitored::QueryRetryOnRO query_retry{cache_, session, gtid_manager_, fog,
-                                            get_options().query.wait};
+      monitored::QueryRetryOnRO query_retry{
+          cache_,
+          session,
+          gtid_manager_,
+          fog,
+          get_options().query.wait,
+          get_options().query.passthrough_db_user};
 
       query_retry.before_query();
       execute_and_handle_timeout([&]() {
@@ -599,7 +609,6 @@ HttpResult HandlerDbObjectTable::handle_delete(rest::RequestContext *ctxt) {
   auto last_path = get_path_after_object_name(endpoint_url, requests_uri);
   auto object = entry_->object_description;
   auto session = get_session(ctxt, MySQLConnection::kMySQLConnectionUserdataRW);
-  auto addr = session->get_connection_parameters().conn_opts.destination;
 
   uint64_t count = 0;
   const auto accepted_content_type =
@@ -626,7 +635,7 @@ HttpResult HandlerDbObjectTable::handle_delete(rest::RequestContext *ctxt) {
       mrs::monitored::count_using_wait_at_rw_connection();
 
       const database::Gtid gtid{fog.get_asof()};
-      if (!database::has_gtid(session.get(), gtid_manager_, addr, gtid) &&
+      if (!database::has_gtid(session.get(), gtid_manager_, gtid) &&
           !database::wait_gtid_executed(session.get(), gtid,
                                         get_options().query.wait)) {
         monitored::throw_rest_error_asof_timeout();

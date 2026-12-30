@@ -23,6 +23,11 @@ transaction is there (`MASTER_GTID_WAIT`), for `sqlQuery.wait` seconds
 - A domain must have one history (`gtid_strict_mode`, or one server that
   writes): a later sequence number is taken to include every earlier one, as
   `MASTER_GTID_WAIT` takes it.
+- A function's answer costs one more statement for its GTID (`SELECT
+  @@last_gtid`): the server reports it with an answer that has no rows only.
+- A read of a signed-in database user (`passthroughDbUser`) never moves to
+  another connection: when its server hasn't got the GTID, it is a 400.
+- The wait ends 5 s before the connection's read timeout at the latest.
 - A Galera Cluster needs none of this, see "Failover" below.
 
 ## Not available

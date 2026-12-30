@@ -44,7 +44,7 @@ class QueryRetryOnRO : public mrs::interface::QueryRetry {
  public:
   QueryRetryOnRO(collector::MysqlCacheManager *cache, CachedSession &session,
                  GtidManager *gtid_manager, FilterObjectGenerator &fog,
-                 uint64_t wait_gtid_timeout);
+                 uint64_t wait_gtid_timeout, bool fixed_session = false);
 
   void before_query() override;
   mysqlrouter::MySQLSession *get_session() override;
@@ -64,6 +64,10 @@ class QueryRetryOnRO : public mrs::interface::QueryRetry {
   bool filter_object_has_asof_{false};
   Gtid gtid_;
   uint64_t wait_gtid_timeout_;
+  // restd: a session that is not the cache's, a signed-in user's own of
+  // `passthroughDbUser`: it is on the server the writes go to, and the query
+  // must not move to a session of the daemon's account
+  bool fixed_session_;
 };
 
 }  // namespace database

@@ -48,13 +48,14 @@ QueryRetryOnRO::QueryRetryOnRO(collector::MysqlCacheManager *cache,
                                CachedSession &session,
                                GtidManager *gtid_manager,
                                FilterObjectGenerator &fog,
-                               uint64_t wait_gtid_timeout)
+                               uint64_t wait_gtid_timeout, bool fixed_session)
     : session_{session},
       gtid_manager_{gtid_manager},
       cache_{cache},
       fog_{fog},
       filter_object_has_asof_{fog_.has_asof()},
-      wait_gtid_timeout_{wait_gtid_timeout} {
+      wait_gtid_timeout_{wait_gtid_timeout},
+      fixed_session_{fixed_session} {
   if (filter_object_has_asof_) {
     gtid_ = fog_.get_asof();
   }
@@ -63,17 +64,19 @@ QueryRetryOnRO::QueryRetryOnRO(collector::MysqlCacheManager *cache,
 void QueryRetryOnRO::before_query() {
   if (!filter_object_has_asof_) return;
 
-  const bool is_session_rw = is_rw(cache_->get_type(session_));
+  const bool is_session_rw =
+      fixed_session_ || is_rw(cache_->get_type(session_));
   if (is_session_rw)
     using_rw_connection();
   else
     using_ro_connection();
 
-  const auto addr = session_->get_connection_parameters().conn_opts.destination;
-  if (has_gtid(session_.get(), gtid_manager_, addr, gtid_)) return;
+  if (has_gtid(session_.get(), gtid_manager_, gtid_)) return;
 
   if (wait_gtid_executed(session_.get(), gtid_, wait_gtid_timeout_)) {
-    gtid_manager_->remember(addr, gtid_);
+    // the server the wait ran on (see has_gtid())
+    gtid_manager_->remember(
+        session_->get_connection_parameters().conn_opts.destination, gtid_);
     return;
   }
 

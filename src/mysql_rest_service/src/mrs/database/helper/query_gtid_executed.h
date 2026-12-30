@@ -31,6 +31,7 @@
 #include "mysqlrouter/mysql_session.h"
 #include "mysqlrouter/utils_sqlstring.h"
 
+#include "collector/counted_mysql_session.h"
 #include "helper/string/from.h"
 #include "mrs/database/entry/universal_id.h"
 #include "mrs/database/helper/gtid.h"
@@ -42,10 +43,10 @@ namespace database {
 /// The server's position.
 GtidSets get_gtid_executed(mysqlrouter::MySQLSession *session);
 
-/// Whether the server has the GTID: by what `cache` knows of the server at
-/// `addr`, else by the server's position, which the cache then takes.
-bool has_gtid(mysqlrouter::MySQLSession *session, GtidManager *cache,
-              const mysql_harness::Destination &addr, const Gtid &gtid);
+/// Whether the session's server has the GTID: by what `cache` knows of that
+/// server, else by the server's position, which the cache then takes.
+bool has_gtid(collector::CountedMySQLSession *session, GtidManager *cache,
+              const Gtid &gtid);
 
 /// Waits up to `timeout` seconds for a replica to get a GTID that it hasn't
 /// got (see has_gtid()). False at once on a server that doesn't replicate.

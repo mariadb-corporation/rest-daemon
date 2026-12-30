@@ -40,6 +40,19 @@ IMPORT_LOG_FUNCTIONS()
 namespace mrs {
 namespace monitored {
 
+namespace {
+
+std::string remembered(collector::CountedMySQLSession *session,
+                       mrs::GtidManager *gtid_manager, std::string gtid) {
+  if (gtid.empty()) return gtid;
+  Counter<kEntityCounterRestMetadataGtids>::increment();
+  gtid_manager->remember(
+      session->get_connection_parameters().conn_opts.destination, {gtid});
+  return gtid;
+}
+
+}  // namespace
+
 std::string get_session_tracked_gtids_for_metadata_response(
     collector::CountedMySQLSession *session, mrs::GtidManager *gtid_manager) {
   // restd: MariaDB tracks @@last_gtid as a system variable: its name, then
@@ -48,15 +61,18 @@ std::string get_session_tracked_gtids_for_metadata_response(
   const auto tracked =
       session->get_session_tracker_data(SESSION_TRACK_SYSTEM_VARIABLES);
   for (size_t i = 0; i + 1 < tracked.size(); i += 2) {
-    if (tracked[i] != "last_gtid" || tracked[i + 1].empty()) continue;
-    Counter<kEntityCounterRestMetadataGtids>::increment();
-    gtid_manager->remember(
-        session->get_connection_parameters().conn_opts.destination,
-        {tracked[i + 1]});
-    return tracked[i + 1];
+    if (tracked[i] == "last_gtid")
+      return remembered(session, gtid_manager, tracked[i + 1]);
   }
 
   return {};
+}
+
+std::string get_last_gtid_for_metadata_response(
+    collector::CountedMySQLSession *session, mrs::GtidManager *gtid_manager) {
+  auto row = session->query_one("SELECT @@last_gtid");
+  if (!row || !row->size() || !(*row)[0]) return {};
+  return remembered(session, gtid_manager, (*row)[0]);
 }
 
 }  // namespace monitored

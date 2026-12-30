@@ -59,12 +59,18 @@ GtidSets get_gtid_executed(mysqlrouter::MySQLSession *session) {
   return parse_position((*row)[0]);
 }
 
-bool has_gtid(mysqlrouter::MySQLSession *session, GtidManager *cache,
-              const mysql_harness::Destination &addr, const Gtid &gtid) {
-  if (cache->is_executed_on_server(addr, gtid) == GtidAction::k_is_on_server)
+bool has_gtid(collector::CountedMySQLSession *session, GtidManager *cache,
+              const Gtid &gtid) {
+  const auto server = [session]() {
+    return session->get_connection_parameters().conn_opts.destination;
+  };
+  if (cache->is_executed_on_server(server(), gtid) ==
+      GtidAction::k_is_on_server)
     return true;
   const auto position = get_gtid_executed(session);
-  cache->reinitialize(addr, position);
+  // the server once more: a session whose connection was lost connects again
+  // for the query, and that may be to another node
+  cache->reinitialize(server(), position);
   return contains(position, gtid);
 }
 
@@ -75,6 +81,14 @@ bool has_gtid(mysqlrouter::MySQLSession *session, GtidManager *cache,
 // be one to the primary.
 bool wait_gtid_executed(mysqlrouter::MySQLSession *session, const Gtid &gtid,
                         uint64_t timeout) {
+  // the answer has to come before the connection's read timeout: a longer
+  // wait would end as a lost connection, not as "not there in time"
+  const int k_margin = 5;
+  const int read_timeout = session->read_timeout();
+  if (read_timeout > k_margin &&
+      timeout > static_cast<uint64_t>(read_timeout - k_margin))
+    timeout = read_timeout - k_margin;
+
   mysqlrouter::sqlstring wait{
       "SELECT IF((SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS "
       "WHERE VARIABLE_NAME = 'SLAVES_RUNNING') > 0, MASTER_GTID_WAIT(?, ?), "

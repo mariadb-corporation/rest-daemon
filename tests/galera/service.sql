@@ -67,3 +67,38 @@ INSERT INTO mariadb_rest_service.data_mapping_field
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON failover_test.note
   TO mariadb_rest_service_data_provider;
+
+-- A function that writes: POST /svc/app/noteAdd {"seq": 1} adds a note of the
+-- client "function" and answers its seq.
+DELIMITER $$
+CREATE OR REPLACE FUNCTION failover_test.note_add(seq INT) RETURNS INT
+  DETERMINISTIC MODIFIES SQL DATA
+BEGIN
+  INSERT INTO failover_test.note (client, seq) VALUES ('function', seq);
+  RETURN seq;
+END$$
+DELIMITER ;
+
+SET @function_id = mariadb_rest_service.get_sequence_id();
+INSERT INTO mariadb_rest_service.rest_object
+  (id, object_type, rest_schema_id, name, request_path, requires_auth,
+   crud_operations, format)
+  VALUES (@function_id, 'FUNCTION', @schema_id, 'note_add', '/noteAdd', 0,
+          'CREATE,READ,UPDATE,DELETE', 'ITEM');
+
+SET @parameters_id = mariadb_rest_service.get_sequence_id();
+INSERT INTO mariadb_rest_service.data_mapping (id, rest_object_id, name, kind)
+  VALUES (@parameters_id, @function_id, 'note_add parameters', 'PARAMETERS');
+
+INSERT INTO mariadb_rest_service.data_mapping_field
+  (id, data_mapping_id, position, name, db_column)
+  SELECT mariadb_rest_service.get_sequence_id(), @parameters_id,
+         ORDINAL_POSITION, PARAMETER_NAME,
+         JSON_OBJECT('name', PARAMETER_NAME, 'datatype', DTD_IDENTIFIER,
+                     'in', TRUE, 'out', FALSE)
+    FROM information_schema.PARAMETERS
+   WHERE SPECIFIC_SCHEMA = 'failover_test' AND SPECIFIC_NAME = 'note_add'
+     AND PARAMETER_NAME IS NOT NULL;
+
+GRANT EXECUTE ON FUNCTION failover_test.note_add
+  TO mariadb_rest_service_data_provider;
