@@ -22,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "mysql/harness/destination.h"
@@ -154,6 +155,13 @@ class GaleraSelector {
 
   std::shared_ptr<const Snapshot> snapshot() const { return snapshot_; }
 
+  /**
+   * The discovered nodes that could be used again by what the other nodes
+   * say, and are to be polled now: they were polled rarely, their status is
+   * old, and they stay unused until it is a new one.
+   */
+  std::vector<Node> take_rechecks() { return std::exchange(recheck_, {}); }
+
  private:
   struct Entry : NodeState {
     /// why the node can't take statements, by its own status; empty: it can
@@ -166,7 +174,7 @@ class GaleraSelector {
     std::optional<Clock::time_point> writable_since;
   };
 
-  void choose(Clock::time_point now);
+  void choose(Clock::time_point now, const Node &polled);
   /// adds and drops the discovered nodes, by the members the nodes report
   void discover(const std::string &cluster_uuid);
   std::string cluster_uuid() const;
@@ -184,6 +192,8 @@ class GaleraSelector {
   bool has_readers_{false};
   /// by its address: the discovered nodes come and go in entries_
   std::optional<Node> writer_;
+  /// see take_rechecks()
+  std::vector<Node> recheck_;
   std::shared_ptr<const Snapshot> snapshot_{std::make_shared<Snapshot>()};
 };
 

@@ -825,6 +825,41 @@ TEST_F(GaleraDiscoveryTest, a_node_found_under_a_second_address_is_not_used) {
               HasSubstr("it is the node node1:3306"));
 }
 
+// the second address was polled rarely: what it last said is old when the
+// configured address stops answering, and the node may be gone
+TEST_F(GaleraDiscoveryTest, a_second_address_is_polled_before_it_is_used) {
+  const std::vector<std::string> list{"node1:3306", "node2:3306", "node3:3306"};
+  sut_.update(kNode1, member("n1", list), {});
+  sut_.update(kNode2, member("n2", list), {});
+  sut_.update(kNode3, member("n1", list), {});
+  EXPECT_THAT(sut_.take_rechecks(), IsEmpty());
+
+  sut_.update(kNode1, down(), {});
+  EXPECT_THAT(readers(), ElementsAre(kNode2));
+  EXPECT_THAT(sut_.take_rechecks(), ElementsAre(kNode3));
+
+  sut_.update(kNode3, member("n1", list), {});
+  EXPECT_THAT(readers(), ElementsAre(kNode2, kNode3));
+  EXPECT_THAT(sut_.take_rechecks(), IsEmpty());
+}
+
+// the configured nodes say which cluster it is, whatever was polled first
+TEST_F(GaleraDiscoveryTest, the_members_do_not_decide_the_cluster) {
+  const std::vector<std::string> list{"node2:3306", "node4:3306", "node5:3306"};
+  sut_.update(kNode2, member("n2", list, synced("cluster-b")), {});
+  sut_.update(kNode4, member("n4", list, synced("cluster-b")), {});
+  sut_.update(kNode5, member("n5", list, synced("cluster-b")), {});
+  sut_.update(kNode1, member("n1", {"node1:3306"}), {});
+  EXPECT_EQ(kNode1, writer());
+  EXPECT_THAT(sut_.nodes(), ElementsAre(kNode1, kNode2));
+}
+
+TEST(GaleraDiscoveryAddresses, a_member_without_an_address_is_skipped) {
+  GaleraSelector sut{{kNode1}, {}, 30s, true};
+  sut.update(kNode1, member("n1", {"AUTO", "node1:3306", "AUTO"}), {});
+  EXPECT_THAT(sut.nodes(), ElementsAre(kNode1));
+}
+
 // a member the daemon can't reach changes nothing for the requests
 TEST_F(GaleraDiscoveryTest, an_unreachable_member_is_not_used) {
   sut_.update(kNode1, member("n1", kFiveMembers), {});

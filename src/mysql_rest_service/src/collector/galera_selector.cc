@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <utility>
 
 #ifdef RAPIDJSON_NO_SIZETYPEDEFINE
 #include "my_rapidjson_size_t.h"
@@ -124,7 +125,7 @@ int GaleraSelector::update(const Node &node, const GaleraNodeStatus &status,
   if (!index) return 1;
   entries_[*index].status = status;
   entries_[*index].own_reason = status.unusable_reason();
-  choose(now);
+  choose(now, node);
 
   // the discovered nodes may have changed
   index = index_of(node);
@@ -139,6 +140,8 @@ namespace {
 // port lists 0: the cluster's nodes usually share one, so the reporter's.
 std::optional<GaleraSelector::Node> member_node(
     const std::string &address, const GaleraSelector::Node &reporter) {
+  // a node that couldn't work out its address lists the setting's value
+  if (address == "AUTO") return {};
   auto tcp = mysql_harness::make_tcp_destination(address);
   if (!tcp || tcp->hostname().empty()) return {};
   if (tcp->port() == 0)
@@ -156,6 +159,9 @@ void GaleraSelector::discover(const std::string &cluster_uuid) {
     if (!e.status || !e.own_reason.empty() ||
         e.status->cluster_uuid != cluster_uuid)
       continue;
+    // a member that isn't used is polled rarely: its list is old, and keeps
+    // the members that left
+    if (e.discovered && !e.reason.empty()) continue;
     listed = true;
     for (const auto &address : e.status->members) {
       if (const auto node = member_node(address, e.node))
@@ -190,11 +196,17 @@ void GaleraSelector::discover(const std::string &cluster_uuid) {
 }
 
 // The cluster the usable nodes belong to: the one most of them name; the
-// first node's in a tie, so that every daemon decides the same.
+// first node's in a tie, so that every daemon decides the same. The
+// configured nodes decide: which members were found depends on the order of
+// the polls. The members only when no configured node is usable.
 std::string GaleraSelector::cluster_uuid() const {
   std::map<std::string, size_t> votes;
-  for (const auto &e : entries_) {
-    if (e.status && e.own_reason.empty()) ++votes[e.status->cluster_uuid];
+  for (const bool discovered : {false, true}) {
+    for (const auto &e : entries_) {
+      if (e.discovered == discovered && e.status && e.own_reason.empty())
+        ++votes[e.status->cluster_uuid];
+    }
+    if (!votes.empty()) break;
   }
   std::string result;
   size_t most{0};
@@ -271,7 +283,7 @@ void GaleraSelector::log_writer_change(const std::optional<Node> &writer,
   }
 }
 
-void GaleraSelector::choose(Clock::time_point now) {
+void GaleraSelector::choose(Clock::time_point now, const Node &polled) {
   const auto uuid = cluster_uuid();
   if (discover_nodes_) discover(uuid);
   auto snapshot = std::make_shared<Snapshot>();
@@ -284,6 +296,7 @@ void GaleraSelector::choose(Clock::time_point now) {
       snapshot->complete = false;
       continue;
     }
+    std::string previous = std::move(e.reason);
     e.reason = e.own_reason;
     if (e.reason.empty() && e.status->cluster_uuid != uuid)
       e.reason = "it belongs to another cluster (" + e.status->cluster_uuid +
@@ -299,6 +312,15 @@ void GaleraSelector::choose(Clock::time_point now) {
       if (&*same != &e)
         e.reason = "it is the node " + same->node.str() +
                    ", under the address it advertises";
+    }
+    // A member that wasn't used is polled rarely, and this isn't its poll:
+    // its status may be old, of a node that is gone meanwhile. It stays as
+    // it was until its own poll, which take_rechecks() asks for.
+    if (e.discovered && e.reason.empty() && !previous.empty() &&
+        !(e.node == polled)) {
+      e.reason = std::move(previous);
+      if (std::find(recheck_.begin(), recheck_.end(), e.node) == recheck_.end())
+        recheck_.push_back(e.node);
     }
     log_node_change(&e);
 

@@ -636,6 +636,16 @@ Done, in `src/mysql_rest_service` (`collector/`):
   `wsrep_gcomm_uuid` and used once. It and a member that can't be reached are named once
   in the log, at info level, not used, and polled only every 30th interval (the selector
   says so with each poll it records).
+- A member that wasn't used stays unused until a poll of its own says otherwise, and is
+  polled at once when the other nodes' answers would let it be used: its status may be
+  30 intervals old. Its member list isn't read either.
+- The configured nodes decide which cluster is the one (M6.1); the members only when no
+  configured node is usable. Which members are found depends on the order of the polls,
+  and two daemons must not decide differently.
+- A node that lists `AUTO` for a member couldn't work out the address: skipped.
+- Left as it is: a member found a moment ago and not polled yet holds up the choice of
+  a new writer like a configured node at startup, for the check timeout at most. Passing
+  it would move the writes twice.
 - The list isn't stored. The status endpoint marks the members (`"discovered": true`).
 - Seen on the test cluster: with the container names advertised (the default there) no
   member is reachable from the host and the requests are not affected. With

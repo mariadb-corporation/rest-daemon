@@ -185,6 +185,14 @@ void GaleraMonitor::run(Watch *watch) {
     const int intervals =
         selector_.update(watch->node, status, GaleraSelector::Clock::now());
     if (options_.discover_nodes) sync_watches();
+    // members whose status is too old to be used: polled now
+    bool recheck = false;
+    for (const auto &node : selector_.take_rechecks()) {
+      for (auto &other : watches_) {
+        if (other->node == node) other->check_requested = recheck = true;
+      }
+    }
+    if (recheck) wake_.notify_all();
     changed_.notify_all();
 
     wake_.wait_for(lock, options_.check_interval * intervals, [this, watch] {
