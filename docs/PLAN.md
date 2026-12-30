@@ -30,9 +30,13 @@ together with the MariaDB shell and plugins (it touches the three repositories).
 then the daemon refuses `asof` with a clear error and the MySQL implementation stays
 parked in the tree (see the open point below).
 
-**Milestone 5 (final):** packaging and CI (the former Phase 4, see below). The
+**Milestone 5:** packaging and CI (the former Phase 4, see below). The
 packaging done so far (tar.gz, deb, rpm, Windows ZIP) stays in the tree; the
 remaining items (real deb/rpm installs, MSI, GitHub Actions) are finished last.
+
+**Milestone 6 (draft):** Galera failover for the daemon's own database connections: the
+REST service follows the state of a Galera Cluster and moves to another node when one
+fails. Internal only, no new network port (see "Milestone 6" below).
 
 ## Scope decisions
 
@@ -43,6 +47,7 @@ remaining items (real deb/rpm installs, MSI, GitHub Actions) are finished last.
 | Client library | Milestone 1: stock **MySQL 9.x** libmysqlclient (public API only) from a MySQL server package (`-DMYSQL_PACKAGE_DIR`). Since 2026-10-13: **MariaDB Connector/C only** (`-DMARIADB_CONNECTOR_DIR`) |
 | JIT executor (JavaScript endpoints) | **Included**; `-DMRS_JIT_EXECUTOR_LIB=<dir>` points to a directory with the prebuilt `libjitexecutor` **and** its headers (`polyglot_api.h`, `graal_isolate.h`, …). Local: `<dev>/workflow-test/ext/polyglot/polyglot-nativeapi-native-library/target` |
 | InnoDB Cluster / ClusterSet / ReplicaSet | **Out of scope.** No `metadata_cache`, no cluster bootstrap |
+| Galera Cluster | Failover of the REST service's own connections: Milestone 6 (draft) |
 | X Protocol | **Out of scope.** No mysqlxclient, mysqlxmessages or protobuf |
 | Platforms | **Linux, Windows, macOS** |
 | Upstream sync | **None.** Directory layout may be changed freely |
@@ -397,6 +402,119 @@ Left for M3.5: user ids on the wire, the raw-bytes role id, counter names +
   transaction adding an auth app commits after another one that took higher ids; it fails
   without the window ("late_app is not listed") and passes with it.
 
+## Milestone 6: Galera failover (draft, 2026-12-30)
+
+**Goal:** a REST service on a Galera Cluster keeps working when a node fails, leaves the
+primary component or is taken out for maintenance, without a restart or a configuration
+change.
+
+**Scope:** the connections the daemon opens itself, for the REST metadata and for the
+REST requests' data. The daemon opens no new port and doesn't forward database traffic of
+other clients; that is the job of a dedicated router or proxy, which this feature doesn't
+replace. To keep the two apart, everything here is named **failover**: options, classes,
+log messages and docs.
+
+### Where it stands today
+- `DestinationStatic` (`mysql_rest_service_plugin_config.cc`) hands out the configured
+  servers in turn and never checks them. With a dead server in the list, every attempt
+  that lands on it fails; the next server isn't tried.
+- Several `read_write_destinations` therefore spread the writes over all of them, which on
+  Galera invites certification conflicts.
+- A pooled connection is checked against the server list when it is returned, not when it
+  is taken out. The reconnect after a lost connection goes to the same server.
+- The pass-through pool (`MysqlFixedPoolManager`) opens all its connections to one server
+  when it is set up and doesn't replace a lost one.
+- The metadata monitor is Galera-safe for audit-log polling (M3.6).
+
+### Design
+- **No proxy code is ported.** The extension point exists: `collector::DestinationProvider`
+  has `get_node()` with wait modes, `is_node_supported()` and `is_dynamic()`. A
+  `DestinationGalera` implements it, one for reads and one for writes, both on one shared
+  `GaleraMonitor`.
+- **Reference:** MySQL Router 26.7.0, the version the daemon was forked from (tag
+  `mysql-26.7.0` = `06a5c1c99c3`). Its `metadata_cache` shows the refresh loop and the
+  change notification; its Group Replication queries and InnoDB Cluster metadata don't
+  apply.
+- **Monitor:** one thread polls each configured node with short timeouts, on its own
+  connections with the `metadata_user` account and the section's `ssl_*` options. It
+  publishes an immutable snapshot, so requests never wait for a poll.
+- **Usable node:** `wsrep_cluster_status` = `Primary`, `wsrep_ready` = `ON`,
+  `wsrep_local_state` = 4 (Synced), `wsrep_reject_queries` = `NONE`; for writes also
+  `read_only` off. Nodes whose `wsrep_cluster_state_uuid` differs from the others' are
+  refused with an error in the log: they belong to another cluster.
+- **Writes** go to one node (decided 2026-12-30; writing to all nodes would make
+  certification conflicts a normal case for REST clients): the first usable one in the order of
+  `read_write_destinations`. Daemons with the same list and the same view of the cluster
+  choose the same node without talking to each other. A returning node takes the writes
+  back only after it has been usable for a while, so a flapping node doesn't move them
+  each time.
+- **Reads** go in turn to the usable nodes of `read_only_destinations`; to the writer if
+  none is left or the option isn't set.
+- **Lost connections:** a connection error reported by a request triggers a poll at once
+  instead of waiting for the interval.
+- **Retries:** a failed connection attempt moves on to the next usable node. A statement
+  is repeated only where that is safe; a connection lost during `COMMIT` is never
+  retried, because the outcome is unknown.
+
+### Configuration (proposed, section `[mariadb_rest_service]`)
+
+| Option | |
+|---|---|
+| `failover_mode` | `none` (default, today's behaviour) or `galera` |
+| `failover_check_interval` | time between two polls of a node |
+| `failover_check_timeout` | connect and read timeout of a poll |
+| `failover_failback_delay` | how long a returning node must be usable before it takes the writes back |
+
+### Phase M6.0: spike on a three-node cluster
+- Record what a client sees (status values, error codes, timing) when a node is killed,
+  frozen, partitioned, desynced, used as a donor and shut down cleanly.
+- Decide from it: the default interval and timeouts, whether a donor stays usable for
+  reads, and the list of error codes that mean "leave this node".
+- **Exit:** the findings and the decisions are recorded here.
+
+### Phase M6.1: monitor and provider
+- `GaleraMonitor`, `DestinationGalera`, the options above, their validation and the
+  `is_dynamic()` paths of the metadata monitor.
+- **Exit:** unit tests cover node states, choice of the writer, failback delay and a mixed
+  cluster; `failover_mode=none` behaves exactly as before.
+
+### Phase M6.2: connection pools and errors
+- Pools: check the node when a connection is taken out as well, drop the idle connections
+  of a node that is no longer usable, and refill the pass-through pool on another node.
+- Errors: handle a node outside the primary component (error 1047) and certification
+  conflicts (error 1213, possibly only at `COMMIT`); answer 503 when no node is usable.
+- Metadata monitor: a move to another node must not trigger a needless full refresh
+  (`AuditLogInconsistency` when the new node is briefly behind).
+- **Exit:** with a constant REST load, killing the writer fails only the requests in
+  flight and those arriving before the switch; no write is lost after a success response
+  or executed twice.
+
+### Phase M6.3: reads after writes
+- A read on another node may not see a write the client has just made. Options: accept and
+  document it, set `wsrep_sync_wait` on the read connections (consistent, slower), or
+  leave it to `asof`. Align with Milestone 4.
+- **Exit:** the behaviour is decided, tested and documented.
+
+### Phase M6.4: visibility, setup and docs
+- Log each change of the writer and of a node's state once, with the reason; show the
+  nodes and their state in the daemon's status endpoint.
+- `--setup` accepts several servers and the failover options; `packaging/sample.conf`,
+  README and `docs/mariadb-differences.md`.
+- **Exit:** a cluster can be set up from the README alone.
+
+### Tests
+- Unit tests with scripted node states, and component tests with several
+  `mysql_server_mock` processes: no cluster needed.
+- Failover tests on a real three-node cluster on Linux. Started by hand at first, to keep
+  the CI time down.
+
+### Open points
+1. Finding nodes automatically (from the cluster's member list) instead of only the
+   configured ones. Left out of the draft: node addresses are often internal ones that the
+   daemon can't reach.
+2. Failover for a primary with asynchronous replicas: a different monitor on the same
+   provider. Not planned here.
+
 ## Open point: GTID read-your-writes on MariaDB (Milestone 4)
 
 `readOwnWrites`, `_metadata.gtid` and the `$asof` filter are built on MySQL's GTIDs
@@ -686,3 +804,8 @@ mrsd/
   shell's `scripts/sbom.py`, not shared with it. The MySQL Router fork base is the root
   component's pedigree without a CPE: no upstream sync, so Router advisories are checked
   one by one rather than all reported against the daemon.
+- 2026-12-30: Milestone 6 drafted: Galera failover for the daemon's own connections. Named
+  "failover" throughout, to stay apart from a dedicated router; internal only: no port
+  is opened and no listener for other clients is planned (user). Writes go to a single
+  node (user). Reference is MySQL Router 26.7.0, the fork's origin; its
+  client-facing proxy code isn't ported.
