@@ -668,7 +668,8 @@ Done, in `src/mysql_rest_service` (`collector/`):
 - One node under two addresses is used once, also when both are configured (its name
   and its IP): the first in the lists is the node, the second is named in the log
   (warning) and in the status endpoint, and takes over when the first stops answering.
-  It has one vote for the cluster (M6.1).
+  It has one vote for the cluster (M6.1). A configured second address stays in use
+  for what the first isn't listed for (the name for writes, the IP for reads).
 - `/daemon/failover` is in the OpenAPI document. The handler stays in the REST service
   plugin, which owns the monitor; the `rest_daemon` plugin gives the realm.
 - One check for a pooled connection that can be handed out again, for both pools; one

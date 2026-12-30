@@ -481,7 +481,8 @@ the configured nodes, so name at least two.
 
 A node that is listed under two addresses, its name and its IP for example, is
 used once, under the first of them; the log and the status endpoint name the
-second.
+second. A second address stays in use for what the first isn't listed for: the
+name in the read-write list and the IP in the read-only one.
 
 While the cluster decides that a member has failed (`evs.suspect_timeout`,
 5 s by default) its other nodes answer neither writes nor, with

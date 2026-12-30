@@ -114,6 +114,23 @@ TEST(GaleraSelectorLists, a_node_configured_twice_is_used_once) {
   EXPECT_THAT(sut.snapshot()->readers, ElementsAre(kNode2, kNode3));
 }
 
+// the name in the read-write list, the IP in the read-only one: the node
+// still takes the reads
+TEST(GaleraSelectorLists, a_second_address_for_another_role_is_used) {
+  GaleraSelector sut{{kNode1}, {kNode2, kNode3}, 30s};
+  auto first = synced();
+  first.node_uuid = "a";
+  auto other = synced();
+  other.node_uuid = "b";
+  sut.update(kNode1, first, {});
+  sut.update(kNode2, first, {});
+  sut.update(kNode3, other, {});
+
+  EXPECT_EQ(kNode1, sut.snapshot()->writer);
+  EXPECT_THAT(sut.snapshot()->readers, ElementsAre(kNode2, kNode3));
+  EXPECT_THAT(sut.snapshot()->nodes[1].reason, IsEmpty());
+}
+
 TEST_F(GaleraSelectorTest, nothing_is_chosen_before_a_poll) {
   EXPECT_FALSE(writer());
   EXPECT_THAT(readers(), IsEmpty());

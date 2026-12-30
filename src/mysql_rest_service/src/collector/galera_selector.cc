@@ -318,8 +318,15 @@ void GaleraSelector::choose(Clock::time_point now, const Node &polled) {
                  ", the others: " + uuid + ")";
     // One node under two addresses is used once, under the first of them:
     // a member that advertises another address than the configured one, or
-    // a node configured by its name and by its IP.
-    if (const auto *same = e.reason.empty() ? alias_of(e) : nullptr) {
+    // a node configured by its name and by its IP. A configured address
+    // stays in use for what the first one isn't configured for: the name
+    // in the read-write list and the IP in the read-only one.
+    const auto *same = e.reason.empty() ? alias_of(e) : nullptr;
+    if (same && !e.discovered &&
+        ((e.for_writes && !same->for_writes) ||
+         (e.for_reads && !same->for_reads)))
+      same = nullptr;
+    if (same) {
       e.reason = "it is the node " + same->node.str() +
                  (e.discovered ? ", under the address it advertises"
                                : ", configured under a second address");
