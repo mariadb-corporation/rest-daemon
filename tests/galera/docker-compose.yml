@@ -62,6 +62,7 @@ services:
   client:
     <<: *node
     entrypoint: [sleep, infinity]
+    init: true # reaps the probe's finished clients
 
 networks:
   galera: {name: restd-galera}
