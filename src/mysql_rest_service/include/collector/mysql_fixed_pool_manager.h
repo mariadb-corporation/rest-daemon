@@ -74,8 +74,10 @@ class MysqlFixedPoolManager {
    */
   virtual CachedObject get_instance();
 
+  /// sync_reads: as ConnectionConfiguration::sync_reads_
   void init(DestinationProvider *destination, const std::string &user,
-            const mysql_harness::SecureString &password);
+            const mysql_harness::SecureString &password,
+            bool sync_reads = false);
 
   virtual void return_instance(CachedObject &object) {
     if (object.parent_) object.parent_->return_instance(object);

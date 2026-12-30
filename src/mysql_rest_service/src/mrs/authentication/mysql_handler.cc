@@ -161,7 +161,7 @@ void MysqlHandler::init_session(const SessionPtr &session,
 
     try {
       session->db_session_pool->init(config.provider_, credentials.user,
-                                     credentials.password);
+                                     credentials.password, config.sync_reads_);
     } catch (const std::exception &e) {
       log_error("Could not initialize passthrough session cache: %s", e.what());
       throw;

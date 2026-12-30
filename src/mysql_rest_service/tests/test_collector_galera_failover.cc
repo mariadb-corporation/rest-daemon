@@ -235,6 +235,20 @@ TEST_F(GaleraSelectorTest, reads_prefer_synced_nodes) {
   EXPECT_THAT(readers(), ElementsAre(kNode1));
 }
 
+// with no Synced reader left the reads go to a Synced writer (no readers:
+// the provider gives out the writer), not to a desynced node
+TEST(GaleraSelectorLists, reads_prefer_a_synced_writer_to_a_desynced_node) {
+  GaleraSelector sut{{kNode1}, {kNode2}, 30s};
+  sut.update(0, synced(), {});
+  sut.update(1, donor(), {});
+  EXPECT_EQ(kNode1, sut.snapshot()->writer);
+  EXPECT_THAT(sut.snapshot()->readers, IsEmpty());
+
+  // the writer is desynced as well: the node that is for reads
+  sut.update(0, donor(), {});
+  EXPECT_THAT(sut.snapshot()->readers, ElementsAre(kNode2));
+}
+
 TEST_F(GaleraSelectorTest, a_read_only_node_takes_reads_but_no_writes) {
   poll(0, read_only());
   poll(1, synced());
@@ -601,18 +615,18 @@ TEST_F(GaleraFailoverPoolTest, no_reconnect_without_a_usable_node) {
 
 // --- reads after writes (M6.3)
 
-TEST(GaleraFailoverSyncReads, only_the_read_connections_of_a_cluster_wait) {
+TEST(GaleraFailoverSyncReads, the_connections_of_a_cluster_wait) {
   using collector::ConnectionConfiguration;
   mrs::Configuration configuration;
   configuration.failover_mode_ = mrs::Configuration::FailoverMode::kGalera;
 
+  // the write connections too: they run reads, and a node may become the
+  // writer before it has applied the last writes of the one before
   for (auto type : {collector::kMySQLConnectionMetadataRO,
-                    collector::kMySQLConnectionUserdataRO})
-    EXPECT_TRUE(ConnectionConfiguration(type, configuration).sync_reads_);
-  // a write runs on the node that certified the writes before it
-  for (auto type : {collector::kMySQLConnectionMetadataRW,
+                    collector::kMySQLConnectionUserdataRO,
+                    collector::kMySQLConnectionMetadataRW,
                     collector::kMySQLConnectionUserdataRW})
-    EXPECT_FALSE(ConnectionConfiguration(type, configuration).sync_reads_);
+    EXPECT_TRUE(ConnectionConfiguration(type, configuration).sync_reads_);
 
   configuration.failover_sync_reads_ = false;
   EXPECT_FALSE(ConnectionConfiguration(collector::kMySQLConnectionUserdataRO,

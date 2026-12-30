@@ -122,8 +122,9 @@ Object MysqlCacheManager::MysqlCacheCallbacks::object_allocate(bool wait) {
   if (!role_.empty()) {
     sqls.push_back("SET ROLE "s + role_);
   }
-  // restd: a read may run on another node than the write before it; with
-  // this the client still sees what it has just written
+  // restd: a read may run on another node than the write before it, also on
+  // the writer when that has just changed; with this the client still sees
+  // what it has just written
   if (connection_configuration_.sync_reads_) {
     sqls.push_back(kSetGaleraSyncWait);
   }
@@ -238,6 +239,13 @@ MysqlCacheManager::MysqlCacheCallbacks::new_connection_params(bool wait) {
   result.conn_opts.destination = node;
 
   result.conn_opts.extra_client_flags = CLIENT_FOUND_ROWS;
+  // restd: a node that can't catch up answers a read with error 1205 after
+  // the provider's repl.causal_read_timeout, 30 s by default and as long as
+  // the default read timeout. Wait a little longer for the answer, or the
+  // client gives up first and the request fails as a lost connection.
+  if (connection_configuration_.sync_reads_) {
+    result.conn_opts.read_timeout = MySQLSession::kDefaultReadTimeout + 5;
+  }
 
   const auto &ssl =
       connection_configuration_.provider_->get_ssl_configuration();

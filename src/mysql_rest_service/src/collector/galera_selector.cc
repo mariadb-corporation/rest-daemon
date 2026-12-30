@@ -180,10 +180,15 @@ void GaleraSelector::choose(Clock::time_point now) {
   writer_ = writer;
   if (writer_) snapshot->writer = entries_[*writer_].node;
 
-  // a node that isn't Synced can be far behind: only when nothing else is left
-  snapshot->readers =
-      synced_readers.empty() ? std::move(donor_readers)
-                             : std::move(synced_readers);
+  // A node that isn't Synced can be far behind, and a read that waits for
+  // it to catch up (failover_sync_reads) can wait long: only when nothing
+  // else is left. A Synced writer is something else: without readers the
+  // reads go there.
+  const bool synced_writer = writer_ && entries_[*writer_].status->synced();
+  if (!synced_readers.empty())
+    snapshot->readers = std::move(synced_readers);
+  else if (!synced_writer)
+    snapshot->readers = std::move(donor_readers);
   snapshot_ = std::move(snapshot);
 }
 

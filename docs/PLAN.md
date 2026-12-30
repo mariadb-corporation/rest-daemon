@@ -589,14 +589,20 @@ Done, in `src/mysql_rest_service` (`collector/`):
   connection is set up). On by default, off with `failover_sync_reads=0`. `asof` stays
   with Milestone 4: it needs GTIDs, this does not, and it covers every client without a
   change on its side.
-- Write connections don't need it: they are on the writer, which certified the writes
-  before. The pass-through pool is on the writer too.
+- The write connections and the pass-through pool wait as well: they run reads too, and
+  a node may become the writer before it has applied the last writes of the one before.
+  The wait only affects reads and the start of a transaction.
+- A desynced node (state 2) can fall behind without limit, and a read that waits for it
+  can wait long. So with no Synced reader left the reads go to a Synced writer; a
+  desynced node takes reads only when the writer is desynced as well (this refines
+  M6.0's rule).
 - Measured with `tests/galera/reads.py` (write a row, read it back at once, 16 writers in
   the background, readers on all three nodes, 8000 reads): without the wait 138 reads
   missed their own write, with it none; the median read went from 2.3 ms to 3.2 ms, the
   99th percentile stayed at 12.5 ms.
 - Limit: a read on a node that can't catch up within the provider's
-  `repl.causal_read_timeout` (30 s) fails with error 1205.
+  `repl.causal_read_timeout` (30 s) fails with error 1205; these connections' read
+  timeout is 35 s, so that the error arrives. Not tested against a lagging node.
 
 ### Phase M6.4: visibility, setup and docs
 - Log each change of the writer and of a node's state once, with the reason; show the

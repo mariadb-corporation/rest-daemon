@@ -150,16 +150,26 @@ CountedMySQLSession::Sqls activate_role(mysqlrouter::MySQLSession *session) {
 
 void MysqlFixedPoolManager::init(DestinationProvider *destination,
                                  const std::string &user,
-                                 const mysql_harness::SecureString &password) {
+                                 const mysql_harness::SecureString &password,
+                                 bool sync_reads) {
   auto conn_params = new_connection_params(destination, user, password);
+  // as the other pools' connections (mysql_cache_manager.cc)
+  CountedMySQLSession::Sqls sync_wait;
+  if (sync_reads) {
+    sync_wait.emplace_back(kSetGaleraSyncWait);
+    conn_params.conn_opts.read_timeout =
+        CountedMySQLSession::kDefaultReadTimeout + 5;
+  }
 
   for (size_t i = 0; i < num_instances_; i++) {
     std::unique_ptr<CountedMySQLSession> obj{new CountedMySQLSession()};
     obj->set_destination_provider(destination);
-    obj->connect_and_set_opts(conn_params, {});
+    obj->connect_and_set_opts(conn_params, sync_wait);
     mrs::Counter<kEntityCounterMySQLConnectionsCreated>::increment();
 
-    obj->set_initial_sqls(activate_role(obj.get()));  // restd: see above
+    auto sqls = activate_role(obj.get());  // restd: see above
+    sqls.insert(sqls.end(), sync_wait.begin(), sync_wait.end());
+    obj->set_initial_sqls(sqls);
 
     CachedObject cached{&cache_manager_, false, obj.release()};
 
