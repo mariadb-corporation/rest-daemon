@@ -112,7 +112,7 @@ void sync_wait_on_galera(mysqlrouter::MySQLSession *session,
   }
   if (!is_galera->value()) return;
 
-  session->execute("SET SESSION wsrep_sync_wait = 1");
+  session->execute(collector::kSetGaleraSyncWait);
 }
 
 bool query_is_node_read_only(mysqlrouter::MySQLSession *session) {

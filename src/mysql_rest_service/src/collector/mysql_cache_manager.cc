@@ -125,7 +125,7 @@ Object MysqlCacheManager::MysqlCacheCallbacks::object_allocate(bool wait) {
   // restd: a read may run on another node than the write before it; with
   // this the client still sees what it has just written
   if (connection_configuration_.sync_reads_) {
-    sqls.push_back("SET SESSION wsrep_sync_wait = 1");
+    sqls.push_back(kSetGaleraSyncWait);
   }
 
   // restd: GTID tracking is parked (Milestone 4); execute_initial_sqls()

@@ -46,6 +46,10 @@ class DestinationProvider;
  */
 bool is_node_failure(unsigned int code);
 
+/// On a Galera node: a read waits until the node has applied what the
+/// cluster committed before the statement.
+inline constexpr char kSetGaleraSyncWait[] = "SET SESSION wsrep_sync_wait = 1";
+
 class CountedMySQLSession : public mysqlrouter::MySQLSession {
  public:
   using Sqls = std::vector<std::string>;
