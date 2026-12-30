@@ -545,15 +545,15 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
 
   try {
     return dispatch();
-  } catch (const mysqlrouter::MySQLSession::Error &e) {
-    // restd: a write that a read-only server refused, where the writes
-    // follow a failover: the primary was made a replica while this request
-    // was on its way to it (a promotion). The server kept nothing of it: the
-    // handler's writes are one transaction. It runs once more, with a
-    // connection to the server that takes the writes now; getting it waits
-    // for the promotion to finish. For other handlers, without failover,
-    // and when it is refused again, the error is the answer (503).
-    if (e.code() != ER_OPTION_PREVENTS_STATEMENT || !may_run_again) throw;
+  } catch (const collector::WriteRefused &) {
+    // restd: a read-only server refused the request's first write, where
+    // the writes follow a failover: the primary was made a replica while
+    // this request was on its way to it (a promotion). Nothing of the
+    // request is kept there. A handler whose writes are one transaction
+    // runs once more, with a connection to the server that takes the writes
+    // now; getting it waits for the promotion to finish. For other
+    // handlers, and when it is refused again, the error is the answer (503).
+    if (!may_run_again) throw;
     logger_.debug("a read-only server refused the write: once more");
     input_buffer.get() = body;
     // the failover was told (by the connection) and looks at the server:

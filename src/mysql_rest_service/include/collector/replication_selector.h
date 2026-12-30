@@ -108,6 +108,10 @@ class ReplicationSelector : public FailoverSelector {
     std::string logged_settings;
     /// behind the writer by more than max_lag, as far as is known
     bool behind{false};
+    /// its lag was measured, and it is a replica since: it replicates,
+    /// whatever Slave_running says (a named connection). Kept, like `behind`,
+    /// while the lag isn't known (no writer).
+    bool measured{false};
     /// when the last poll was taken in
     Clock::time_point polled_at;
 

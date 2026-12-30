@@ -172,6 +172,9 @@ void ReplicationSelector::update_lag(Entry *replica) {
   const bool measurable =
       replica->reason.empty() && replica->status->is_replica();
   replica->lag.reset();
+  // it answers and replicates from nobody: what was measured is of the past
+  if (replica->status->reachable && !replica->status->is_replica())
+    replica->measured = false;
   if (replica->is_primary()) {
     replica->behind = false;
   } else if (!measurable) {
@@ -195,6 +198,7 @@ void ReplicationSelector::update_lag(Entry *replica) {
                          : std::max(Clock::duration::zero(),
                                     replica->polled_at - lacks->since);
     replica->lag = std::chrono::duration_cast<std::chrono::milliseconds>(lag);
+    replica->measured = true;
     // One that lacks even the oldest position known may be behind by much
     // more: it stays behind if it was.
     const bool at_least = lacks == writer_positions_.begin();
@@ -287,8 +291,9 @@ void ReplicationSelector::choose(Clock::time_point now) {
     }
     // known to replicate: by the default connection's state, or (a named
     // connection, whose state the server doesn't tell restd's account) by a
-    // lag that was measured
-    const bool replicates = e.status->replicating || e.lag.has_value();
+    // lag that was measured. That stays known while there is no writer to
+    // measure against: a replica that is behind takes no reads then either.
+    const bool replicates = e.status->replicating || e.measured;
     (replicates && !e.behind ? replicating : answering).push_back(e.node);
   }
   log_writer_change(*snapshot_, *snapshot);

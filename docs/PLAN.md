@@ -886,8 +886,10 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
     for it). Only for a handler whose writes are one transaction
     (`RestHandler::writes_in_one_transaction()`: the table handler; not a
     procedure, a function or a script, whose statements may each commit by
-    themselves, and not a table of an engine without transactions that a request
-    writes several rows to). The second run waits until the monitor has polled the
+    themselves), and only when the refused statement was the request's first that
+    changed rows (`collector::WriteRefused`, which the connection throws when none
+    did since it left its pool): a request on tables of an engine without
+    transactions that had written a row keeps its 503. The second run waits until the monitor has polled the
     server that refused (`FailoverMonitor::wait_for_checks()`), or it would get a
     connection to the same one. Refused again, for other handlers, or without
     failover: 503 as before.
@@ -915,6 +917,14 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
     handler, and at once); `--failover-mode` in any case; the setup prints the
     settings' warnings the daemon would log; a replica is measured when
     `Slaves_running` says it is one.
+  - Review: a replica over a named connection keeps what was known of it while
+    there is no writer (it fell back among the replicas of last resort, and one
+    that was behind took reads again); the wait for the monitor is for a poll that
+    began after the report, and only for the server that takes the writes; the
+    run-again asks the connection whether the request had written (tables without
+    transactions). Live after it: three promotions under load, 6 writes run
+    again, none failed, none lost, none stored twice. The connection's part has no
+    unit test.
   - Not taken from the reviews: one place in `EndpointBase` that holds every
     handler an update retires, instead of the endpoints each keeping theirs (a
     larger change of upstream's classes). Seen there, upstream's: the redirect of
