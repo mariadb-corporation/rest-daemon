@@ -117,7 +117,9 @@ const char kReplicationStatusQuery[] =
     " FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME IN"
     " ('Slave_running', 'Slaves_running', 'Slaves_connected')"
     " UNION ALL SELECT 'read_only', @@GLOBAL.read_only"
-    " UNION ALL SELECT 'gtid_current_pos', @@GLOBAL.gtid_current_pos";
+    " UNION ALL SELECT 'gtid_current_pos', @@GLOBAL.gtid_current_pos"
+    " UNION ALL SELECT 'log_bin', @@GLOBAL.log_bin"
+    " UNION ALL SELECT 'gtid_strict_mode', @@GLOBAL.gtid_strict_mode";
 
 void set(ReplicationNodeStatus *status, const char *name, const char *value) {
   if (strcasecmp(name, "Slave_running") == 0) {
@@ -130,6 +132,10 @@ void set(ReplicationNodeStatus *status, const char *name, const char *value) {
     status->read_only = !is_off(value);
   } else if (strcasecmp(name, "gtid_current_pos") == 0) {
     status->position = value;
+  } else if (strcasecmp(name, "log_bin") == 0) {
+    status->binary_log = !is_off(value);
+  } else if (strcasecmp(name, "gtid_strict_mode") == 0) {
+    status->gtid_strict_mode = !is_off(value);
   }
 }
 

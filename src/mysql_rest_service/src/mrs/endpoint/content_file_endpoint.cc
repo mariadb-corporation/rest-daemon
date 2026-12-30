@@ -133,18 +133,15 @@ void ContentFileEndpoint::activate_public() {
     }
   }
 
-  // .reset() has to be done as a separate step to avoid overwriting the
-  // handlers in the map. As a result for a small window there is no handler
-  // (can potentially yield 404).
+  // restd: the handler in use stays until its successor is registered (see
+  // DbSchemaEndpoint::activate_public); upstream reset it first, and a request
+  // in between was a 404.
   // handle_index is set to false as setting directoryIndex handler is relegated
   // to the parent
-  handler_.reset();
   handler_ = factory_->create_content_file(shared_from_this(), persistent_data_,
                                            /*handle_index*/ false);
 
   if (is_index_) {
-    // see the comment for a handler_ a few lines above
-    handler_redirection_.reset();
     handler_redirection_ = factory_->create_redirection_handler(
         shared_from_this(), parent->get()->service_id,
         parent->required_authentication(), parent->get_url(),

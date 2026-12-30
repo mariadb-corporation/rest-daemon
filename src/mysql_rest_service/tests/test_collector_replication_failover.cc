@@ -365,6 +365,39 @@ TEST_F(ReplicationLagTest, an_idle_writer_does_not_hide_an_old_replica) {
   EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
 }
 
+// Slave_running is the default connection's: a replica over a named one
+// has it OFF. With a limit, that it keeps up with the writer shows that it
+// replicates.
+TEST_F(ReplicationLagTest, a_replica_over_a_named_connection_takes_reads) {
+  const auto round = [this](int seconds, const std::string &writer_position,
+                            const std::string &named) {
+    const auto now = start_ + std::chrono::seconds{seconds};
+    sut_.update(kNode1, primary(writer_position), now);
+    sut_.update(kNode2, replica(writer_position), now);
+    // as orphan(): Slaves_running 1, Slave_running OFF
+    sut_.update(kNode3, orphan(named), now);
+  };
+  round(0, "0-1-10", "0-1-10");
+  round(1, "0-1-20", "0-1-20");
+  EXPECT_EQ(0ms, lag_of(sut_, kNode3));
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2, kNode3));
+
+  // and when it doesn't keep up, it is behind like any other
+  round(12, "0-1-30", "0-1-20");
+  round(24, "0-1-40", "0-1-20");
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
+}
+
+// without a limit nothing is measured, and Slave_running is all there is
+TEST_F(ReplicationSelectorTest, without_a_limit_a_named_connection_comes_last) {
+  ReplicationSelector sut{kAll, kAll};
+  const auto now = Clock::now();
+  sut.update(kNode1, primary(), now);
+  sut.update(kNode2, replica(), now);
+  sut.update(kNode3, orphan(), now);
+  EXPECT_THAT(sut.snapshot()->readers, ElementsAre(kNode2));
+}
+
 // the new writer's positions say nothing of how far behind a replica was
 TEST_F(ReplicationLagTest, a_promotion_does_not_clear_who_is_behind) {
   poll(0, "0-1-10", "0-1-10", "0-1-5");

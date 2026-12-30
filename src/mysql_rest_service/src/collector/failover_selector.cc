@@ -33,12 +33,23 @@ IMPORT_LOG_FUNCTIONS()
 namespace collector {
 
 void FailoverSelector::log_writer_change(const FailoverSnapshot &previous,
-                                         const std::optional<Node> &writer,
-                                         bool complete) {
+                                         const FailoverSnapshot &next) {
+  const auto &writer = next.writer;
   if (!writer) {
-    // once, when the writer is lost or the first round of polls found none
-    if (complete && (previous.writer || !previous.complete))
+    if (!next.complete) return;
+    if (next.awaiting_writer) {
+      // a promotion: not an error while the new primary is waited for
+      if (previous.writer)
+        log_system(
+            "Failover: %s takes no writes any more, waiting for the new "
+            "primary",
+            previous.writer->str().c_str());
+    } else if (previous.writer || !previous.complete ||
+               previous.awaiting_writer) {
+      // once: when the writer is lost, when the first round of polls found
+      // none, or when no new primary came in the time requests wait for one
       log_error("Failover: no node can take writes");
+    }
   } else if (!previous.writer) {
     log_system("Failover: writes go to %s", writer->str().c_str());
   } else if (writer != previous.writer) {

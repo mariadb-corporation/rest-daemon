@@ -103,6 +103,12 @@ void ContentSetEndpoint::child_updated(
   }
 }
 
+std::shared_ptr<void> ContentSetEndpoint::keep_through_update() {
+  // the handler of the directory index: update() drops it, the content file
+  // that is the index creates it again in its own update
+  return directory_handler_;
+}
+
 void ContentSetEndpoint::update() {
   auto service_ep =
       std::dynamic_pointer_cast<DbServiceEndpoint>(get_parent_ptr());

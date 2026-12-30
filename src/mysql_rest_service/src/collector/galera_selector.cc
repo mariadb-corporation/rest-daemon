@@ -281,7 +281,7 @@ void GaleraSelector::choose(Clock::time_point now, const Node &polled) {
 
   const auto writer = choose_writer(now);
   if (writer) snapshot->writer = entries_[*writer].node;
-  log_writer_change(*snapshot_, snapshot->writer, snapshot->complete);
+  log_writer_change(*snapshot_, *snapshot);
   writer_ = snapshot->writer;
 
   // A node that isn't Synced can be far behind, and a read that waits for

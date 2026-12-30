@@ -106,7 +106,7 @@ class MrsdSetup {
   std::unique_ptr<mysqlrouter::MySQLSession> open_session(
       const std::string &host, uint16_t port, const std::string &socket);
   /// --failover-nodes: each is reachable and of the server's cluster, or
-  /// a replica of the server. Sets failover_mode_.
+  /// a replica of the server. Sets failover_mode_ when --failover-mode didn't.
   void check_failover_nodes();
   void check_galera_nodes();
   /// What the node answers to the poll of the mode; a node that can't be
@@ -133,7 +133,8 @@ class MrsdSetup {
   // --failover-nodes: the other nodes of the server's Galera Cluster, or
   // the server's replicas
   std::vector<mysql_harness::TcpDestination> failover_nodes_;
-  // what the server is, with --failover-nodes: galera or replication
+  // what the server is, with --failover-nodes: galera or replication.
+  // --failover-mode, or what the server says
   std::string failover_mode_;
   int connect_timeout_{mysqlrouter::MySQLSession::kDefaultConnectTimeout};
   int read_timeout_{mysqlrouter::MySQLSession::kDefaultReadTimeout};

@@ -83,9 +83,36 @@ int ReplicationSelector::update(const Node &node,
     entry->polled_at = now;
     entry->state = state_of(status);
     entry->server_read_only = status.read_only;
+    log_settings(entry);
     choose(now);
   }
   return 1;
+}
+
+void ReplicationSelector::log_settings(Entry *entry) {
+  const auto &status = *entry->status;
+  std::string settings;
+  if (status.reachable) {
+    // a replica that never becomes the primary needs no binary log
+    if (!status.binary_log && entry->for_writes)
+      settings =
+          "it has no binary log (log_bin): no server can replicate from it "
+          "when it is the primary, and its writes have no GTID for $asof";
+    if (!status.gtid_strict_mode) {
+      if (!settings.empty()) settings += "; ";
+      settings +=
+          "gtid_strict_mode is OFF: positions are compared by their sequence "
+          "numbers, which only that keeps in order";
+    }
+  } else {
+    // nothing is known: what was said stays said
+    settings = entry->logged_settings;
+  }
+  if (settings == entry->logged_settings) return;
+  if (!settings.empty())
+    log_warning("Failover: node %s: %s", entry->node.str().c_str(),
+                settings.c_str());
+  entry->logged_settings = std::move(settings);
 }
 
 const ReplicationSelector::Entry *
@@ -153,8 +180,12 @@ void ReplicationSelector::record_writer_position(Clock::time_point now) {
 
 void ReplicationSelector::update_lag(Entry *replica) {
   const bool was_behind = replica->behind;
+  // Slave_running is the default replication connection's. A replica over a
+  // named one is measured all the same: that it has the writer's positions
+  // shows that it replicates.
   const bool replicates =
-      replica->reason.empty() && replica->status->replicating;
+      replica->reason.empty() &&
+      (replica->status->replicating || replica->status->is_replica());
   replica->lag.reset();
   if (replica->is_primary()) {
     replica->behind = false;
@@ -269,10 +300,13 @@ void ReplicationSelector::choose(Clock::time_point now) {
       if (!e.for_writes) replicating.push_back(e.node);
       continue;
     }
-    (e.status->replicating && !e.behind ? replicating : answering)
-        .push_back(e.node);
+    // known to replicate: by the default connection's state, or (a named
+    // connection, of which the server tells restd's account nothing) by a
+    // lag that was measured
+    const bool replicates = e.status->replicating || e.lag.has_value();
+    (replicates && !e.behind ? replicating : answering).push_back(e.node);
   }
-  log_writer_change(*snapshot_, snapshot->writer, snapshot->complete);
+  log_writer_change(*snapshot_, *snapshot);
 
   snapshot->readers = std::move(replicating.empty() ? answering : replicating);
   snapshot->nodes.assign(entries_.begin(), entries_.end());

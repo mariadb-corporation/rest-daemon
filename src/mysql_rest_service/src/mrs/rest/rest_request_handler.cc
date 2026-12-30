@@ -518,29 +518,46 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
         .append(")");
   });
 
-  switch (method) {
-    case HttpMethod::Get:
-      return handler->handle_get(&ctxt);
-      break;
-
-    case HttpMethod::Post: {
-      auto &input_buffer = ctxt.request->get_input_buffer();
-      auto size = input_buffer.length();
-      return handler->handle_post(&ctxt, input_buffer.pop_front(size));
-    } break;
-
-    case HttpMethod::Delete:
-      return handler->handle_delete(&ctxt);
-      break;
-
-    case HttpMethod::Put: {
-      auto response = handler->handle_put(&ctxt);
-      return response;
-      break;
+  auto &input_buffer = ctxt.request->get_input_buffer();
+  const auto dispatch = [&]() -> Handler::HttpResult {
+    switch (method) {
+      case HttpMethod::Get:
+        return handler->handle_get(&ctxt);
+      case HttpMethod::Post:
+        return handler->handle_post(
+            &ctxt, input_buffer.pop_front(input_buffer.length()));
+      case HttpMethod::Delete:
+        return handler->handle_delete(&ctxt);
+      case HttpMethod::Put:
+        return handler->handle_put(&ctxt);
+      default:
+        throw http::Error{HttpStatusCode::MethodNotAllowed};
     }
+  };
 
-    default:
-      throw http::Error{HttpStatusCode::MethodNotAllowed};
+  // Where the writes follow a failover the handler may run a second time
+  // (below), and the body it takes out of the request is kept for that.
+  const bool may_run_again =
+      auth_manager_ && auth_manager_->get_cache()->writer_can_change();
+  const auto body = may_run_again ? input_buffer.copy(input_buffer.length())
+                                  : std::vector<uint8_t>{};
+
+  try {
+    return dispatch();
+  } catch (const mysqlrouter::MySQLSession::Error &e) {
+    // restd: a write that a read-only server refused, where the writes
+    // follow a failover: the primary was made a replica while this request
+    // was on its way to it (a promotion). The server ran nothing of it: a
+    // handler's writes are one statement or one transaction, and a server
+    // becomes read-only between transactions. The handler runs once more,
+    // with a connection to the server that takes the writes now; getting it
+    // waits for the promotion to finish. Without failover, and when it is
+    // refused again, the error is the answer (503).
+    if (e.code() != ER_OPTION_PREVENTS_STATEMENT || !may_run_again) throw;
+    logger_.debug("a read-only server refused the write: once more");
+    input_buffer.clear();
+    input_buffer.add(reinterpret_cast<const char *>(body.data()), body.size());
+    return dispatch();
   }
 }
 

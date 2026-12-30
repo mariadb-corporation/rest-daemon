@@ -328,6 +328,7 @@ anything fails, what was created is removed again.
 | `--jwt-secret` | secret for signing JSON Web Tokens; the same for all instances of the same MRS metadata |
 | `--developer`, `--developer-debug-port` | also serve the services in development by this developer |
 | `--failover-nodes` | the other nodes of the server's Galera Cluster, or the server's replicas, `host[:port],...`; turns the failover on ([Galera Cluster](#galera-cluster-failover), [primary with replicas](#failover-for-a-primary-with-replicas)) |
+| `--failover-mode` | with `--failover-nodes`: `galera` or `replication`, when it is not what the setup finds by asking the server (the asynchronous replicas of a Galera node: `replication`) |
 | `--socket` | connect through a Unix socket (URI host `localhost`); the deployment uses it too |
 | `--ssl-mode`, `--ssl-ca`, `--ssl-capath`, `--ssl-crl`, `--ssl-crlpath`, `--ssl-cipher`, `--tls-version` | TLS to the MariaDB server, for the setup and the deployment |
 | `--conf-set-option=<section>.<option>=<value>` | set or add an option of the generated configuration, e.g. `http_server.port=8080` |
@@ -511,7 +512,9 @@ failover_mode=replication
 Name every server that may become the primary in both lists.
 `mariadb-restd --setup admin@db1:3306 --failover-nodes db2:3306,db3:3306`
 writes this when `db1` is the primary and the others replicate; for a server
-of a Galera Cluster the same command writes `failover_mode=galera`.
+of a Galera Cluster the same command writes `failover_mode=galera`;
+`--failover-mode replication` says that a Galera node's asynchronous replicas
+are meant.
 
 - **Writes** go to the primary: the server of `read_write_destinations` that
   is not read-only and replicates from nobody. It keeps the writes while it is
@@ -543,8 +546,13 @@ much:
 
 - A replica is `read_only`. One that isn't, and whose replication is stopped
   or broken, looks like a primary.
-- A replica uses the default replication connection. One that replicates over
-  a named connection takes reads only when no other replica does.
+- A replica uses the default replication connection, or
+  `failover_max_replica_lag` is not 0: restd then sees that a replica over a
+  named connection keeps up with the primary. Without the limit such a replica
+  takes reads only when no other replica does.
+- The servers that may become the primary have the binary log. restd names
+  one that hasn't in its log, and one with `gtid_strict_mode=OFF`, and uses
+  them all the same.
 - Within a replication domain one server writes at a time
   (`gtid_strict_mode=ON` keeps it so): restd compares positions by their
   sequence numbers.

@@ -836,7 +836,7 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
     primary was named as an error and not used.
   - Seen there, not the failover's: when the metadata refresh fails (no primary) and
     works again, the metadata monitor starts over and removes and adds every URL
-    handler; a request in that millisecond is a 404 (two in that run). Open.
+    handler; a request in that millisecond is a 404 (two in that run). Fixed in M7.3.
 - **M7.2 lag, promotion, visibility, setup, docs (done):**
   - `failover_max_replica_lag` (default 10 s, 0: any; refused without
     `failover_mode=replication`). The selector keeps the writer's positions of the last
@@ -872,18 +872,41 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
     that is far behind back into the readers. The positions are kept at most 128 to
     the limit. One `is_wsrep_on()` for the setup and the metadata monitor; the setup
     says which mode it found.
-  - Open:
-    - The two writes that fail with 1290 changed nothing and could be sent again by
-      the daemon; a promotion logs "no node can take writes" as an error for its
-      second.
-    - `--setup` has no option to name the mode: a Galera node with `wsrep_on=OFF`, or
-      a Galera Cluster whose asynchronous replicas are to be followed, can't be set up
-      with `--failover-nodes` (the configuration can be written by hand).
-    - With a lag limit a replica that is within it provably replicates, whatever
-      `Slave_running` says: that could take the requirement of the default replication
-      connection away. And `@@gtid_strict_mode`, `@@log_bin` and `@@wsrep_on` could be
-      polled and a server that doesn't fit named in the log, where the README now
-      only asks for them.
+- **M7.3 follow-ups (done):**
+  - No 404 while the metadata is applied: an endpoint that gets its entry again
+    (any change of it, and every entry when the monitor starts over after a refresh
+    that failed) registers its new URL handlers before it drops the old ones. The
+    HTTP server takes two handlers on a path and removes a handler by itself, not
+    by its path; upstream dropped the old ones first ("for a small window there is
+    no handler"). The directory index of a content set, which the content files
+    register, stays until they have (`EndpointBase::keep_through_update`).
+  - A write that a read-only server refuses (1290) while the writes follow a
+    failover runs once more, on the server that takes the writes now
+    (`RestRequestHandler`, around the handler's call; the request's body is kept
+    for it). It rests on a handler's writes being one statement or one
+    transaction. Refused again, or without failover: 503 as before.
+  - A promotion is logged as "takes no writes any more, waiting for the new
+    primary"; "no node can take writes" is an error only when none came in the
+    time requests wait.
+  - `--setup --failover-mode galera|replication`, for what asking the server
+    doesn't tell (a Galera node's asynchronous replicas).
+  - With a lag limit a replica whose `Slave_running` is OFF is measured like the
+    others and takes reads while it keeps up: a named replication connection is
+    no requirement any more. Without a limit it comes last, as before.
+  - `@@log_bin` and `@@gtid_strict_mode` are polled; a server that may take the
+    writes without the binary log, and any server without strict mode, is named in
+    the log once and used all the same. `@@wsrep_on` is not: a Galera node with
+    asynchronous replicas is a setup this mode serves.
+  - Unit tests: `EndpointHandlerReplacementTest*`,
+    `HttpRequestRouterDirectMatchTest.a_successor_on_the_same_path`,
+    `ReplicationLagTest.a_replica_over_a_named_connection_takes_reads`.
+  - Live: a promotion under load, then the primary killed and another promoted
+    8 s later: no write failed in the promotion (2 before), none lost, no 404
+    (2 before) after the metadata refresh failed and worked again; 503 for the
+    writes while there was no primary.
+  - Left as it is: a poll replaces what the daemon remembers of a node's GTIDs,
+    also when a request noted a newer one a moment ago (one position query more);
+    replacing is what corrects a node that lost transactions.
 
 ### Not in the daemon
 The SDKs' and the shell's `readOwnWrites` on MariaDB (their repositories); promoting

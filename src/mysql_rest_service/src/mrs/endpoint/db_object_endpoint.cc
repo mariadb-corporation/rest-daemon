@@ -27,6 +27,8 @@
 
 #include "mrs/endpoint/db_object_endpoint.h"
 
+#include <utility>
+
 #include "mrs/endpoint/handler/helper/url_paths.h"
 #include "mrs/observability/entity.h"
 #include "mrs/router_observation_entities.h"
@@ -86,7 +88,9 @@ void DbObjectEndpoint::activate_public() {
     }
   }
 
-  url_handlers_.clear();
+  // as in DbSchemaEndpoint: the handlers in use stay until their successors
+  // are registered
+  const auto previous = std::exchange(url_handlers_, {});
 
   if (is_index_) {
     handlers_.push_back(factory_->create_redirection_handler(

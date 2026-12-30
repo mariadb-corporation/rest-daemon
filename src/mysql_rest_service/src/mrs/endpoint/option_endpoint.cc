@@ -27,6 +27,8 @@
 
 #include "mrs/endpoint/option_endpoint.h"
 
+#include <utility>
+
 #include "mysql/harness/utility/container/generic.h"
 
 #include "helper/json/text_to.h"
@@ -74,7 +76,9 @@ void OptionEndpoint::update() {
   const bool k_redirect_temporary = false;
   EndpointBase::update();
 
-  handlers_.clear();
+  // as in DbSchemaEndpoint: the handlers in use stay until their successors
+  // are registered
+  const auto previous = std::exchange(handlers_, {});
 
   const auto &opt = get_options();
 

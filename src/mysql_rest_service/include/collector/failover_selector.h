@@ -103,6 +103,12 @@ struct ReplicationNodeStatus {
   int replicas{0};
   /// @@gtid_current_pos
   std::string position;
+  /// @@log_bin: without the binary log no server replicates from it and
+  /// its writes have no GTID
+  bool binary_log{true};
+  /// @@gtid_strict_mode: what keeps the sequence numbers of a domain in
+  /// order, by which positions are compared
+  bool gtid_strict_mode{true};
 
   /// It replicates from another server: a replica, whatever read_only says.
   bool is_replica() const { return replications > 0; }
@@ -187,11 +193,11 @@ class FailoverSelector {
   virtual std::vector<Node> take_rechecks() { return {}; }
 
  protected:
-  /// Says in the log that the writes go elsewhere, or nowhere: `writer` and
-  /// `complete` are what follows `previous`.
+  /// Says in the log that the writes go elsewhere, or nowhere, or that the
+  /// requests wait for where they will go: from `previous` to `next`, of
+  /// which the writer and what is said about it are needed.
   static void log_writer_change(const FailoverSnapshot &previous,
-                                const std::optional<Node> &writer,
-                                bool complete);
+                                const FailoverSnapshot &next);
 };
 
 }  // namespace collector

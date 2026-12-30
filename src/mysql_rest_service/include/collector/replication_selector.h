@@ -104,6 +104,8 @@ class ReplicationSelector : public FailoverSelector {
     mrs::database::GtidSets gtids;
     /// what the log last said about the node; empty: usable
     std::string logged_reason;
+    /// what the log last said of the server's settings; empty: they fit
+    std::string logged_settings;
     /// behind the writer by more than max_lag, as far as is known
     bool behind{false};
     /// when the last poll was taken in
@@ -113,6 +115,9 @@ class ReplicationSelector : public FailoverSelector {
   };
 
   void choose(Clock::time_point now);
+  /// Names in the log, once, a setting of the server that the failover
+  /// counts on and can't require: the node is used all the same.
+  static void log_settings(Entry *entry);
   /// Keeps or drops the writer, chooses a new one, and notes a promotion
   /// that has begun.
   void update_writer(Clock::time_point now, bool complete);

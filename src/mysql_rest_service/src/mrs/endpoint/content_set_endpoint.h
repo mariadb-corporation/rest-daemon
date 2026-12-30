@@ -73,6 +73,7 @@ class ContentSetEndpoint : public OptionEndpoint {
       std::shared_ptr<handler::PersistentDataContentFile> file_contents);
 
   void update() override;
+  std::shared_ptr<void> keep_through_update() override;
 
  private:
   EnabledType get_this_node_enabled_level() const override;

@@ -85,6 +85,7 @@ ADD_TEST_FILE(test_plugin.cc
     ./test_mrs_query_entries_db_object.cc
     ./test_mrs_user_cache.cc
     ./test_mrs_route_manager.cc
+    ./test_endpoint_handler_replacement.cc
     ./test_handler_object.cc
     ./test_object_checksum.cc
     ./test_trace_password_masking.cc
