@@ -208,6 +208,15 @@ class MrsModule {
   }
 
   virtual void start() {
+    // restd: the connections need to know the nodes to go to: wait for the
+    // first answers, but not for a node that doesn't answer
+    if (auto &failover = configuration.failover_monitor_) {
+      log_system("Failover: following the Galera Cluster of %s",
+                 configuration.destinations_rw_.c_str());
+      failover->start();
+      failover->wait_for(
+          [](const auto &s) { return s.writer.has_value() || s.complete; });
+    }
     init();
     slow_monitor.start();
     metadata_logger.start(&configuration, &mysql_connection_cache);
@@ -216,6 +225,8 @@ class MrsModule {
   }
 
   virtual void stop() {
+    // restd: first, so that nothing keeps waiting for a usable node
+    if (auto &failover = configuration.failover_monitor_) failover->stop();
     slow_monitor.stop();
     mrs_monitor.stop();
     // metadata_logger has to be stopped after mrs_monitor
@@ -223,6 +234,7 @@ class MrsModule {
   }
 
   void reset() {
+    if (auto &failover = configuration.failover_monitor_) failover->reset();
     slow_monitor.reset();
     mrs_monitor.reset();
   }
@@ -368,15 +380,7 @@ static void run(mysql_harness::PluginFuncEnv *env) {
   try {
     // restd: upstream waited here for the routing plugins that provided the
     // destinations; they are now configured directly in this section.
-    // restd: under the mutex, as stop() reads the failover monitor that this
-    // creates
-    bool initialized;
-    {
-      std::lock_guard<std::mutex> lock{g_mrds_module_mutex};
-      if (g_stop_requested) return;
-      initialized = g_mrs_configuration->init_runtime_configuration();
-    }
-    if (initialized) {
+    if (g_mrs_configuration->init_runtime_configuration()) {
       MrsModule *module;
       {
         std::lock_guard<std::mutex> lock{g_mrds_module_mutex};
@@ -409,9 +413,6 @@ static void stop(mysql_harness::PluginFuncEnv * /* env */) {
   if (g_mrs_configuration) g_mrs_configuration->service_monitor_->abort();
   std::lock_guard<std::mutex> lock{g_mrds_module_mutex};
   g_stop_requested = true;
-  // restd: first, so that nothing keeps waiting for a usable node
-  if (g_mrs_configuration && g_mrs_configuration->failover_monitor_)
-    g_mrs_configuration->failover_monitor_->stop();
   if (g_mrds_module) g_mrds_module->stop();
 }
 

@@ -76,6 +76,9 @@ class PluginConfig : public ::mysql_harness::BasePluginConfig,
   std::string get_default(std::string_view option) const override;
 
  private:
+  // failover_mode=galera: the monitor and the providers that read from it
+  void init_galera_failover();
+
   // TLS settings for the connections to the backend MySQL servers
   SslConfiguration destination_ssl_;
 

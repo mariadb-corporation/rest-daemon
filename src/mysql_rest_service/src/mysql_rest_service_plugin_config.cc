@@ -285,34 +285,35 @@ PluginConfig::PluginConfig(const ConfigSection *section,
       get_option(section, "developer_debug_port", StringOption{});
 }
 
+void PluginConfig::init_galera_failover() {
+  using collector::DestinationGalera;
+  using collector::GaleraMonitor;
+  const GaleraMonitor::Options options{failover_check_interval_,
+                                       failover_check_timeout_,
+                                       failover_failback_delay_};
+  const auto read_only =
+      parse_destinations("read_only_destinations", destinations_ro_);
+
+  // MrsModule starts and stops it
+  failover_monitor_ = std::make_shared<GaleraMonitor>(
+      parse_destinations("read_write_destinations", destinations_rw_),
+      read_only, options,
+      GaleraMonitor::session_probes(
+          {mysql_user_, mysql_user_password_, destination_ssl_},
+          options.check_timeout));
+  provider_rw_ = std::make_shared<DestinationGalera>(
+      failover_monitor_, DestinationGalera::Role::kReadWrite,
+      destination_ssl_);
+  // without read-only destinations the reads go to the writer as well
+  if (!read_only.empty())
+    provider_ro_ = std::make_shared<DestinationGalera>(
+        failover_monitor_, DestinationGalera::Role::kReadOnly,
+        destination_ssl_);
+}
+
 bool PluginConfig::init_runtime_configuration() {
   if (failover_mode_ == FailoverMode::kGalera) {
-    using collector::DestinationGalera;
-    using collector::GaleraMonitor;
-    GaleraMonitor::Options options;
-    options.check_interval = failover_check_interval_;
-    options.check_timeout = failover_check_timeout_;
-    options.failback_delay = failover_failback_delay_;
-    const auto read_only =
-        parse_destinations("read_only_destinations", destinations_ro_);
-
-    failover_monitor_ = std::make_shared<GaleraMonitor>(
-        parse_destinations("read_write_destinations", destinations_rw_),
-        read_only, options,
-        GaleraMonitor::session_probes(
-            {mysql_user_, mysql_user_password_, destination_ssl_},
-            options.check_timeout));
-    provider_rw_ = std::make_shared<DestinationGalera>(
-        failover_monitor_, DestinationGalera::Role::kReadWrite,
-        destination_ssl_);
-    // without read-only destinations the reads go to the writer as well
-    if (!read_only.empty())
-      provider_ro_ = std::make_shared<DestinationGalera>(
-          failover_monitor_, DestinationGalera::Role::kReadOnly,
-          destination_ssl_);
-    failover_monitor_->start();
-    log_system("Failover: following the Galera Cluster of %s",
-               destinations_rw_.c_str());
+    init_galera_failover();
   } else {
     provider_rw_ = create_destination("read_write_destinations",
                                       destinations_rw_, destination_ssl_);

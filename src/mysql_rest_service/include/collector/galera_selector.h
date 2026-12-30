@@ -105,22 +105,27 @@ class GaleraSelector {
     Node node;
     bool for_writes{false};
     bool for_reads{false};
-    bool polled{false};
-    GaleraNodeStatus status;
+    /// the last poll; none yet at startup
+    std::optional<GaleraNodeStatus> status;
+    /// why the node can't take statements, by its own status; empty: it can
+    std::string own_reason;
+    /// why the node isn't used: own_reason, or its cluster; empty: usable
+    std::string reason;
     /// what the log last said about the node; empty: usable
     std::string logged_reason;
-    bool writable{false};
-    Clock::time_point writable_since{};
+    /// since when the node can take writes; unset: it can't
+    std::optional<Clock::time_point> writable_since;
   };
 
   void choose(Clock::time_point now);
   std::string cluster_uuid() const;
   std::optional<size_t> choose_writer(Clock::time_point now) const;
+  void log_node_change(Entry *entry);
+  void log_writer_change(std::optional<size_t> writer, bool complete) const;
 
   std::vector<Entry> entries_;
   Clock::duration failback_delay_;
   std::optional<size_t> writer_;
-  bool no_writer_logged_{false};
   std::shared_ptr<const Snapshot> snapshot_{std::make_shared<Snapshot>()};
 };
 

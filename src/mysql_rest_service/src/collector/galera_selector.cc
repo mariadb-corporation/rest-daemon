@@ -64,8 +64,8 @@ std::vector<GaleraSelector::Node> GaleraSelector::nodes() const {
 void GaleraSelector::update(size_t index, const GaleraNodeStatus &status,
                             Clock::time_point now) {
   auto &entry = entries_.at(index);
-  entry.polled = true;
   entry.status = status;
+  entry.own_reason = status.unusable_reason();
   choose(now);
 }
 
@@ -74,15 +74,14 @@ void GaleraSelector::update(size_t index, const GaleraNodeStatus &status,
 std::string GaleraSelector::cluster_uuid() const {
   std::map<std::string, size_t> votes;
   for (const auto &e : entries_) {
-    if (e.polled && e.status.unusable_reason().empty())
-      ++votes[e.status.cluster_uuid];
+    if (e.status && e.own_reason.empty()) ++votes[e.status->cluster_uuid];
   }
   std::string result;
   size_t most{0};
   for (const auto &e : entries_) {
-    const auto it = votes.find(e.status.cluster_uuid);
-    if (!e.polled || it == votes.end()) continue;
-    if (it->second > most) {
+    if (!e.status) continue;
+    const auto it = votes.find(e.status->cluster_uuid);
+    if (it != votes.end() && it->second > most) {
       most = it->second;
       result = it->first;
     }
@@ -92,27 +91,59 @@ std::string GaleraSelector::cluster_uuid() const {
 
 std::optional<size_t> GaleraSelector::choose_writer(
     Clock::time_point now) const {
+  if (writer_ && entries_[*writer_].writable_since) {
+    // the writer is fine: only a node before it that has been back for long
+    // enough takes over, so that a flapping node doesn't move the writes
+    for (size_t i = 0; i < *writer_; ++i) {
+      const auto &e = entries_[i];
+      if (e.for_writes && e.writable_since &&
+          now - *e.writable_since >= failback_delay_)
+        return i;
+    }
+    return writer_;
+  }
+
   // the first writable node, but none behind a node that wasn't polled yet:
   // at startup the answer of a later node must not come first
-  std::optional<size_t> first;
-  for (size_t i = 0; i < entries_.size() && !first; ++i) {
+  for (size_t i = 0; i < entries_.size(); ++i) {
     const auto &e = entries_[i];
     if (!e.for_writes) continue;
-    if (!e.polled) break;
-    if (e.writable) first = i;
+    if (!e.status) break;
+    if (e.writable_since) return i;
   }
+  return {};
+}
 
-  if (!writer_ || !entries_[*writer_].writable) return first;
+void GaleraSelector::log_node_change(Entry *entry) {
+  // a node that doesn't answer is reported once, not for each of the errors
+  // the attempts end with
+  const std::string logged =
+      entry->status->reachable ? entry->reason : "unreachable";
+  if (logged == entry->logged_reason) return;
 
-  // the writer is fine: only a node before it that has been back for long
-  // enough takes over, so that a flapping node doesn't move the writes
-  for (size_t i = 0; i < *writer_; ++i) {
-    const auto &e = entries_[i];
-    if (e.for_writes && e.writable &&
-        now - e.writable_since >= failback_delay_)
-      return i;
+  if (entry->reason.empty()) {
+    log_info("Failover: node %s is usable again", entry->node.str().c_str());
+  } else {
+    log_warning("Failover: node %s is not used: %s", entry->node.str().c_str(),
+                entry->reason.c_str());
   }
-  return writer_;
+  entry->logged_reason = logged;
+}
+
+void GaleraSelector::log_writer_change(std::optional<size_t> writer,
+                                       bool complete) const {
+  if (!writer) {
+    // once, when the writer is lost or the first round of polls found none
+    if (complete && (snapshot_->writer || !snapshot_->complete))
+      log_error("Failover: no node can take writes");
+  } else if (!writer_) {
+    log_system("Failover: writes go to %s",
+               entries_[*writer].node.str().c_str());
+  } else if (writer != writer_) {
+    log_system("Failover: writes move from %s to %s",
+               entries_[*writer_].node.str().c_str(),
+               entries_[*writer].node.str().c_str());
+  }
 }
 
 void GaleraSelector::choose(Clock::time_point now) {
@@ -123,56 +154,30 @@ void GaleraSelector::choose(Clock::time_point now) {
   std::vector<Node> synced_readers;
   std::vector<Node> donor_readers;
   for (auto &e : entries_) {
-    if (!e.polled) {
+    if (!e.status) {
       snapshot->complete = false;
       continue;
     }
-    auto reason = e.status.unusable_reason();
-    if (reason.empty() && e.status.cluster_uuid != uuid)
-      reason = "it belongs to another cluster (" + e.status.cluster_uuid +
-               ", the others: " + uuid + ")";
+    e.reason = e.own_reason;
+    if (e.reason.empty() && e.status->cluster_uuid != uuid)
+      e.reason = "it belongs to another cluster (" + e.status->cluster_uuid +
+                 ", the others: " + uuid + ")";
+    log_node_change(&e);
 
-    // a node that doesn't answer is reported once, not for each of the
-    // errors the attempts end with
-    const std::string logged = e.status.reachable ? reason : "unreachable";
-    if (logged != e.logged_reason) {
-      if (reason.empty()) {
-        log_info("Failover: node %s is usable again", e.node.str().c_str());
-      } else {
-        log_warning("Failover: node %s is not used: %s", e.node.str().c_str(),
-                    reason.c_str());
-      }
-      e.logged_reason = logged;
+    const bool usable = e.reason.empty();
+    if (!usable || e.status->read_only) {
+      e.writable_since.reset();
+    } else if (!e.writable_since) {
+      e.writable_since = now;
     }
 
-    const bool usable = reason.empty();
-    const bool writable = usable && !e.status.read_only;
-    if (writable && !e.writable) e.writable_since = now;
-    e.writable = writable;
-
     if (usable && e.for_reads)
-      (e.status.synced() ? synced_readers : donor_readers).push_back(e.node);
+      (e.status->synced() ? synced_readers : donor_readers).push_back(e.node);
   }
 
   const auto writer = choose_writer(now);
-  if (!writer && snapshot->complete && !no_writer_logged_) {
-    log_error("Failover: no node can take writes");
-    no_writer_logged_ = true;
-  }
-  if (writer != writer_) {
-    if (!writer) {
-      // reported above, once every node has been polled
-    } else if (!writer_) {
-      log_system("Failover: writes go to %s",
-                 entries_[*writer].node.str().c_str());
-    } else {
-      log_system("Failover: writes move from %s to %s",
-                 entries_[*writer_].node.str().c_str(),
-                 entries_[*writer].node.str().c_str());
-    }
-    writer_ = writer;
-    if (writer_) no_writer_logged_ = false;
-  }
+  log_writer_change(writer, snapshot->complete);
+  writer_ = writer;
   if (writer_) snapshot->writer = entries_[*writer_].node;
 
   // a node that isn't Synced can be far behind: only when nothing else is left

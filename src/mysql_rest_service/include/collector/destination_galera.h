@@ -20,6 +20,7 @@
 
 #include <atomic>
 #include <memory>
+#include <vector>
 
 #include "collector/destination_provider.h"
 #include "collector/galera_monitor.h"
@@ -39,11 +40,7 @@ class DestinationGalera : public DestinationProvider {
                     const SslConfiguration &ssl)
       : monitor_{std::move(monitor)}, role_{role}, ssl_{ssl} {}
 
-  /**
-   * kNoWait waits too while the nodes are polled for the first time; after
-   * that it returns at once. The other modes wait up to the monitor's
-   * max_wait() for a node to become usable.
-   */
+  /// With a wait mode: up to the monitor's max_wait() for a usable node.
   std::optional<Node> get_node(const WaitingOp wait) override;
   /// whether a connection to the node may still be used
   bool is_node_supported(const Node &node) override;
@@ -51,6 +48,9 @@ class DestinationGalera : public DestinationProvider {
   bool is_dynamic() const override { return true; }
 
  private:
+  /// The nodes of this role: the readers; without one, and for writes, the
+  /// writer.
+  std::vector<Node> candidates(const GaleraMonitor::Snapshot &snapshot) const;
   std::optional<Node> pick(const GaleraMonitor::Snapshot &snapshot);
 
   const std::shared_ptr<GaleraMonitor> monitor_;

@@ -152,7 +152,7 @@ void GaleraMonitor::start() {
   std::lock_guard lock{mutex_};
   if (stopped_ || !threads_.empty()) return;
   for (size_t i = 0; i < nodes_.size(); ++i)
-    threads_.emplace_back(&GaleraMonitor::run, this, i, probes_[i].get());
+    threads_.emplace_back(&GaleraMonitor::run, this, i);
 }
 
 void GaleraMonitor::stop() {
@@ -167,13 +167,18 @@ void GaleraMonitor::stop() {
   for (auto &thread : threads) thread.join();
 }
 
-void GaleraMonitor::run(size_t index, GaleraNodeProbe *probe) {
+void GaleraMonitor::reset() {
+  std::lock_guard lock{mutex_};
+  if (threads_.empty()) stopped_ = false;
+}
+
+void GaleraMonitor::run(size_t index) {
   my_thread_self_setname("Failover check");
   std::unique_lock lock{mutex_};
   while (!stopped_) {
     check_requested_[index] = false;
     lock.unlock();
-    const auto status = probe->check();  // up to the check timeout
+    const auto status = probes_[index]->check();  // up to the check timeout
     lock.lock();
     if (stopped_) break;
 

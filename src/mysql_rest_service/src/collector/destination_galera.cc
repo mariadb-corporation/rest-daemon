@@ -21,41 +21,33 @@
 
 namespace collector {
 
+std::vector<DestinationGalera::Node> DestinationGalera::candidates(
+    const GaleraMonitor::Snapshot &snapshot) const {
+  if (role_ == Role::kReadOnly && !snapshot.readers.empty())
+    return snapshot.readers;
+  if (snapshot.writer) return {*snapshot.writer};
+  return {};
+}
+
 std::optional<DestinationGalera::Node> DestinationGalera::pick(
     const GaleraMonitor::Snapshot &snapshot) {
-  if (role_ == Role::kReadOnly && !snapshot.readers.empty()) {
-    const auto index = next_reader_.fetch_add(1, std::memory_order_relaxed) %
-                       snapshot.readers.size();
-    return snapshot.readers[index];
-  }
-  return snapshot.writer;
+  const auto nodes = candidates(snapshot);
+  if (nodes.empty()) return {};
+  if (nodes.size() == 1) return nodes.front();
+  return nodes[next_reader_.fetch_add(1, std::memory_order_relaxed) %
+               nodes.size()];
 }
 
 std::optional<DestinationGalera::Node> DestinationGalera::get_node(
     const WaitingOp wait) {
-  auto snapshot = monitor_->snapshot();
-  auto node = pick(*snapshot);
-  if (node) return node;
-
-  // there is a node for this role when there is a writer, or for reads a
-  // reader; without waiting, the end of the first round of polls is enough
-  if (wait == kNoWait && snapshot->complete) return {};
-  const bool reads = role_ == Role::kReadOnly;
-  const bool first_round_only = wait == kNoWait;
-  snapshot = monitor_->wait_for([reads, first_round_only](const auto &s) {
-    return s.writer.has_value() || (reads && !s.readers.empty()) ||
-           (first_round_only && s.complete);
-  });
-  return pick(*snapshot);
+  if (wait == kNoWait) return pick(*monitor_->snapshot());
+  return pick(*monitor_->wait_for(
+      [this](const auto &snapshot) { return !candidates(snapshot).empty(); }));
 }
 
 bool DestinationGalera::is_node_supported(const Node &node) {
-  const auto snapshot = monitor_->snapshot();
-  if (role_ == Role::kReadOnly && !snapshot->readers.empty()) {
-    return std::find(snapshot->readers.begin(), snapshot->readers.end(),
-                     node) != snapshot->readers.end();
-  }
-  return snapshot->writer == node;
+  const auto nodes = candidates(*monitor_->snapshot());
+  return std::find(nodes.begin(), nodes.end(), node) != nodes.end();
 }
 
 }  // namespace collector

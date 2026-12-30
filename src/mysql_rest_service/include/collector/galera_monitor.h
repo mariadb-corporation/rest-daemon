@@ -59,11 +59,11 @@ class GaleraMonitor {
 
   struct Options {
     /// time between two polls of a node
-    std::chrono::milliseconds check_interval{std::chrono::seconds{1}};
+    std::chrono::milliseconds check_interval;
     /// connect and read timeout of a poll (the client library takes seconds)
-    std::chrono::seconds check_timeout{2};
+    std::chrono::seconds check_timeout;
     /// how long a returning node must be usable before it takes the writes
-    std::chrono::milliseconds failback_delay{std::chrono::seconds{30}};
+    std::chrono::milliseconds failback_delay;
   };
 
   /// The account and TLS settings the polls connect with.
@@ -82,9 +82,12 @@ class GaleraMonitor {
   static ProbeFactory session_probes(const Account &account,
                                      std::chrono::seconds check_timeout);
 
+  /// Starts the polls, unless stop() came first.
   void start();
   /// Ends the polls and every wait_for(); the last snapshot stays readable.
   void stop();
+  /// After stop(): start() works again.
+  void reset();
 
   std::shared_ptr<const Snapshot> snapshot() const;
 
@@ -102,7 +105,7 @@ class GaleraMonitor {
   void check_now(const Node &node);
 
  private:
-  void run(size_t index, GaleraNodeProbe *probe);
+  void run(size_t index);
 
   const Options options_;
   mutable std::mutex mutex_;

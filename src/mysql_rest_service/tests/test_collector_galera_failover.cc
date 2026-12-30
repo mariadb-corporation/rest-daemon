@@ -358,12 +358,36 @@ class GaleraMonitorTest : public Test {
   std::unique_ptr<DestinationGalera> ro_;
 };
 
-// the first requests arrive before the first polls have answered
-TEST_F(GaleraMonitorTest, the_first_request_waits_for_the_first_polls) {
+TEST_F(GaleraMonitorTest, writes_go_to_the_writer) {
   make();
-  sut_->start();
+  start();
   EXPECT_EQ(kNode1, rw_->get_node(DestinationProvider::kNoWait));
   EXPECT_TRUE(rw_->is_dynamic());
+}
+
+// before the first polls have answered there is no node, and no waiting for
+// one unless asked for
+TEST_F(GaleraMonitorTest, no_node_before_the_monitor_runs) {
+  make();
+  EXPECT_FALSE(rw_->get_node(DestinationProvider::kNoWait));
+  sut_->start();
+  EXPECT_EQ(kNode1, rw_->get_node(DestinationProvider::kWaitUntilAvaiable));
+}
+
+// the debug control of the daemon stops and starts the service again
+TEST_F(GaleraMonitorTest, starts_again_after_a_reset) {
+  make();
+  start();
+  sut_->stop();
+  sut_->start();  // stopped: stays so
+  cluster_.set(kNode1, down());
+  EXPECT_EQ(kNode1, rw_->get_node(DestinationProvider::kWaitUntilAvaiable));
+
+  sut_->reset();
+  sut_->start();
+  EXPECT_EQ(kNode2,
+            sut_->wait_for([](const auto &s) { return s.writer == kNode2; })
+                ->writer);
 }
 
 TEST_F(GaleraMonitorTest, reads_take_the_readers_in_turn) {
@@ -430,7 +454,7 @@ TEST_F(GaleraMonitorTest, a_waiting_request_gets_the_node_that_comes_back) {
 // a request that failed on a node has it polled at once, not at its turn
 TEST_F(GaleraMonitorTest, check_now_polls_at_once) {
   make(1h);
-  sut_->start();
+  start();
   ASSERT_EQ(kNode1, rw_->get_node(DestinationProvider::kNoWait));
   ASSERT_EQ(1, cluster_.polls(kNode1));
 
