@@ -712,16 +712,37 @@ planned.
   open point "unverified on MariaDB" of those repositories. The wire format stays:
   a string in `_metadata.gtid`, the same string back in `$asof`.
 
-### MariaDB's side (to confirm in M7.0)
+### MariaDB's side (seen in M7.0 on MariaDB 11.8, `tests/replication/`)
 - A GTID is `domain-server-sequence`; a position is one GTID per domain. Within a
-  domain the sequence orders the transactions (`gtid_strict_mode`).
-- The session's last write: `@@last_gtid`. Asked for with each answer through
-  `session_track_system_variables` if the server tracks it; with a statement after the
-  write otherwise.
-- Waiting on a replica: `MASTER_GTID_WAIT(gtid, timeout)`, 0 or -1 (timeout).
-- What a node has: `@@gtid_current_pos` (`gtid_slave_pos` and `gtid_binlog_pos` merged).
-- Needs the binary log on the primary; without it there is no GTID and the answers
-  carry none, as today.
+  domain the sequence alone orders: `MASTER_GTID_WAIT('0-9-2')` is true on a node at
+  `0-1-5`, and after a promotion the new primary goes on at `0-2-8` after `0-1-7`.
+- The session's last write is `@@last_gtid`, and `session_track_system_variables`
+  takes `last_gtid`: the answer of a write can carry it without a statement more.
+- `MASTER_GTID_WAIT(gtid, timeout)` on a replica: 0 when it is there, -1 at the
+  timeout, also for a replica that applies late (`MASTER_DELAY`); -1 at once with
+  timeout 0. Garbage is error 1941.
+- **On the primary it is -1 for the primary's own writes**: it looks at
+  `gtid_slave_pos`, which a primary doesn't move. A promoted replica has both
+  (`gtid_slave_pos=0-1-7`, `gtid_binlog_pos=0-2-8`). `@@gtid_current_pos` is right on
+  every node. So: on the writer no wait, on any node "is it there" by comparing with
+  `@@gtid_current_pos`.
+- What an account without privileges sees: `@@read_only`, the three positions, and
+  the status `Slave_running` (ON: both threads run and the primary is connected) and
+  `Slaves_running` (the count of configured, started replications). `SHOW REPLICA
+  STATUS` and `information_schema.SLAVE_STATUS` need `REPLICA MONITOR`: no
+  `Seconds_Behind_Master` for the daemon's accounts.
+  - replica, fine: `read_only=1 Slave_running=ON Slaves_running=1`
+  - replica, stopped or broken: `Slave_running=OFF Slaves_running=0`
+  - replica, its primary gone: `Slave_running=OFF Slaves_running=1`
+  - primary: `read_only=0 Slaves_running=0`, `Slaves_connected` counts its replicas
+- A write on a replica is 1290 for an account without `READ_ONLY ADMIN`; root writes
+  there, and breaks the replica.
+- **An old primary that comes back is a second primary** (`read_only=0`, at its old
+  position) until someone makes it a replica. It is the first in the configured order
+  as often as not: the order must not decide.
+- Galera without the binary log (the test cluster) has no GTIDs: `last_gtid` is empty,
+  `MASTER_GTID_WAIT` is -1. Answers carry no GTID there, and `$asof` isn't needed
+  (M6.3).
 
 ### Design
 - **GTIDs:** a MariaDB `Gtid` and position next to the MySQL classes of `gtid.h`, which
@@ -729,10 +750,17 @@ planned.
   "Is it there" is a comparison, a wait is `MASTER_GTID_WAIT`.
 - **Monitor:** the poll threads, the snapshot and the provider of Milestone 6 stay; what
   a poll asks and how a node is chosen is the mode's. Galera: as it is. Replication:
-  - writer: the node that is no replica and not read-only. Two of them: the first in
-    the configured order, and an error in the log. None: no writes.
-  - readers: the replicas whose threads run and that are not behind by more than
-    `failover_max_replica_lag`; the primary when there is none.
+  - writer: the node that is not read-only and replicates from nobody. It stays the
+    writer while it is one: a second such node (an old primary that came back) is
+    named in the log as an error and not used. With no writer yet and several
+    candidates: the one with the most replicas connected, then the highest position,
+    then the configured order. None: no writes.
+  - readers: the replicas that replicate (`Slave_running`) and are not behind by more
+    than `failover_max_replica_lag`; when there is none, every replica that answers
+    (their primary is gone: old data is what there is), then the primary.
+  - lag: the daemon's accounts can't read `Seconds_Behind_Master`. The monitor polls
+    the writer's position anyway: a replica is behind by the age of the newest of
+    those positions it has reached, to the poll interval's precision.
   - The daemon follows a promotion, it doesn't make one: that is the job of whoever
     runs the servers (MaxScale, a script, a person).
 - **Reads after writes:** `$asof` (Milestone 4). Without it a read from a replica may
@@ -750,9 +778,9 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
 `failover_discover_nodes` are Galera's and refused with `replication`.
 
 ### Phases, each on a branch of its own
-- **M7.0 spike:** a primary with two replicas in Docker (`tests/replication/`), and
-  what the statements above answer: on the primary, on a replica, on a lagging and a
-  stopped replica, after a promotion, and on a Galera node.
+- **M7.0 spike (done):** a primary with two replicas in Docker (`tests/replication/
+  cluster.sh`: up, down, status, sql, kill, promote, delay, replication stop/start), and
+  what the statements above answer.
 - **M4.1 GTIDs of MariaDB:** the types, `_metadata.gtid` in the answers of writes.
 - **M4.2 `$asof`:** the wait, the per-node positions, the move to the writer on a
   timeout; the 400 goes.

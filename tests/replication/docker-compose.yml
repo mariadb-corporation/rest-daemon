@@ -1,0 +1,63 @@
+# Copyright (c) 2026, MariaDB plc.
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; version 2 of the License.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1335 USA
+
+# A primary with two asynchronous replicas for the failover tests (PLAN.md,
+# Milestones 4 and 7), driven by cluster.sh. The servers listen on
+# 127.0.0.1:13311..13313; inside the network they are db1..db3. `client` is
+# a container on the same network to run statements from.
+name: restd-replication
+
+x-node: &node
+  image: ${MARIADB_IMAGE:-mariadb:11.8}
+  env_file: .env
+  networks: [replication]
+
+services:
+  db1:
+    <<: *node
+    hostname: db1
+    command: [--server_id=1, --log_bin=binlog, --log_slave_updates=ON,
+              --gtid_strict_mode=ON, --binlog_format=ROW,
+              --innodb_buffer_pool_size=128M]
+    ports: ["127.0.0.1:13311:3306"]
+    volumes: [data1:/var/lib/mysql]
+  db2:
+    <<: *node
+    hostname: db2
+    command: [--server_id=2, --log_bin=binlog, --log_slave_updates=ON,
+              --gtid_strict_mode=ON, --binlog_format=ROW,
+              --innodb_buffer_pool_size=128M]
+    ports: ["127.0.0.1:13312:3306"]
+    volumes: [data2:/var/lib/mysql]
+  db3:
+    <<: *node
+    hostname: db3
+    command: [--server_id=3, --log_bin=binlog, --log_slave_updates=ON,
+              --gtid_strict_mode=ON, --binlog_format=ROW,
+              --innodb_buffer_pool_size=128M]
+    ports: ["127.0.0.1:13313:3306"]
+    volumes: [data3:/var/lib/mysql]
+  client:
+    <<: *node
+    entrypoint: [sleep, infinity]
+    init: true
+
+networks:
+  replication:
+
+volumes:
+  data1:
+  data2:
+  data3:
