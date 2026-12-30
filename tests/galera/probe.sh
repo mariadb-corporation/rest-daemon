@@ -37,8 +37,9 @@ state="SELECT CONCAT(GROUP_CONCAT(VARIABLE_VALUE ORDER BY FIELD(VARIABLE_NAME,
    'wsrep_cluster_size')"
 write="INSERT INTO probe.t (node) VALUES (@@hostname)"
 # --force: after an error the rest of the statements still runs
+# $limit: empty, or a `timeout` that ends a client the node doesn't answer
 client() {
-  mariadb -h "$1" -uroot -p"$MARIADB_ROOT_PASSWORD" -N -B --force \
+  $limit mariadb -h "$1" -uroot -p"$MARIADB_ROOT_PASSWORD" -N -B --force \
     --connect-timeout=3 "${@:2}" 2>&1
 }
 now_ms() { local us=${EPOCHREALTIME/[.,]/}; echo $((us / 1000)); }
@@ -56,24 +57,39 @@ for node in galera1 galera2 galera3; do
   # one connection kept open: statements are fed to it over time
   (
     coproc C { client "$node" --unbuffered; }
+    seq=0
     while [ $SECONDS -lt $end ]; do
       t0=$(now_ms)
-      echo "$state; $write; SELECT 'done';" >&"${C[1]}" 2>/dev/null ||
+      # each batch ends with its own number, so that an answer arriving after
+      # the 20 s isn't taken for the answer to a later batch
+      seq=$((seq + 1))
+      echo "$state; $write; SELECT 'done $seq';" >&"${C[1]}" 2>/dev/null ||
         { report "$node" kept "$t0" "the client exited"; break; }
-      out=
+      out= answered=
       while IFS= read -r -t 20 line <&"${C[0]}"; do
-        [ "$line" = done ] && break
-        out+="$line "
+        case $line in
+          "done $seq") answered=1; break ;;
+          "done "*) out= ;; # the late end of an earlier batch
+          *) out+="$line " ;;
+        esac
       done
-      report "$node" kept "$t0" "${out:-no answer in 20 s}"
+      [ -n "$answered" ] || out+="(no answer in 20 s, or the client exited)"
+      report "$node" kept "$t0" "$out"
       sleep 0.5
     done
+    # a client still waiting for a frozen node must not outlive the probe
+    kill "${C_PID:-}" 2>/dev/null
   ) &
   # a new connection (and a new client process) for every probe
   (
+    # the client has no read timeout: a node frozen or cut off after the
+    # connect would hold this probe, and the script, for good
+    limit="timeout 20"
     while [ $SECONDS -lt $end ]; do
       t0=$(now_ms)
-      report "$node" new "$t0" "$(client "$node" -e "$state; $write")"
+      out=$(client "$node" -e "$state; $write")
+      [ $? -ne 124 ] || out+="(no answer in 20 s)"
+      report "$node" new "$t0" "$out"
       sleep 0.5
     done
   ) &

@@ -16,7 +16,8 @@
 
 # Drives the three-node Galera Cluster of docker-compose.yml.
 #
-#   cluster.sh up              start the cluster (a new one if none exists)
+#   cluster.sh up              start a new cluster, or the stopped nodes of a
+#                              running one (after all nodes stopped: down, up)
 #   cluster.sh down            stop it and delete its data
 #   cluster.sh status          the wsrep state of each node
 #   cluster.sh sql <n> <sql>   run a statement on node <n> (1..3) as root
@@ -26,6 +27,7 @@
 #
 # The root password is random, written to .env (not in git) on the first `up`.
 set -euo pipefail
+self=$(basename "$0")
 cd "$(dirname "$0")"
 
 compose() { docker compose "$@"; }
@@ -46,13 +48,14 @@ status_sql() {
     FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME IN ($2)"
 }
 
-wait_synced() { # <host> <cluster size>
+wait_synced() { # <host> <least cluster size>
   in_client 'for _ in $(seq 120); do
-      [ "$(mariadb -h "$0" -uroot -p"$MARIADB_ROOT_PASSWORD" \
-        --connect-timeout=3 -N -B -e "$2" 2>/dev/null)" = "$1 Synced" ] && exit
+      out=$(mariadb -h "$0" -uroot -p"$MARIADB_ROOT_PASSWORD" \
+        --connect-timeout=3 -N -B -e "$2" 2>/dev/null) || out=
+      [ "${out#* }" = Synced ] && [ "${out%% *}" -ge "$1" ] && exit
       sleep 1
     done
-    echo "$0 did not reach Synced in a cluster of $1" >&2
+    echo "$0 did not reach Synced in a cluster of at least $1" >&2
     exit 1' "$1" "$2" "$(status_sql VARIABLE_VALUE \
     "'wsrep_cluster_size', 'wsrep_local_state_comment'")"
 }
@@ -78,7 +81,7 @@ case "${1:-}" in
       sql_on "$(node $n)" "$(status_sql \
         "CONCAT(VARIABLE_NAME, '=', VARIABLE_VALUE)" \
         "'wsrep_cluster_status', 'wsrep_ready', 'wsrep_local_state_comment',
-         'wsrep_cluster_size', 'wsrep_connected'")" 2>&1 | tail -1
+         'wsrep_cluster_size', 'wsrep_connected'")" 2>&1 | tail -1 || true
     done
     ;;
   sql)
@@ -100,7 +103,7 @@ case "${1:-}" in
     compose up -d "$(node "$2")"
     ;;
   *)
-    sed -n '/^# Drives/,/^# The root/p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '/^# Drives/,/^# The root/p' "$self" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac
