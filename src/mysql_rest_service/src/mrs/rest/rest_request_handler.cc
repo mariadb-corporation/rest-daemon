@@ -33,6 +33,8 @@
 
 #include "mysqld_error.h"
 
+#include "collector/counted_mysql_session.h"
+#include "collector/destination_provider.h"
 #include "mrs/authentication/www_authentication_handler.h"
 #include "mrs/router_observation_entities.h"
 
@@ -58,35 +60,39 @@ bool _match_glob(const std::string &pat, size_t ppos, const std::string &str,
     char sc = str[spos];
     char pc = pat[ppos];
     switch (pc) {
-      case '*':
-        // skip multiple consecutive *
-        while (ppos < pend && pat[ppos + 1] == '*') ++ppos;
+    case '*':
+      // skip multiple consecutive *
+      while (ppos < pend && pat[ppos + 1] == '*')
+        ++ppos;
 
-        // match * by trying every substring of str with the rest of the pattern
-        for (size_t sp = spos; sp <= send; ++sp) {
-          // if something matched, we're fine
-          if (_match_glob(pat, ppos + 1, str, sp)) return true;
-        }
-        // if there were no matches, then give up
+      // match * by trying every substring of str with the rest of the pattern
+      for (size_t sp = spos; sp <= send; ++sp) {
+        // if something matched, we're fine
+        if (_match_glob(pat, ppos + 1, str, sp))
+          return true;
+      }
+      // if there were no matches, then give up
+      return false;
+    case '\\':
+      ++ppos;
+      if (ppos >= pend) // can't have an escape at the end of the pattern
+        throw std::logic_error("Invalid pattern " + pat);
+      pc = pat[ppos];
+      if (sc != pc)
         return false;
-      case '\\':
-        ++ppos;
-        if (ppos >= pend)  // can't have an escape at the end of the pattern
-          throw std::logic_error("Invalid pattern " + pat);
-        pc = pat[ppos];
-        if (sc != pc) return false;
-        ++ppos;
-        ++spos;
-        break;
-      case '?':
-        ++ppos;
-        ++spos;
-        break;
-      default:
-        if (sc != pc) return false;
-        ++ppos;
-        ++spos;
-        break;
+      ++ppos;
+      ++spos;
+      break;
+    case '?':
+      ++ppos;
+      ++spos;
+      break;
+    default:
+      if (sc != pc)
+        return false;
+      ++ppos;
+      ++spos;
+      break;
     }
   }
   return ppos == pend && spos == send;
@@ -104,7 +110,7 @@ bool match_glob(const std::string &pattern, const std::string &s) {
   return _match_glob(pattern, 0, s, 0);
 }
 
-}  // namespace
+} // namespace
 
 using RestError = mrs::interface::RestError;
 using ETagMismatch = mrs::interface::ETagMismatch;
@@ -152,7 +158,8 @@ uint32_t do_privilege_check(
     // restd: a service role's privileges apply to its service only
     // (AuthPrivilege::service_id); a global role's apply wherever the paths
     // match
-    if (p.service_id.has_value() && *p.service_id != service_id) continue;
+    if (p.service_id.has_value() && *p.service_id != service_id)
+      continue;
 
     // restd: schema-4 privileges only (paths); upstream also matched the
     // schema-2/3 ones by id, hence the schema and object id parameters,
@@ -180,23 +187,24 @@ uint32_t get_access_right_from_http_method(const uint32_t method) {
   using Op = mrs::database::entry::Operation::Values;
 
   switch (method) {
-    case HttpMethod::Get:
-      return Op::valueRead;
-    case HttpMethod::Post:
-      return Op::valueCreate;
-    case HttpMethod::Put:
-      return Op::valueUpdate;
-    case HttpMethod::Delete:
-      return Op::valueDelete;
+  case HttpMethod::Get:
+    return Op::valueRead;
+  case HttpMethod::Post:
+    return Op::valueCreate;
+  case HttpMethod::Put:
+    return Op::valueUpdate;
+  case HttpMethod::Delete:
+    return Op::valueDelete;
   }
 
   return 0;
 }
 
-static const char *get_content_type(
-    const Handler::HttpResult::Type type,
-    const std::optional<std::string> &type_text) {
-  if (type_text) return type_text.value().c_str();
+static const char *
+get_content_type(const Handler::HttpResult::Type type,
+                 const std::optional<std::string> &type_text) {
+  if (type_text)
+    return type_text.value().c_str();
 
   return helper::get_mime_name(type);
 }
@@ -280,8 +288,10 @@ void RestRequestHandler::trace_http(const char *type,
                                     const std::string &path,
                                     const HttpHeaders &headers,
                                     HttpBuffer &buffer) const {
-  if (!may_log_requests_) return;
-  if (!options.header_) return;
+  if (!may_log_requests_)
+    return;
+  if (!options.header_)
+    return;
 
   logger_.info([&]() {
     return std::string("HTTP ")
@@ -291,7 +301,7 @@ void RestRequestHandler::trace_http(const char *type,
   });
 
   logger_.info([&]() {
-    return std::string("HTTP ")  //
+    return std::string("HTTP ") //
         .append(type)
         .append(" path: ")
         .append(path);
@@ -324,7 +334,7 @@ void RestRequestHandler::trace_http(const char *type,
         buffer.get().find("password") != std::string::npos;
     auto data = buffer.copy(in_len);
     logger_.info([&]() {
-      return std::string("HTTP ")  //
+      return std::string("HTTP ") //
           .append(type)
           .append(" body: ")
           .append(has_token ? mask_password(buffer.get()) : buffer.get());
@@ -332,8 +342,9 @@ void RestRequestHandler::trace_http(const char *type,
   }
 }
 
-Handler::HttpResult RestRequestHandler::handle_request_impl(
-    RestHandler *handler, RequestContext &ctxt) {
+Handler::HttpResult
+RestRequestHandler::handle_request_impl(RestHandler *handler,
+                                        RequestContext &ctxt) {
   // Debug handlers do not have auth_manager.
   if (auth_manager_) {
     ctxt.sql_session_cache = auth_manager_->get_cache()->get_empty(
@@ -361,23 +372,23 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
   auto &oh = ctxt.request->get_output_headers();
 
   switch (ctxt.request->get_method()) {
-    case HttpMethod::Options:
-      Counter<kEntityCounterHttpRequestOptions>::increment();
-      break;
-    case HttpMethod::Get:
-      Counter<kEntityCounterHttpRequestGet>::increment();
-      break;
-    case HttpMethod::Post:
-      Counter<kEntityCounterHttpRequestPost>::increment();
-      break;
-    case HttpMethod::Put:
-      Counter<kEntityCounterHttpRequestPut>::increment();
-      break;
-    case HttpMethod::Delete:
-      Counter<kEntityCounterHttpRequestDelete>::increment();
-      break;
-    default:
-      break;
+  case HttpMethod::Options:
+    Counter<kEntityCounterHttpRequestOptions>::increment();
+    break;
+  case HttpMethod::Get:
+    Counter<kEntityCounterHttpRequestGet>::increment();
+    break;
+  case HttpMethod::Post:
+    Counter<kEntityCounterHttpRequestPost>::increment();
+    break;
+  case HttpMethod::Put:
+    Counter<kEntityCounterHttpRequestPut>::increment();
+    break;
+  case HttpMethod::Delete:
+    Counter<kEntityCounterHttpRequestDelete>::increment();
+    break;
+  default:
+    break;
   }
 
   trace_http("Request", options.debug.http.request, method,
@@ -402,15 +413,15 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
     auto &ao = handler->get_options().allowed_origins;
 
     switch (ao.type) {
-      case AO::AllowAll:
+    case AO::AllowAll:
+      oh.add("Access-Control-Allow-Origin", origin);
+      break;
+    case AO::AllowSpecified:
+      if (mysql_harness::utility::container::has(ao.allowed_origins, origin))
         oh.add("Access-Control-Allow-Origin", origin);
-        break;
-      case AO::AllowSpecified:
-        if (mysql_harness::utility::container::has(ao.allowed_origins, origin))
-          oh.add("Access-Control-Allow-Origin", origin);
-        break;
-      case AO::AllowNone:
-        break;
+      break;
+    case AO::AllowNone:
+      break;
     }
   }
 
@@ -517,28 +528,28 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
   });
 
   switch (method) {
-    case HttpMethod::Get:
-      return handler->handle_get(&ctxt);
-      break;
+  case HttpMethod::Get:
+    return handler->handle_get(&ctxt);
+    break;
 
-    case HttpMethod::Post: {
-      auto &input_buffer = ctxt.request->get_input_buffer();
-      auto size = input_buffer.length();
-      return handler->handle_post(&ctxt, input_buffer.pop_front(size));
-    } break;
+  case HttpMethod::Post: {
+    auto &input_buffer = ctxt.request->get_input_buffer();
+    auto size = input_buffer.length();
+    return handler->handle_post(&ctxt, input_buffer.pop_front(size));
+  } break;
 
-    case HttpMethod::Delete:
-      return handler->handle_delete(&ctxt);
-      break;
+  case HttpMethod::Delete:
+    return handler->handle_delete(&ctxt);
+    break;
 
-    case HttpMethod::Put: {
-      auto response = handler->handle_put(&ctxt);
-      return response;
-      break;
-    }
+  case HttpMethod::Put: {
+    auto response = handler->handle_put(&ctxt);
+    return response;
+    break;
+  }
 
-    default:
-      throw http::Error{HttpStatusCode::MethodNotAllowed};
+  default:
+    throw http::Error{HttpStatusCode::MethodNotAllowed};
   }
 }
 
@@ -555,7 +566,8 @@ void RestRequestHandler::handle_request(::http::base::Request &req) {
   }
 
   request_ctxt.max_response_body_size =
-      HttpServerComponent::get_instance().get_effective_max_response_body_size();
+      HttpServerComponent::get_instance()
+          .get_effective_max_response_body_size();
 
   try {
     auto result = handle_request_impl(handler.get(), request_ctxt);
@@ -579,7 +591,8 @@ void RestRequestHandler::handle_request(::http::base::Request &req) {
     send_reply(req, result.status,
                HttpStatusCode::get_default_status_text(result.status), b);
   } catch (const http::ErrorChangeResponse &e) {
-    if (handler->get_options().debug.log_exceptions) trace_error(e);
+    if (handler->get_options().debug.log_exceptions)
+      trace_error(e);
     if (e.retry()) {
       logger_.debug("handle_request override");
       auto r = e.change_response(&req);
@@ -587,25 +600,37 @@ void RestRequestHandler::handle_request(::http::base::Request &req) {
     } else
       handle_error(handler.get(), &request_ctxt, e.change_response(&req));
   } catch (const http::Error &e) {
-    if (handler->get_options().debug.log_exceptions) trace_error(e);
+    if (handler->get_options().debug.log_exceptions)
+      trace_error(e);
     handle_error(handler.get(), &request_ctxt, e);
   } catch (const mrs::database::JSONInputError &e) {
-    if (handler->get_options().debug.log_exceptions) trace_error(e);
+    if (handler->get_options().debug.log_exceptions)
+      trace_error(e);
     handle_error(handler.get(), &request_ctxt, e);
   } catch (const mysqlrouter::MySQLSession::Error &e) {
-    if (handler->get_options().debug.log_exceptions) trace_error(e);
+    if (handler->get_options().debug.log_exceptions)
+      trace_error(e);
     handle_error(handler.get(), &request_ctxt, e);
+  } catch (const collector::NoDestinationError &e) {
+    if (handler->get_options().debug.log_exceptions)
+      trace_error(e);
+    handle_error(handler.get(), &request_ctxt,
+                 http::Error{HttpStatusCode::ServiceUnavailable});
   } catch (const RestError &e) {
-    if (handler->get_options().debug.log_exceptions) trace_error(e);
+    if (handler->get_options().debug.log_exceptions)
+      trace_error(e);
     handle_error(handler.get(), &request_ctxt, e);
   } catch (const ETagMismatch &e) {
-    if (handler->get_options().debug.log_exceptions) trace_error(e);
+    if (handler->get_options().debug.log_exceptions)
+      trace_error(e);
     handle_error(handler.get(), &request_ctxt, e);
   } catch (const std::invalid_argument &e) {
-    if (handler->get_options().debug.log_exceptions) trace_error(e);
+    if (handler->get_options().debug.log_exceptions)
+      trace_error(e);
     handle_error(handler.get(), &request_ctxt, e);
   } catch (const std::exception &e) {
-    if (handler->get_options().debug.log_exceptions) trace_error(e);
+    if (handler->get_options().debug.log_exceptions)
+      trace_error(e);
     handle_error(handler.get(), &request_ctxt, e);
   }
 }
@@ -619,43 +644,54 @@ constexpr unsigned k_err_autoinc_out_of_range = 167;
 http::Error RestRequestHandler::err_to_http_error(
     const mysqlrouter::MySQLSession::Error &err) {
   switch (err.code()) {
-    case ER_WRONG_VALUE:
-      // Its safe to forward this message:
-      //     ER_WRONG_VALUE_MSG
-      //     "Incorrect %-.32s value: \'%-.128s\'"
-      return {HttpStatusCode::BadRequest, err.message()};
+  case ER_WRONG_VALUE:
+    // Its safe to forward this message:
+    //     ER_WRONG_VALUE_MSG
+    //     "Incorrect %-.32s value: \'%-.128s\'"
+    return {HttpStatusCode::BadRequest, err.message()};
 
-    // restd: errors the client's data causes are the client's: a 400. With
-    // a fixed text, not the server's, which names schemas, tables, columns
-    // and constraints (detailed_errors still sends it). Decided by the code
-    // alone: a metadata write of the daemon's own that hits one of these
-    // (two first sign-ins of a user at once) is answered 400 too.
-    case ER_TRUNCATED_WRONG_VALUE_FOR_FIELD:
-    case ER_TRUNCATED_WRONG_VALUE:
-    case ER_ILLEGAL_VALUE_FOR_TYPE:
-    case ER_WRONG_VALUE_FOR_TYPE:
-    case ER_WARN_DATA_OUT_OF_RANGE:
-    case ER_DATA_OUT_OF_RANGE:
-    case ER_DATA_TOO_LONG:
-    case WARN_DATA_TRUNCATED:
-    case ER_DIVISION_BY_ZERO:
-    case ER_CONSTRAINT_FAILED:
-    case k_err_autoinc_out_of_range:
-      return {HttpStatusCode::BadRequest, "Invalid value."};
-    case ER_BAD_NULL_ERROR:
-    case ER_NO_DEFAULT_FOR_FIELD:
-      return {HttpStatusCode::BadRequest, "Missing or NULL value."};
-    case ER_DUP_ENTRY:
-    case ER_DUP_ENTRY_WITH_KEY_NAME:
-    case ER_ROW_IS_REFERENCED:
-    case ER_ROW_IS_REFERENCED_2:
-    case ER_NO_REFERENCED_ROW:
-    case ER_NO_REFERENCED_ROW_2:
-      return {HttpStatusCode::BadRequest, "Duplicate or conflicting row."};
-    // a $match on fields without a FULLTEXT index over them
-    case ER_FT_MATCHING_KEY_NOT_FOUND:
-      return {HttpStatusCode::BadRequest, "Invalid filter."};
+  // restd: errors the client's data causes are the client's: a 400. With
+  // a fixed text, not the server's, which names schemas, tables, columns
+  // and constraints (detailed_errors still sends it). Decided by the code
+  // alone: a metadata write of the daemon's own that hits one of these
+  // (two first sign-ins of a user at once) is answered 400 too.
+  case ER_TRUNCATED_WRONG_VALUE_FOR_FIELD:
+  case ER_TRUNCATED_WRONG_VALUE:
+  case ER_ILLEGAL_VALUE_FOR_TYPE:
+  case ER_WRONG_VALUE_FOR_TYPE:
+  case ER_WARN_DATA_OUT_OF_RANGE:
+  case ER_DATA_OUT_OF_RANGE:
+  case ER_DATA_TOO_LONG:
+  case WARN_DATA_TRUNCATED:
+  case ER_DIVISION_BY_ZERO:
+  case ER_CONSTRAINT_FAILED:
+  case k_err_autoinc_out_of_range:
+    return {HttpStatusCode::BadRequest, "Invalid value."};
+  case ER_BAD_NULL_ERROR:
+  case ER_NO_DEFAULT_FOR_FIELD:
+    return {HttpStatusCode::BadRequest, "Missing or NULL value."};
+  case ER_DUP_ENTRY:
+  case ER_DUP_ENTRY_WITH_KEY_NAME:
+  case ER_ROW_IS_REFERENCED:
+  case ER_ROW_IS_REFERENCED_2:
+  case ER_NO_REFERENCED_ROW:
+  case ER_NO_REFERENCED_ROW_2:
+    return {HttpStatusCode::BadRequest, "Duplicate or conflicting row."};
+  // a $match on fields without a FULLTEXT index over them
+  case ER_FT_MATCHING_KEY_NOT_FOUND:
+    return {HttpStatusCode::BadRequest, "Invalid filter."};
+  // restd: the transaction lost against another one: a deadlock, or on a
+  // Galera Cluster a write another node committed first. Nothing was
+  // changed; the same request may succeed when sent again.
+  case ER_LOCK_DEADLOCK:
+    return {HttpStatusCode::Conflicts,
+            "The request conflicted with another one, send it again."};
   }
+
+  // restd: the database server was not reachable, went away, or is a Galera
+  // node outside the cluster: not this request's fault, and not for good
+  if (collector::is_node_failure(err.code()))
+    return {HttpStatusCode::ServiceUnavailable};
 
   return {HttpStatusCode::InternalError};
 }
@@ -673,28 +709,28 @@ void RestRequestHandler::handle_error(RestHandler *handler,
   });
   if (!handler->request_error(ctxt, e)) {
     switch (e.status) {
-      case HttpStatusCode::Ok:
-        [[fallthrough]];
-      case HttpStatusCode::NotModified:
-        [[fallthrough]];
-      case HttpStatusCode::TemporaryRedirect:
-        [[fallthrough]];
-      case HttpStatusCode::PermanentRedirect:
-        send_reply(*ctxt->request, e.status, e.message);
-        break;
-      case HttpStatusCode::Unauthorized:
-        if (ctxt->selected_handler && ctxt->session) {
-          auth_manager_->unauthorize(ctxt->session, &ctxt->cookies);
-        }
-        [[fallthrough]];
-      default:
-        if (handler->get_options().debug.http.response.detailed_errors_ &&
-            may_log_requests_)
-          send_rfc7807_error(*ctxt->request, e.status,
-                             responose_encode_error(e, err));
-        else
-          send_rfc7807_error(*ctxt->request, e.status,
-                             responose_encode_error(e, e));
+    case HttpStatusCode::Ok:
+      [[fallthrough]];
+    case HttpStatusCode::NotModified:
+      [[fallthrough]];
+    case HttpStatusCode::TemporaryRedirect:
+      [[fallthrough]];
+    case HttpStatusCode::PermanentRedirect:
+      send_reply(*ctxt->request, e.status, e.message);
+      break;
+    case HttpStatusCode::Unauthorized:
+      if (ctxt->selected_handler && ctxt->session) {
+        auth_manager_->unauthorize(ctxt->session, &ctxt->cookies);
+      }
+      [[fallthrough]];
+    default:
+      if (handler->get_options().debug.http.response.detailed_errors_ &&
+          may_log_requests_)
+        send_rfc7807_error(*ctxt->request, e.status,
+                           responose_encode_error(e, err));
+      else
+        send_rfc7807_error(*ctxt->request, e.status,
+                           responose_encode_error(e, e));
     }
   }
 }
@@ -703,7 +739,8 @@ const mrs::interface::Options &RestRequestHandler::get_options() {
   const static mrs::interface::Options default_options;
   auto h = rest_handler_.lock();
 
-  if (h) return h->get_options();
+  if (h)
+    return h->get_options();
 
   return default_options;
 }
@@ -732,7 +769,7 @@ void RestRequestHandler::send_reply(HttpRequest &req, int status_code,
     });
 
     logger_.debug([&]() {
-      return std::string("HTTP Response status text: ")  //
+      return std::string("HTTP Response status text: ") //
           .append(status_text);
     });
   }
@@ -795,12 +832,12 @@ void RestRequestHandler::send_json_document(
 
       json_doc.Accept(json_writer);
 
-    }  // free json_doc and json_writer early
+    } // free json_doc and json_writer early
 
     // perhaps we could use evbuffer_add_reference() and a unique-ptr on
     // json_buf here. needs to be benchmarked
     chunk.add(json_buf.GetString(), json_buf.GetSize());
-  }  // free json_buf early
+  } // free json_buf early
   send_reply(req, status_code,
              HttpStatusCode::get_default_status_text(status_code), chunk);
 }
@@ -817,5 +854,5 @@ std::string RestRequestHandler::mask_password(const std::string &input) {
   return log_filter.filter(input);
 }
 
-}  // namespace rest
-}  // namespace mrs
+} // namespace rest
+} // namespace mrs

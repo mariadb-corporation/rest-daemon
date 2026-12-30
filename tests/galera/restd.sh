@@ -17,7 +17,8 @@
 # Runs a REST Daemon of this source tree against the test cluster of
 # cluster.sh, with failover_mode=galera.
 #
-#   restd.sh setup    deploy the REST metadata schema and a deployment in .restd
+#   restd.sh setup    deploy the REST metadata schema, the service of
+#                     service.sql and a deployment in .restd
 #   restd.sh start    start the daemon (HTTP on 127.0.0.1:18443, no TLS)
 #   restd.sh stop
 #   restd.sh log      print its log
@@ -39,6 +40,8 @@ case "${1:-}" in
       cat ../mrs/include/schema/mariadb_rest_service-5.0.0.sql; } |
       docker compose exec -T client sh -c \
         'exec mariadb -h galera1 -uroot -p"$MARIADB_ROOT_PASSWORD"'
+    docker compose exec -T client sh -c \
+      'exec mariadb -h galera1 -uroot -p"$MARIADB_ROOT_PASSWORD"' < service.sql
     rm -rf "$DEPLOY"
     # the prompt for root's password reads it from here, not from the
     # command line

@@ -25,8 +25,8 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#include "mrsd/compat_client.h"  // restd: is_client_error
 #include "collector/mysql_fixed_pool_manager.h"
+#include "mrsd/compat_client.h" // restd: is_client_error
 
 #include <vector>
 
@@ -53,40 +53,51 @@ void MysqlFixedPoolManager::MysqlCacheCallbacks::object_remove(Object obj) {
   delete obj;
 }
 
-bool MysqlFixedPoolManager::MysqlCacheCallbacks::object_before_cache(
-    Object obj, [[maybe_unused]] bool dirty) {
-  const auto last_error = obj->last_errno();
-  if (mrsd::is_client_error(last_error)) return false;
-
+// restd: the pool keeps every connection, usable or not. Upstream dropped
+// the lost ones, and with the last one gone every request of the session
+// was answered 429. get_instance() connects them again.
+bool MysqlFixedPoolManager::MysqlCacheCallbacks::object_before_cache(Object,
+                                                                     bool) {
   return true;
 }
 
 bool MysqlFixedPoolManager::MysqlCacheCallbacks::object_retrived_from_cache(
-    Object connection) {
-  const auto can_be_used = !connection->has_data_on_socket();
+    Object) {
+  return true;
+}
 
-  if (can_be_used) {
+MysqlFixedPoolManager::CachedObject MysqlFixedPoolManager::get_instance() {
+  // returned to the pool if the reconnect throws
+  auto session = cache_manager_.get_instance(false);
+  auto *connection = session.get();
+
+  const auto node =
+      connection->get_connection_parameters().conn_opts.destination;
+  if (!connection->is_connected() || connection->has_data_on_socket() ||
+      mrsd::is_client_error(connection->last_errno()) ||
+      (destination_ && !destination_->is_node_supported(node))) {
+    connection->reconnect();
+    mrs::Counter<kEntityCounterMySQLConnectionsCreated>::increment();
+  } else {
     mrs::Counter<kEntityCounterMySQLConnectionsReused>::increment();
     connection->allow_failure_at_next_query();
   }
 
-  return can_be_used;
+  return session;
 }
 
 namespace {
 
-MysqlFixedPoolManager::ConnectionParameters new_connection_params(
-    DestinationProvider *destination, const std::string &user,
-    const mysql_harness::SecureString &password) {
+MysqlFixedPoolManager::ConnectionParameters
+new_connection_params(DestinationProvider *destination, const std::string &user,
+                      const mysql_harness::SecureString &password) {
   MysqlFixedPoolManager::ConnectionParameters result;
   // no wait: this runs on the thread of a login request, and a provider that
   // follows a cluster would hold it until a node is usable
   const auto node = destination->get_node(DestinationProvider::kNoWait);
 
   if (!node.has_value())
-    throw std::runtime_error(
-        "Connection to MariaDB is impossible, there are no destinations "
-        "available.");
+    throw NoDestinationError("No MariaDB node is available.");
   log_debug("MysqlFixedPoolManager::new_connection_params address:%s",
             node->str().c_str());
 
@@ -113,16 +124,19 @@ MysqlFixedPoolManager::ConnectionParameters new_connection_params(
 // (SET ROLE ALL). MariaDB activates one role at a time: when none is active
 // (no default role) and the account has exactly one granted role, activate
 // that one; with several, the default role is the only choice, so say so.
-void activate_role(mysqlrouter::MySQLSession *session) {
+// Returns the statement run, for the connection to run after a reconnect.
+CountedMySQLSession::Sqls activate_role(mysqlrouter::MySQLSession *session) {
   try {
     auto current = session->query_one("SELECT CURRENT_ROLE()");
-    if (current && (*current)[0]) return;  // the default role is active
+    if (current && (*current)[0])
+      return {}; // the default role is active
 
     // GRANTEE is 'user'@'host', CURRENT_USER() is user@host
     std::vector<std::string> roles;
     const mysqlrouter::MySQLSession::ResultRowProcessor collect =
         [&roles](const mysqlrouter::MySQLSession::ResultRow &row) {
-          if (row[0]) roles.emplace_back(row[0]);
+          if (row[0])
+            roles.emplace_back(row[0]);
           return true;
         };
     const mysqlrouter::MySQLSession::FieldValidator no_check =
@@ -134,8 +148,12 @@ void activate_role(mysqlrouter::MySQLSession *session) {
         collect, no_check);
 
     if (roles.size() == 1) {
-      session->execute(mysqlrouter::sqlstring("SET ROLE !") << roles[0]);
-    } else if (roles.size() > 1) {
+      const std::string set_role =
+          (mysqlrouter::sqlstring("SET ROLE !") << roles[0]).str();
+      session->execute(set_role);
+      return {set_role};
+    }
+    if (roles.size() > 1) {
       log_warning(
           "Pass-through account '%s' has %zu roles and no default role; only "
           "one role can be active on MariaDB, set one with SET DEFAULT ROLE",
@@ -144,21 +162,24 @@ void activate_role(mysqlrouter::MySQLSession *session) {
   } catch (const mysqlrouter::MySQLSession::Error &e) {
     log_debug("activate_role: %s", e.what());
   }
+  return {};
 }
 
-}  // namespace
+} // namespace
 
 void MysqlFixedPoolManager::init(DestinationProvider *destination,
                                  const std::string &user,
                                  const mysql_harness::SecureString &password) {
+  destination_ = destination;
   auto conn_params = new_connection_params(destination, user, password);
 
   for (size_t i = 0; i < num_instances_; i++) {
     std::unique_ptr<CountedMySQLSession> obj{new CountedMySQLSession()};
-    obj->connect(conn_params);
+    obj->set_destination_provider(destination);
+    obj->connect_and_set_opts(conn_params, {});
     mrs::Counter<kEntityCounterMySQLConnectionsCreated>::increment();
 
-    activate_role(obj.get());  // restd: see above
+    obj->set_initial_sqls(activate_role(obj.get())); // restd: see above
 
     CachedObject cached{&cache_manager_, false, obj.release()};
 
@@ -166,4 +187,4 @@ void MysqlFixedPoolManager::init(DestinationProvider *destination,
   }
 }
 
-}  // namespace collector
+} // namespace collector

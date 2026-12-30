@@ -536,26 +536,50 @@ Done, in `src/mysql_rest_service` (`collector/`):
   usable nodes name, the first node's in a tie.
 - `GaleraMonitor` (`galera_monitor.{h,cc}`): the poll threads, `check_now()` for M6.2 and
   `wait_for()`; one statement per poll.
-- `DestinationGalera` (`destination_galera.{h,cc}`): the provider. A request waits for the
-  first round of polls; with a wait mode, up to twice the interval plus the timeout.
+- `DestinationGalera` (`destination_galera.{h,cc}`): the provider. The plugin waits for
+  the first round of polls when it starts; with a wait mode a caller waits up to twice
+  the interval plus the timeout.
 - Without `read_only_destinations` the reads go to the writer.
 - `tests/galera/restd.sh` runs the daemon against the test cluster. Seen there: the writer
   is left within 1 s of its node being killed, the metadata monitor goes on on the next
   node, and the writes return 30 s after the node is back.
-- Tests: `GaleraSelector*`, `GaleraMonitorTest` (24 cases); ctest 115/115 on macOS.
+- Tests: `GaleraSelector*`, `GaleraMonitorTest` (26 cases); ctest 115/115 on macOS.
 - Also fixed: the component tests' mock server still expected the `sql_mode` statement
   from before #32, so `RouterMrsConfig.id_mismatch` failed on `main`.
 
-### Phase M6.2: connection pools and errors
-- Pools: check the node when a connection is taken out as well, drop the idle connections
-  of a node that is no longer usable, and refill the pass-through pool on another node.
-- Errors: handle a node outside the primary component (error 1047) and certification
-  conflicts (error 1213, possibly only at `COMMIT`); answer 503 when no node is usable.
-- Metadata monitor: a move to another node must not trigger a needless full refresh
-  (`AuditLogInconsistency` when the new node is briefly behind).
-- **Exit:** with a constant REST load, killing the writer fails only the requests in
-  flight and those arriving before the switch; no write is lost after a success response
-  or executed twice.
+### Phase M6.2: connection pools and errors (done)
+- Pools: a connection is checked when it is taken out as well, so the idle connections
+  of a node that was left are dropped one by one, not all at once. The pass-through pool
+  keeps its size: a connection that was lost, or is to a node that was left, is connected
+  again on the node of the moment when it is taken out (before, the pool shrank until
+  every request of the session was answered 429), with the account's role.
+- A connection knows its provider (`CountedMySQLSession::set_destination_provider`): a
+  failed connect or statement with one of the M6.0 error codes has the node polled at
+  once (`DestinationProvider::report_failure`), and a reconnect goes to the node the
+  provider names then.
+- The first statement on a pooled connection runs again after a reconnect only when it
+  could not be sent (2006). A connection lost while waiting for the answer (2013) is not
+  retried with failover on: the node may have run the statement before it died.
+- Answers: 503 for the node errors and when no node is usable (`NoDestinationError`);
+  409 for a deadlock or certification conflict (1213), which changed nothing and may be
+  sent again.
+- Metadata monitor: reads with `wsrep_sync_wait=1`, so the node it moves to is not behind
+  and the audit log check holds. Losing its connection makes it load the metadata again
+  from the next node, as every error does; requests are served meanwhile.
+- `tests/galera/service.sql` and `load.py`: a REST service on the test cluster and a
+  constant load that compares the answers with the table. Seen with 4 writers and 2
+  readers (MariaDB 11.8, macOS):
+
+  | Fault | Failed requests | Lost writes |
+  |---|---|---|
+  | writer killed | the 4 writes in flight (503) | 0 |
+  | writes move back after 30 s | none | 0 |
+  | writer frozen | the 4 writes in flight, answered 503 after the 30 s read timeout | 0 |
+  | quorum lost for 12 s | all, 503, until the cluster is back | 0 |
+
+- Limits: a request in flight on a frozen node waits for the read timeout (30 s), also
+  the metadata monitor's. The pass-through pool's reconnect has no test yet (it needs a
+  MariaDB Internal sign-in on the test cluster).
 
 ### Phase M6.3: reads after writes
 - A read on another node may not see a write the client has just made. Options: accept and

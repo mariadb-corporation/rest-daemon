@@ -27,6 +27,9 @@
 #include "collector/destination_galera.h"
 #include "collector/galera_monitor.h"
 #include "collector/galera_selector.h"
+#include "collector/mysql_cache_manager.h"
+#include "mock/mock_session.h"
+#include "mrsd/compat_client.h"
 
 using namespace testing;
 using namespace std::chrono_literals;
@@ -74,10 +77,10 @@ GaleraNodeStatus read_only() {
   return status;
 }
 
-}  // namespace
+} // namespace
 
 class GaleraSelectorTest : public Test {
- public:
+public:
   void poll(size_t index, const GaleraNodeStatus &status) {
     sut_.update(index, status, now_);
   }
@@ -278,7 +281,7 @@ namespace {
 
 // What the nodes answer, set by the test and read by the monitor's threads.
 class FakeCluster {
- public:
+public:
   void set(const Node &node, const GaleraNodeStatus &status) {
     std::lock_guard lock{mutex_};
     status_[node.str()] = status;
@@ -298,12 +301,12 @@ class FakeCluster {
   GaleraMonitor::ProbeFactory probes() {
     return [this](const Node &node) {
       class Probe : public GaleraNodeProbe {
-       public:
+      public:
         Probe(FakeCluster *cluster, const Node &node)
             : cluster_{cluster}, node_{node} {}
         GaleraNodeStatus check() override { return cluster_->get(node_); }
 
-       private:
+      private:
         FakeCluster *cluster_;
         Node node_;
       };
@@ -311,7 +314,7 @@ class FakeCluster {
     };
   }
 
- private:
+private:
   std::mutex mutex_;
   std::map<std::string, GaleraNodeStatus> status_;
   std::map<std::string, int> polls_;
@@ -325,10 +328,10 @@ GaleraMonitor::Options options(std::chrono::milliseconds interval) {
   return result;
 }
 
-}  // namespace
+} // namespace
 
 class GaleraMonitorTest : public Test {
- public:
+public:
   void SetUp() override {
     for (const auto &node : {kNode1, kNode2, kNode3})
       cluster_.set(node, synced());
@@ -379,15 +382,15 @@ TEST_F(GaleraMonitorTest, starts_again_after_a_reset) {
   make();
   start();
   sut_->stop();
-  sut_->start();  // stopped: stays so
+  sut_->start(); // stopped: stays so
   cluster_.set(kNode1, down());
   EXPECT_EQ(kNode1, rw_->get_node(DestinationProvider::kWaitUntilAvaiable));
 
   sut_->reset();
   sut_->start();
-  EXPECT_EQ(kNode2,
-            sut_->wait_for([](const auto &s) { return s.writer == kNode2; })
-                ->writer);
+  EXPECT_EQ(
+      kNode2,
+      sut_->wait_for([](const auto &s) { return s.writer == kNode2; })->writer);
 }
 
 TEST_F(GaleraMonitorTest, reads_take_the_readers_in_turn) {
@@ -430,7 +433,8 @@ TEST_F(GaleraMonitorTest, connections_to_the_old_writer_are_not_kept) {
 }
 
 TEST_F(GaleraMonitorTest, no_node_is_reported_without_waiting) {
-  for (const auto &node : {kNode1, kNode2, kNode3}) cluster_.set(node, down());
+  for (const auto &node : {kNode1, kNode2, kNode3})
+    cluster_.set(node, down());
   make();
   start();
 
@@ -443,7 +447,8 @@ TEST_F(GaleraMonitorTest, no_node_is_reported_without_waiting) {
 // the metadata monitor asks with a wait: it gets the node as soon as one is
 // usable again
 TEST_F(GaleraMonitorTest, a_waiting_request_gets_the_node_that_comes_back) {
-  for (const auto &node : {kNode1, kNode2, kNode3}) cluster_.set(node, down());
+  for (const auto &node : {kNode1, kNode2, kNode3})
+    cluster_.set(node, down());
   make();
   start();
 
@@ -460,16 +465,30 @@ TEST_F(GaleraMonitorTest, check_now_polls_at_once) {
 
   cluster_.set(kNode1, down());
   sut_->check_now(kNode1);
-  EXPECT_EQ(kNode2,
-            sut_->wait_for([](const auto &s) { return s.writer == kNode2; })
-                ->writer);
+  EXPECT_EQ(
+      kNode2,
+      sut_->wait_for([](const auto &s) { return s.writer == kNode2; })->writer);
   EXPECT_EQ(2, cluster_.polls(kNode1));
   EXPECT_EQ(1, cluster_.polls(kNode2));
 }
 
+// what the pools and connections report: a failed node is polled at once
+TEST_F(GaleraMonitorTest, a_reported_failure_polls_the_node_at_once) {
+  make(1h);
+  start();
+
+  cluster_.set(kNode1, down());
+  rw_->report_failure(kNode1);
+  EXPECT_EQ(
+      kNode2,
+      sut_->wait_for([](const auto &s) { return s.writer == kNode2; })->writer);
+  EXPECT_EQ(2, cluster_.polls(kNode1));
+}
+
 // the daemon stops while something waits for a node
 TEST_F(GaleraMonitorTest, stop_ends_the_waits) {
-  for (const auto &node : {kNode1, kNode2, kNode3}) cluster_.set(node, down());
+  for (const auto &node : {kNode1, kNode2, kNode3})
+    cluster_.set(node, down());
   make(1h);
   start();
 
@@ -481,4 +500,103 @@ TEST_F(GaleraMonitorTest, stop_ends_the_waits) {
   EXPECT_FALSE(rw_->get_node(DestinationProvider::kWaitUntilAvaiable));
   EXPECT_LT(std::chrono::steady_clock::now() - before, sut_->max_wait());
   stopper.join();
+}
+
+// --- connections and pools (M6.2)
+
+TEST(GaleraFailoverErrors, the_errors_that_put_the_node_in_doubt) {
+  for (unsigned code : {2002u, 2003u, 2005u, 2006u, 2013u, 2026u, 1047u, 1180u})
+    EXPECT_TRUE(collector::is_node_failure(code)) << code;
+  // a certification conflict or deadlock, a wrong statement, a duplicate key
+  for (unsigned code : {1213u, 1064u, 1062u, 2014u, 0u})
+    EXPECT_FALSE(collector::is_node_failure(code)) << code;
+}
+
+namespace {
+
+class SessionOnNode : public NiceMock<MockMySQLSession> {
+public:
+  explicit SessionOnNode(const Node &node) {
+    ConnectionParameters params;
+    params.conn_opts.destination = node;
+    ON_CALL(*this, get_connection_parameters()).WillByDefault(Return(params));
+  }
+  bool has_data_on_socket() override { return false; }
+};
+
+} // namespace
+
+class GaleraFailoverPoolTest : public GaleraMonitorTest {
+public:
+  void SetUp() override {
+    GaleraMonitorTest::SetUp();
+    make(1h);
+    start();
+    collector::ConnectionConfiguration configuration;
+    configuration.type_ = collector::kMySQLConnectionUserdataRW;
+    configuration.provider_ = rw_.get();
+    callbacks_ = std::make_unique<Callbacks>(configuration);
+  }
+
+  void move_writes_to_node2() {
+    cluster_.set(kNode1, down());
+    sut_->check_now(kNode1);
+    ASSERT_EQ(kNode2,
+              sut_->wait_for([](const auto &s) { return s.writer == kNode2; })
+                  ->writer);
+  }
+
+  using Callbacks = collector::MysqlCacheManager::MysqlCacheCallbacks;
+  std::unique_ptr<Callbacks> callbacks_;
+};
+
+TEST_F(GaleraFailoverPoolTest, an_idle_connection_to_the_writer_is_reused) {
+  SessionOnNode session{kNode1};
+  EXPECT_TRUE(callbacks_->object_retrived_from_cache(&session));
+}
+
+// the pool is not emptied when the writer changes: each connection is
+// checked when it is taken out
+TEST_F(GaleraFailoverPoolTest, an_idle_connection_to_a_left_node_is_dropped) {
+  SessionOnNode session{kNode1};
+  move_writes_to_node2();
+  EXPECT_FALSE(callbacks_->object_retrived_from_cache(&session));
+}
+
+TEST_F(GaleraFailoverPoolTest, a_connection_to_a_left_node_is_not_kept) {
+  SessionOnNode session{kNode1};
+  ON_CALL(session, last_errno()).WillByDefault(Return(0));
+  move_writes_to_node2();
+  EXPECT_FALSE(callbacks_->object_before_cache(&session, false));
+}
+
+TEST_F(GaleraFailoverPoolTest, a_reconnect_goes_to_the_writer_of_the_moment) {
+  SessionOnNode session{kNode1};
+  session.set_destination_provider(rw_.get());
+  session.set_initial_sqls({"SET ROLE r"});
+  move_writes_to_node2();
+
+  InSequence seq;
+  EXPECT_CALL(session, disconnect());
+  EXPECT_CALL(session,
+              connect_and_set_opts(
+                  Field(&MockMySQLSession::ConnectionParameters::conn_opts,
+                        Field(&MockMySQLSession::ConnectionParameters::
+                                  ConnOptions::destination,
+                              kNode2)),
+                  ElementsAre("SET ROLE r")));
+  session.reconnect();
+}
+
+TEST_F(GaleraFailoverPoolTest, no_reconnect_without_a_usable_node) {
+  SessionOnNode session{kNode1};
+  session.set_destination_provider(rw_.get());
+  for (const auto &node : {kNode1, kNode2, kNode3}) {
+    cluster_.set(node, down());
+    sut_->check_now(node);
+  }
+  ASSERT_FALSE(sut_->wait_for([](const auto &s) { return !s.writer; })->writer);
+
+  EXPECT_CALL(session, connect_and_set_opts(_, _)).Times(0);
+  EXPECT_THROW(session.reconnect(), collector::NoDestinationError);
 }

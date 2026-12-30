@@ -33,7 +33,7 @@ namespace collector {
  * readers in turn, and the writer when there are none.
  */
 class DestinationGalera : public DestinationProvider {
- public:
+public:
   enum class Role { kReadWrite, kReadOnly };
 
   DestinationGalera(std::shared_ptr<GaleraMonitor> monitor, Role role,
@@ -46,8 +46,9 @@ class DestinationGalera : public DestinationProvider {
   bool is_node_supported(const Node &node) override;
   const SslConfiguration &get_ssl_configuration() override { return ssl_; }
   bool is_dynamic() const override { return true; }
+  void report_failure(const Node &node) override { monitor_->check_now(node); }
 
- private:
+private:
   /// The nodes of this role: the readers; without one, and for writes, the
   /// writer.
   std::vector<Node> candidates(const GaleraMonitor::Snapshot &snapshot) const;
@@ -59,6 +60,6 @@ class DestinationGalera : public DestinationProvider {
   std::atomic<uint32_t> next_reader_{0};
 };
 
-}  // namespace collector
+} // namespace collector
 
-#endif  // ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_GALERA_H_
+#endif // ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_GALERA_H_

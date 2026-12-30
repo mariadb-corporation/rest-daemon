@@ -25,8 +25,8 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#include "mrsd/compat_client.h"  // restd: is_client_error
 #include "collector/mysql_cache_manager.h"
+#include "mrsd/compat_client.h" // restd: is_client_error
 
 #include <vector>
 
@@ -43,7 +43,7 @@ namespace collector {
 
 namespace {
 class CacheOptions {
- public:
+public:
   std::optional<uint32_t> metadata_ro_limit;
   std::optional<uint32_t> metadata_rw_limit;
   std::optional<uint32_t> userdata_ro_limit;
@@ -52,10 +52,11 @@ class CacheOptions {
 
 class ParseCacheOptions
     : public helper::json::RapidReaderHandlerToStruct<CacheOptions> {
- public:
+public:
   template <typename ValueType>
   std::optional<uint32_t> to_uint(const ValueType &value) {
-    if (value == "auto") return {};
+    if (value == "auto")
+      return {};
 
     return std::stoul(value.c_str());
   }
@@ -77,8 +78,7 @@ class ParseCacheOptions
     }
   }
 
-  template <typename ValueType>
-  void handle_value(const ValueType &vt) {
+  template <typename ValueType> void handle_value(const ValueType &vt) {
     const auto &key = get_current_key();
     if (is_object_path()) {
       handle_object_value(key, vt);
@@ -100,15 +100,14 @@ CacheOptions parse_json_options(const std::string &options) {
   auto result = helper::json::text_to_handler<ParseCacheOptions>(options);
 
   if (!result) {
-    log_error(
-        "Failed to parse 'MysqlCacheManager' options from global JSON "
-        "configuration");
+    log_error("Failed to parse 'MysqlCacheManager' options from global JSON "
+              "configuration");
   }
 
   return result.value_or(ParseCacheOptions::Result{});
 }
 
-}  // namespace
+} // namespace
 
 using Object = MysqlCacheManager::Object;
 
@@ -126,6 +125,7 @@ Object MysqlCacheManager::MysqlCacheCallbacks::object_allocate(bool wait) {
   // restd: GTID tracking is parked (Milestone 4); execute_initial_sqls()
   // skips it, a MariaDB server has no session_track_gtids
   obj->set_track_own_gtids(connection_configuration_.is_rw());
+  obj->set_destination_provider(connection_configuration_.provider_);
 
   obj->connect_and_set_opts(new_connection_params(wait), sqls);
   mrs::Counter<kEntityCounterMySQLConnectionsCreated>::increment();
@@ -141,10 +141,12 @@ void MysqlCacheManager::MysqlCacheCallbacks::object_remove(Object obj) {
 bool MysqlCacheManager::MysqlCacheCallbacks::object_before_cache(Object obj,
                                                                  bool dirty) {
   auto last_error = obj->last_errno();
-  if (mrsd::is_client_error(last_error)) return false;
+  if (mrsd::is_client_error(last_error))
+    return false;
   // If we are at other server, then just drop such connection,
   // we only need to cache the connections to default server.
-  if (!is_default_server(obj)) return false;
+  if (!is_default_server(obj))
+    return false;
 
   try {
     object_restore_defaults(obj, dirty);
@@ -157,7 +159,10 @@ bool MysqlCacheManager::MysqlCacheCallbacks::object_before_cache(Object obj,
 
 bool MysqlCacheManager::MysqlCacheCallbacks::object_retrived_from_cache(
     Object connection) {
-  auto can_be_used = !connection->has_data_on_socket();
+  // restd: also not a connection to a node the provider has left since it
+  // was put here (Galera failover)
+  auto can_be_used =
+      !connection->has_data_on_socket() && is_default_server(connection);
 
   if (can_be_used) {
     mrs::Counter<kEntityCounterMySQLConnectionsReused>::increment();
@@ -218,9 +223,7 @@ MysqlCacheManager::MysqlCacheCallbacks::new_connection_params(bool wait) {
            : DestinationProvider::kNoWait);
 
   if (!node.has_value())
-    throw std::runtime_error(
-        "Connection to MariaDB is impossible, there are not destinations "
-        "configured.");
+    throw NoDestinationError("No MariaDB node is available.");
   log_debug("MysqlCacheManager::new_connection_params address:%s",
             node->str().c_str());
   //  result.ssl_opts.ssl_mode = SSL_MODE_PREFERRED;
@@ -266,4 +269,4 @@ MysqlCacheManager::clone_instance(
   return obj;
 }
 
-}  // namespace collector
+} // namespace collector
