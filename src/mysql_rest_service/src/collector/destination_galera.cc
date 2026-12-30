@@ -48,10 +48,8 @@ std::optional<DestinationGalera::Node> DestinationGalera::get_node(
 bool DestinationGalera::is_node_supported(const Node &node) {
   // as candidates(), without the copy: this runs for every request
   const auto snapshot = monitor_->snapshot();
-  const auto &readers = snapshot->readers;
-  if (role_ == Role::kReadOnly && !readers.empty())
-    return std::find(readers.begin(), readers.end(), node) != readers.end();
-  return snapshot->writer == node;
+  return role_ == Role::kReadOnly ? snapshot->takes_reads(node)
+                                  : snapshot->writer == node;
 }
 
 }  // namespace collector

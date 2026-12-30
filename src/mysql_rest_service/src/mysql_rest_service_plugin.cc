@@ -137,9 +137,6 @@ class RestFailoverStatus : public RestApiHandler {
   const std::shared_ptr<collector::GaleraMonitor> monitor_;
 };
 
-// the realm of the [rest_daemon] section; unset: no status API configured
-std::optional<std::string> g_status_realm;
-
 class MrsModule {
  public:
   MrsModule(const ::mrs::Configuration &c) : configuration{c} {
@@ -245,10 +242,10 @@ class MrsModule {
       failover->start();
       failover->wait_for(
           [](const auto &s) { return s.writer.has_value() || s.complete; });
-      if (g_status_realm)
+      if (const auto &realm = configuration.status_realm_)
         failover_status.emplace(
             RestApiComponent::get_instance(), RestFailoverStatus::path_regex,
-            std::make_unique<RestFailoverStatus>(*g_status_realm, failover));
+            std::make_unique<RestFailoverStatus>(*realm, failover));
     }
     init();
     slow_monitor.start();
@@ -394,16 +391,17 @@ static void init(mysql_harness::PluginFuncEnv *env) {
 
     init_metadata_logger(info->config, sections.front());
 
-    g_status_realm.reset();
-    for (const auto *section : info->config->sections()) {
-      if (section->name == "rest_daemon" && section->has("require_realm"))
-        g_status_realm = section->get("require_realm");
-    }
-
     g_mrs_configuration.reset(new mrs::PluginConfig(
         sections.front(),
         get_configured_router_name(*info->config, kDefaultHttpPort),
         get_configured_http_port(*info->config, kDefaultHttpPort)));
+    // as the [rest_daemon] plugin reads it: served with the section alone,
+    // behind the realm it names, if any
+    for (const auto *section : info->config->sections()) {
+      if (section->name == "rest_daemon")
+        g_mrs_configuration->status_realm_ =
+            section->has("require_realm") ? section->get("require_realm") : "";
+    }
 
   } catch (const std::invalid_argument &exc) {
     set_error(env, mysql_harness::kConfigInvalidArgument, "%s", exc.what());

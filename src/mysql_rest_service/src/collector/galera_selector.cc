@@ -33,19 +33,9 @@ IMPORT_LOG_FUNCTIONS()
 
 namespace collector {
 
-std::string GaleraNodeStatus::unusable_reason() const {
-  if (!reachable) return error.empty() ? "it doesn't answer" : error;
-  if (!is_galera) return "it is not a Galera node";
-  if (cluster_status != "Primary")
-    return "it is outside the primary component (wsrep_cluster_status: " +
-           cluster_status + ")";
-  if (!ready) return "wsrep_ready is OFF";
-  if (local_state != kStateSynced && local_state != kStateDonor)
-    return "it is not synced (wsrep_local_state: " +
-           std::to_string(local_state) + ")";
-  if (reject_queries != "NONE")
-    return "wsrep_reject_queries is " + reject_queries;
-  return {};
+bool GaleraSelector::Snapshot::takes_reads(const Node &node) const {
+  if (readers.empty()) return writer == node;
+  return std::find(readers.begin(), readers.end(), node) != readers.end();
 }
 
 std::string GaleraSelector::Snapshot::to_json() const {
@@ -54,9 +44,6 @@ std::string GaleraSelector::Snapshot::to_json() const {
   const auto string = [&json](const char *key, const std::string &value) {
     json.Key(key);
     json.String(value.c_str(), value.size());
-  };
-  const auto contains = [](const std::vector<Node> &nodes, const Node &node) {
-    return std::find(nodes.begin(), nodes.end(), node) != nodes.end();
   };
 
   json.StartObject();
@@ -69,7 +56,7 @@ std::string GaleraSelector::Snapshot::to_json() const {
   json.Key("nodes");
   json.StartArray();
   for (const auto &n : nodes) {
-    const bool takes_writes = writer == n.node;
+    const bool usable = n.status && n.reason.empty();
     json.StartObject();
     string("address", n.node.str());
     // what the configuration lets the node do
@@ -77,20 +64,20 @@ std::string GaleraSelector::Snapshot::to_json() const {
     json.Bool(n.for_writes);
     json.Key("readOnly");
     json.Bool(n.for_reads);
-    string("state", !n.checked          ? "unknown"
-                    : !n.reason.empty() ? "unusable"
-                    : !n.synced         ? "desynced"
-                                        : "synced");
+    string("state", !n.status             ? "unknown"
+                    : !usable             ? "unusable"
+                    : !n.status->synced() ? "desynced"
+                                          : "synced");
     if (!n.reason.empty()) string("reason", n.reason);
-    if (n.checked && n.reason.empty()) {
+    if (usable) {
       json.Key("serverReadOnly");
-      json.Bool(n.read_only);
+      json.Bool(n.status->read_only);
     }
     // what the daemon sends to the node now
     json.Key("writes");
-    json.Bool(takes_writes);
+    json.Bool(writer == n.node);
     json.Key("reads");
-    json.Bool(readers.empty() ? takes_writes : contains(readers, n.node));
+    json.Bool(takes_reads(n.node));
     json.EndObject();
   }
   json.EndArray();
@@ -106,7 +93,7 @@ GaleraSelector::GaleraSelector(const std::vector<Node> &read_write,
     auto it = std::find_if(entries_.begin(), entries_.end(),
                            [&](const Entry &e) { return e.node == node; });
     if (it != entries_.end()) return *it;
-    return entries_.emplace_back(Entry{node});
+    return entries_.emplace_back(Entry{NodeState{node}});
   };
   for (const auto &node : read_write) entry_of(node).for_writes = true;
   for (const auto &node : read_only) entry_of(node).for_reads = true;
@@ -211,8 +198,6 @@ void GaleraSelector::choose(Clock::time_point now) {
   std::vector<Node> synced_readers;
   std::vector<Node> donor_readers;
   for (auto &e : entries_) {
-    snapshot->nodes.push_back(NodeState{e.node, e.for_writes, e.for_reads});
-    auto &state = snapshot->nodes.back();
     if (!e.status) {
       snapshot->complete = false;
       continue;
@@ -222,10 +207,6 @@ void GaleraSelector::choose(Clock::time_point now) {
       e.reason = "it belongs to another cluster (" + e.status->cluster_uuid +
                  ", the others: " + uuid + ")";
     log_node_change(&e);
-    state.checked = true;
-    state.reason = e.reason;
-    state.synced = e.status->synced();
-    state.read_only = e.status->read_only;
 
     const bool usable = e.reason.empty();
     if (!usable || e.status->read_only) {
@@ -252,6 +233,7 @@ void GaleraSelector::choose(Clock::time_point now) {
     snapshot->readers = std::move(synced_readers);
   else if (!synced_writer)
     snapshot->readers = std::move(donor_readers);
+  snapshot->nodes.assign(entries_.begin(), entries_.end());
   snapshot_ = std::move(snapshot);
 }
 

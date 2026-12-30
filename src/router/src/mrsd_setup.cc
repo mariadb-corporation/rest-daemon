@@ -30,6 +30,7 @@
 
 #include "bootstrap_mysql_account.h"
 #include "certificate_handler.h"
+#include "collector/galera_selector.h"
 #include "config_section_printer.h"
 #include "keyring/keyring_manager.h"
 #include "mrs/database/metadata_schema.h"
@@ -655,32 +656,30 @@ void MrsdSetup::connect() {
 }
 
 void MrsdSetup::check_failover_nodes() {
-  // empty on a server that is not a node of a cluster, or without wsrep
-  const auto cluster_of = [](MySQLSession *session) -> std::string {
-    const auto row = session->query_one(
-        "SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE "
-        "VARIABLE_NAME = 'wsrep_cluster_state_uuid'");
-    return row && (*row)[0] ? (*row)[0] : "";
+  // as the daemon will see the nodes: the same statement and the same rules
+  using collector::GaleraNodeStatus;
+  const auto refuse = [](const std::string &node, const std::string &why) {
+    return std::runtime_error("--failover-nodes: the node '" + node +
+                              "' can't be used: " + why);
   };
 
-  const auto cluster = cluster_of(mysql_.get());
-  if (cluster.empty()) {
-    throw std::runtime_error("--failover-nodes: the MariaDB server at '" +
-                             mysql_destination() +
-                             "' is not a node of a Galera Cluster");
-  }
+  const auto server = GaleraNodeStatus::query(mysql_.get());
+  if (const auto reason = server.unusable_reason(); !reason.empty())
+    throw refuse(mysql_destination(), reason);
+
   for (const auto &node : failover_nodes_) {
-    std::string other;
+    GaleraNodeStatus status;
     try {
-      other = cluster_of(open_session(node.hostname(), node.port(), "").get());
+      status = GaleraNodeStatus::query(
+          open_session(node.hostname(), node.port(), "").get());
     } catch (const MySQLSession::Error &e) {
-      throw std::runtime_error("--failover-nodes: unable to check the node '" +
-                               node.str() + "': " + e.what());
+      throw refuse(node.str(), e.what());
     }
-    if (other != cluster) {
-      throw std::runtime_error("--failover-nodes: the node '" + node.str() +
-                               "' is not in the Galera Cluster of '" +
-                               mysql_destination() + "'");
+    if (const auto reason = status.unusable_reason(); !reason.empty())
+      throw refuse(node.str(), reason);
+    if (status.cluster_uuid != server.cluster_uuid) {
+      throw refuse(node.str(), "it is not in the Galera Cluster of '" +
+                                   mysql_destination() + "'");
     }
   }
 }

@@ -26,6 +26,10 @@
 
 #include "mysql/harness/destination.h"
 
+namespace mysqlrouter {
+class MySQLSession;
+}
+
 namespace collector {
 
 /**
@@ -51,6 +55,10 @@ struct GaleraNodeStatus {
   std::string cluster_uuid;
 
   bool synced() const { return local_state == kStateSynced; }
+
+  /// Asks a server for its status, in one statement. Throws when the
+  /// statement fails; a server without wsrep support is "not a Galera node".
+  static GaleraNodeStatus query(mysqlrouter::MySQLSession *session);
 
   /**
    * Why the node can't take statements; empty when it can.
@@ -79,17 +87,16 @@ class GaleraSelector {
   using Node = mysql_harness::Destination;
   using Clock = std::chrono::steady_clock;
 
-  /// What is known of a configured node, for the status endpoint.
+  /// What is known of a configured node.
   struct NodeState {
     Node node;
     bool for_writes{false};
     bool for_reads{false};
-    /// polled at least once
-    bool checked{false};
-    /// why the node isn't used; empty: it is usable
+    /// the last poll; none yet at startup
+    std::optional<GaleraNodeStatus> status;
+    /// why the node isn't used: by its own status, or its cluster; empty
+    /// (with a status): usable
     std::string reason;
-    bool synced{false};
-    bool read_only{false};
   };
 
   struct Snapshot {
@@ -101,6 +108,8 @@ class GaleraSelector {
     /// every configured node, in the order of nodes()
     std::vector<NodeState> nodes;
 
+    /// Whether reads go to the node: a reader, or the writer without readers.
+    bool takes_reads(const Node &node) const;
     /// The failover state as the status endpoint serves it.
     std::string to_json() const;
   };
@@ -119,16 +128,9 @@ class GaleraSelector {
   std::shared_ptr<const Snapshot> snapshot() const { return snapshot_; }
 
  private:
-  struct Entry {
-    Node node;
-    bool for_writes{false};
-    bool for_reads{false};
-    /// the last poll; none yet at startup
-    std::optional<GaleraNodeStatus> status;
+  struct Entry : NodeState {
     /// why the node can't take statements, by its own status; empty: it can
     std::string own_reason;
-    /// why the node isn't used: own_reason, or its cluster; empty: usable
-    std::string reason;
     /// what the log last said about the node; empty: usable
     std::string logged_reason;
     /// since when the node can take writes; unset: it can't

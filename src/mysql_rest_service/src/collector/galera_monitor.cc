@@ -38,30 +38,6 @@ namespace {
 
 using mysqlrouter::MySQLSession;
 
-// One statement for all a poll needs. A node outside the primary component
-// answers it too, also with wsrep_reject_queries set (M6.0).
-const char kStatusQuery[] =
-    "SELECT VARIABLE_NAME, VARIABLE_VALUE"
-    " FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME IN"
-    " ('wsrep_cluster_status', 'wsrep_ready', 'wsrep_local_state',"
-    " 'wsrep_cluster_state_uuid')"
-    " UNION ALL SELECT 'read_only', @@GLOBAL.read_only"
-    " UNION ALL SELECT 'wsrep_reject_queries', @@GLOBAL.wsrep_reject_queries";
-
-#ifdef _WIN32
-#define strcasecmp _stricmp
-#endif
-
-bool is_on(const char *value) {
-  return strcmp(value, "ON") == 0 || strcmp(value, "1") == 0;
-}
-
-// read_only has more values than ON on newer servers (NO_LOCK,
-// NO_LOCK_NO_ADMIN): all but OFF refuse writes
-bool is_off(const char *value) {
-  return strcmp(value, "OFF") == 0 || strcmp(value, "0") == 0;
-}
-
 class SessionProbe : public GaleraNodeProbe {
  public:
   SessionProbe(const GaleraMonitor::Node &node,
@@ -70,56 +46,25 @@ class SessionProbe : public GaleraNodeProbe {
       : node_{node}, account_{account}, timeout_{check_timeout} {}
 
   GaleraNodeStatus check() override {
-    GaleraNodeStatus status;
     try {
       if (!session_ || !session_->is_connected()) connect();
-      status.reachable = true;
-      session_->query(kStatusQuery, [&status](const MySQLSession::Row &row) {
-        if (row.size() == 2 && row[0] && row[1]) set(&status, row[0], row[1]);
-        return true;
-      });
-    } catch (const MySQLSession::Error &e) {
-      // a server without wsrep support has no wsrep_reject_queries: it
-      // answered, and is reported as "not a Galera node"
-      if (e.code() != ER_UNKNOWN_SYSTEM_VARIABLE) {
-        session_.reset();
-        status.reachable = false;
-        // the server's or the client library's text, without the statement
-        // (a failed connect has no message of its own: what() ends in the
-        // code already)
-        if (e.message() == "<not set>")
-          status.error = e.what();
-        else
-          status.error = e.message() + " (" + std::to_string(e.code()) + ")";
-      }
+      return GaleraNodeStatus::query(session_.get());
     } catch (const std::exception &e) {
       session_.reset();
-      status.reachable = false;
+      GaleraNodeStatus status;
       status.error = e.what();
+      // the server's or the client library's text, without the statement
+      // (a failed connect has no message of its own: what() ends in the
+      // code already)
+      const auto *error = dynamic_cast<const MySQLSession::Error *>(&e);
+      if (error && error->message() != "<not set>")
+        status.error =
+            error->message() + " (" + std::to_string(error->code()) + ")";
+      return status;
     }
-    return status;
   }
 
  private:
-  static void set(GaleraNodeStatus *status, const char *name,
-                  const char *value) {
-    // the names are upper case in GLOBAL_STATUS
-    if (strcasecmp(name, "wsrep_cluster_status") == 0) {
-      status->is_galera = true;
-      status->cluster_status = value;
-    } else if (strcasecmp(name, "wsrep_ready") == 0) {
-      status->ready = is_on(value);
-    } else if (strcasecmp(name, "wsrep_local_state") == 0) {
-      status->local_state = atoi(value);
-    } else if (strcasecmp(name, "wsrep_cluster_state_uuid") == 0) {
-      status->cluster_uuid = value;
-    } else if (strcasecmp(name, "read_only") == 0) {
-      status->read_only = !is_off(value);
-    } else if (strcasecmp(name, "wsrep_reject_queries") == 0) {
-      status->reject_queries = value;
-    }
-  }
-
   void connect() {
     auto session = std::make_unique<MySQLSession>();
     const auto &ssl = account_.ssl;

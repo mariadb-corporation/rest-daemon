@@ -612,11 +612,14 @@ Done, in `src/mysql_rest_service` (`collector/`):
   node what the configuration lets it do, its state (`synced`, `desynced`, `unusable`
   with the reason, `unknown` before the first check) and whether writes and reads go to
   it now.
-- `--setup --failover-nodes host[:port],...`: checks that each node is reachable with the
-  setup account and reports the server's `wsrep_cluster_state_uuid`, then writes both
-  destination lists and `failover_mode=galera`. `tests/galera/restd.sh` uses it.
+- `--setup --failover-nodes host[:port],...`: checks each node as the daemon will (the
+  same statement and rules, `GaleraNodeStatus::query`) and that it is in the server's
+  cluster, then writes both destination lists and `failover_mode=galera`. `tests/galera/restd.sh` uses it.
 - README ("Galera Cluster failover"), `packaging/sample.conf`,
   `docs/mariadb-differences.md`.
+- Left as it is: the endpoint is registered by the REST service plugin, which reads the
+  `[rest_daemon]` section's realm, and is not in the OpenAPI document of the status API.
+  Cleaner would be a registry in the status plugin that other plugins add documents to.
 
 ### Phase M6.5: finding nodes automatically (opt-in)
 - With `failover_discover_nodes=on` the monitor reads the member list from the usable

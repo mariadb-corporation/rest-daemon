@@ -72,6 +72,7 @@ IF(MRS_JIT_EXECUTOR_LIB)
 ENDIF()
 
 ADD_STATIC_LIBRARY(mysql_rest_service_db
+  collector/galera_node_status.cc
   mrs/database/filter_object_generator.cc
   mrs/database/monitor/schema_monitor.cc
   mrs/database/monitor/slow_query_monitor.cc
