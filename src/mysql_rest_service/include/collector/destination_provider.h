@@ -43,6 +43,9 @@ class NoDestinationError : public std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
+/// the port of a MariaDB server whose address names none
+inline constexpr uint16_t kDefaultServerPort{3306};
+
 class DestinationProvider {
  public:
   using Node = mysql_harness::Destination;

@@ -92,6 +92,28 @@ class GaleraSelectorTest : public Test {
   GaleraSelector sut_{{kNode1, kNode2, kNode3}, {kNode1, kNode2, kNode3}, 30s};
 };
 
+// the same node configured by its name and by its IP: used once
+TEST(GaleraSelectorLists, a_node_configured_twice_is_used_once) {
+  GaleraSelector sut{{kNode1, kNode2, kNode3}, {kNode1, kNode2, kNode3}, 30s};
+  auto first = synced();
+  first.node_uuid = "a";
+  auto other = synced();
+  other.node_uuid = "b";
+  sut.update(kNode1, first, {});
+  sut.update(kNode2, first, {});
+  sut.update(kNode3, other, {});
+
+  EXPECT_EQ(kNode1, sut.snapshot()->writer);
+  EXPECT_THAT(sut.snapshot()->readers, ElementsAre(kNode1, kNode3));
+  EXPECT_THAT(sut.snapshot()->nodes[1].reason,
+              HasSubstr("configured under a second address"));
+
+  // its first address fails: the second one is the node
+  sut.update(kNode1, down(), {});
+  EXPECT_EQ(kNode2, sut.snapshot()->writer);
+  EXPECT_THAT(sut.snapshot()->readers, ElementsAre(kNode2, kNode3));
+}
+
 TEST_F(GaleraSelectorTest, nothing_is_chosen_before_a_poll) {
   EXPECT_FALSE(writer());
   EXPECT_THAT(readers(), IsEmpty());
@@ -382,8 +404,25 @@ TEST_F(GaleraMonitorTest, writes_go_to_the_writer) {
   EXPECT_TRUE(rw_->is_dynamic());
 }
 
-// before the first polls have answered there is no node, and no waiting for
-// one unless asked for
+// a request that doesn't wait for a usable node still waits for the first
+// answer of a node that wasn't polled yet
+TEST_F(GaleraMonitorTest, a_request_waits_for_the_first_polls) {
+  make();
+  sut_->start();
+  EXPECT_EQ(kNode1, rw_->get_node(DestinationProvider::kNoWait));
+}
+
+// but not once every node has answered and none can be used
+TEST_F(GaleraMonitorTest, no_wait_when_no_node_can_be_used) {
+  for (const auto &node : {kNode1, kNode2, kNode3}) cluster_.set(node, down());
+  make(1s);
+  start();
+  const auto before = std::chrono::steady_clock::now();
+  EXPECT_FALSE(rw_->get_node(DestinationProvider::kNoWait));
+  EXPECT_LT(std::chrono::steady_clock::now() - before, 500ms);
+}
+
+// before the monitor runs there is no node, and nothing to wait for
 TEST_F(GaleraMonitorTest, no_node_before_the_monitor_runs) {
   make();
   EXPECT_FALSE(rw_->get_node(DestinationProvider::kNoWait));
@@ -533,6 +572,7 @@ class SessionOnNode : public NiceMock<MockMySQLSession> {
     ON_CALL(*this, get_connection_parameters()).WillByDefault(Return(params));
   }
   bool has_data_on_socket() override { return false; }
+  bool is_connected() noexcept override { return true; }
 };
 
 }  // namespace

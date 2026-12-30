@@ -102,6 +102,11 @@ class CountedMySQLSession : public mysqlrouter::MySQLSession {
   }
   /// Whether the provider still gives out the connection's node.
   bool on_supported_node() const;
+  /// Whether a pool can hand the connection out again as it is: connected,
+  /// nothing unread on it, no client error left by its last statement.
+  /// Whether its node is still one to use is the pool's to say: its provider
+  /// need not be the connection's.
+  bool is_reusable();
   /// Replaces the statements that run after every (re)connect.
   void set_initial_sqls(const Sqls &sqls) { initial_sqls_ = sqls; }
   /**

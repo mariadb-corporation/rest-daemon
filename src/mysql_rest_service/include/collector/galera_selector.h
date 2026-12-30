@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "collector/destination_provider.h"
 #include "mysql/harness/destination.h"
 
 namespace mysqlrouter {

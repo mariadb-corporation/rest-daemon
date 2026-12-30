@@ -238,7 +238,7 @@ void MrsdSetup::prepare_command_options() {
             throw std::runtime_error("--failover-nodes: invalid node '" + node +
                                      "': " + tcp.error().message());
           }
-          if (tcp->port() == 0) tcp->port(3306);
+          if (tcp->port() == 0) tcp->port(collector::kDefaultServerPort);
           failover_nodes_.push_back(std::move(*tcp));
         }
         if (failover_nodes_.empty()) {
@@ -513,7 +513,7 @@ void MrsdSetup::parse_server_uri(const std::string &server_uri) {
         target_uri_.host + "'");
   }
   if (target_uri_.username.empty()) target_uri_.username = "root";
-  if (target_uri_.port == 0) target_uri_.port = 3306;
+  if (target_uri_.port == 0) target_uri_.port = collector::kDefaultServerPort;
 }
 
 std::map<std::string, std::string> MrsdSetup::get_config_cmdln_options()

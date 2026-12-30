@@ -137,6 +137,58 @@ class RestFailoverStatus : public RestApiHandler {
   const std::shared_ptr<collector::GaleraMonitor> monitor_;
 };
 
+// restd: the endpoint in the OpenAPI document the REST API serves
+void failover_spec_adder(RestApiComponent::JsonDocument &spec_doc) {
+  static const char kPath[] = R"({
+    "get": {
+      "tags": ["app"],
+      "description": "Get the state of the Galera Cluster failover",
+      "responses": {
+        "200": {
+          "description": "the nodes and what the daemon sends to them",
+          "schema": {"$ref": "#/definitions/FailoverStatus"}
+        }
+      }
+    }
+  })";
+  static const char kDefinition[] = R"({
+    "type": "object",
+    "properties": {
+      "mode": {"type": "string"},
+      "writer": {"type": "string", "x-nullable": true},
+      "nodes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "address": {"type": "string"},
+            "readWrite": {"type": "boolean"},
+            "readOnly": {"type": "boolean"},
+            "discovered": {"type": "boolean"},
+            "state": {
+              "type": "string",
+              "enum": ["synced", "desynced", "unusable", "unknown"]
+            },
+            "reason": {"type": "string"},
+            "serverReadOnly": {"type": "boolean"},
+            "writes": {"type": "boolean"},
+            "reads": {"type": "boolean"}
+          }
+        }
+      }
+    }
+  })";
+
+  auto &allocator = spec_doc.GetAllocator();
+  const auto set = [&](const char *pointer, const char *json) {
+    RestApiComponent::JsonDocument value{&allocator};
+    value.Parse(json);
+    RestApiComponent::JsonPointer{pointer}.Set(spec_doc, value, allocator);
+  };
+  set("/paths/~1daemon~1failover", kPath);
+  set("/definitions/FailoverStatus", kDefinition);
+}
+
 class MrsModule {
  public:
   MrsModule(const ::mrs::Configuration &c) : configuration{c} {
@@ -242,10 +294,14 @@ class MrsModule {
       failover->start();
       failover->wait_for(
           [](const auto &s) { return s.writer.has_value() || s.complete; });
-      if (const auto &realm = configuration.status_realm_)
+      if (const auto &realm = configuration.status_realm_) {
+        auto &rest_api = RestApiComponent::get_instance();
         failover_status.emplace(
-            RestApiComponent::get_instance(), RestFailoverStatus::path_regex,
+            rest_api, RestFailoverStatus::path_regex,
             std::make_unique<RestFailoverStatus>(*realm, failover));
+        // not run yet: the REST API hasn't started, and runs it then
+        failover_spec_waits = !rest_api.try_process_spec(failover_spec_adder);
+      }
     }
     init();
     slow_monitor.start();
@@ -257,6 +313,8 @@ class MrsModule {
   virtual void stop() {
     // restd: first, so that nothing keeps waiting for a usable node
     failover_status.reset();
+    if (std::exchange(failover_spec_waits, false))
+      RestApiComponent::get_instance().remove_process_spec(failover_spec_adder);
     if (auto &failover = configuration.failover_monitor_) failover->stop();
     slow_monitor.stop();
     mrs_monitor.stop();
@@ -275,6 +333,7 @@ class MrsModule {
 
   const ::mrs::Configuration &configuration;
   std::optional<RestApiComponentPath> failover_status;
+  bool failover_spec_waits{false};
   std::shared_ptr<mrs::interface::EndpointConfiguration> endpoint_configuration{
       std::make_shared<mrs::EndpointConfiguration>(configuration)};
   const std::string jwt_secret;

@@ -131,8 +131,9 @@ class GaleraMonitor {
   GaleraSelector selector_;
   /// unique_ptr: the threads keep a pointer to their watch
   std::vector<std::unique_ptr<Watch>> watches_;
-  bool running_{false};
-  bool stopped_{false};
+  /// kStopped: start() does nothing until reset()
+  enum class State { kIdle, kRunning, kStopped };
+  State state_{State::kIdle};
 };
 
 }  // namespace collector

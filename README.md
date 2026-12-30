@@ -479,6 +479,10 @@ it): one it can't reach, or a second address of a node it already knows, is
 named once in the log and not used. The list isn't stored: restd starts from
 the configured nodes, so name at least two.
 
+A node that is listed under two addresses, its name and its IP for example, is
+used once, under the first of them; the log and the status endpoint name the
+second.
+
 While the cluster decides that a member has failed (`evs.suspect_timeout`,
 5 s by default) its other nodes answer neither writes nor, with
 `failover_sync_reads`, reads; a read that waits longer than its time limit is

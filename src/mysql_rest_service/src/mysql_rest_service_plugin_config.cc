@@ -48,7 +48,6 @@ IMPORT_LOG_FUNCTIONS()
 
 namespace {
 
-constexpr uint16_t kDefaultMysqlPort{3306};
 constexpr std::string_view kLocalPrefix{"local:"};
 
 class DestinationStatic : public collector::DestinationProvider {
@@ -118,7 +117,7 @@ std::vector<mysql_harness::Destination> parse_destinations(
                                   "`: " + tcp_res.error().message());
     }
     auto tcp = std::move(*tcp_res);
-    if (tcp.port() == 0) tcp.port(kDefaultMysqlPort);
+    if (tcp.port() == 0) tcp.port(collector::kDefaultServerPort);
 
     result.emplace_back(std::move(tcp));
   }

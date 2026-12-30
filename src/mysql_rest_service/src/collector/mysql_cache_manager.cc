@@ -169,8 +169,7 @@ bool MysqlCacheManager::MysqlCacheCallbacks::object_retrived_from_cache(
     Object connection) {
   // restd: also not a connection to a node the provider has left since it
   // was put here (Galera failover)
-  auto can_be_used =
-      !connection->has_data_on_socket() && is_default_server(connection);
+  auto can_be_used = connection->is_reusable() && is_default_server(connection);
 
   if (can_be_used) {
     mrs::Counter<kEntityCounterMySQLConnectionsReused>::increment();

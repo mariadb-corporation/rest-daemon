@@ -40,7 +40,20 @@ std::optional<DestinationGalera::Node> DestinationGalera::pick(
 
 std::optional<DestinationGalera::Node> DestinationGalera::get_node(
     const WaitingOp wait) {
-  if (wait == kNoWait) return pick(*monitor_->snapshot());
+  if (wait == kNoWait) {
+    auto snapshot = monitor_->snapshot();
+    // A node that wasn't polled yet may be the one to use: the daemon has
+    // just started, or the node was found in the member list a moment ago.
+    // Its first answer is waited for, which takes the check timeout at
+    // most. Once every node has answered and none can be used, waiting
+    // doesn't help: the request fails at once.
+    if (candidates(*snapshot).empty() && !snapshot->complete) {
+      snapshot = monitor_->wait_for([this](const auto &s) {
+        return s.complete || !candidates(s).empty();
+      });
+    }
+    return pick(*snapshot);
+  }
   return pick(*monitor_->wait_for(
       [this](const auto &snapshot) { return !candidates(snapshot).empty(); }));
 }

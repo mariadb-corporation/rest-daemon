@@ -643,9 +643,9 @@ Done, in `src/mysql_rest_service` (`collector/`):
   configured node is usable. Which members are found depends on the order of the polls,
   and two daemons must not decide differently.
 - A node that lists `AUTO` for a member couldn't work out the address: skipped.
-- Left as it is: a member found a moment ago and not polled yet holds up the choice of
-  a new writer like a configured node at startup, for the check timeout at most. Passing
-  it would move the writes twice.
+- A member found a moment ago and not polled yet holds up the choice of a new writer
+  like a configured node at startup, for the check timeout at most: passing it would
+  move the writes twice. A request waits for that answer (M6.6).
 - The list isn't stored. The status endpoint marks the members (`"discovered": true`).
 - Seen on the test cluster: with the container names advertised (the default there) no
   member is reachable from the host and the requests are not affected. With
@@ -658,6 +658,25 @@ Done, in `src/mysql_rest_service` (`collector/`):
 - Limit: nodes that advertise port 0 and are configured with different ports (published
   container ports) give one guess per port, none of them usable.
 - Tests: `GaleraDiscovery*` (12 cases).
+
+### Phase M6.6: follow-ups (done)
+- A request that finds no node waits while a node hasn't been polled yet (the daemon
+  starts, a member was just found), for the check timeout at most, and fails at once
+  when every node has answered and none can be used: no queue of waiting requests
+  while the cluster is down.
+- One node under two addresses is used once, also when both are configured (its name
+  and its IP): the first in the lists is the node, the second is named in the log
+  (warning) and in the status endpoint, and takes over when the first stops answering.
+- `/daemon/failover` is in the OpenAPI document. The handler stays in the REST service
+  plugin, which owns the monitor; the `rest_daemon` plugin gives the realm.
+- One check for a pooled connection that can be handed out again, for both pools; one
+  constant for the default port; the monitor's state is one value; the metadata
+  monitor leaves the sync wait to the pool when `failover_sync_reads` sets it.
+- Not changed: outside failover mode a statement is still sent again after 2013 on the
+  first use of a pooled connection, as upstream does. It can run twice; 2006-only (the
+  failover rule) would be safe but answers 503 where it works today. To decide.
+- Not shared: `--failover-nodes` and the plugin's destination lists are parsed by
+  different rules (TCP only and blanks skipped; sockets allowed and blanks refused).
 
 ### Tests
 - Unit tests with scripted node states, and component tests with several

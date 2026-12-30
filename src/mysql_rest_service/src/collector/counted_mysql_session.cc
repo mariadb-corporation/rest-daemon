@@ -129,6 +129,11 @@ bool CountedMySQLSession::on_supported_node() const {
          provider_->is_node_supported(connection_params_.conn_opts.destination);
 }
 
+bool CountedMySQLSession::is_reusable() {
+  return is_connected() && !has_data_on_socket() &&
+         !mrsd::is_client_error(last_errno());
+}
+
 bool CountedMySQLSession::reconnected_after(const Error &e) {
   report_node_failure(e, connection_params_);
 

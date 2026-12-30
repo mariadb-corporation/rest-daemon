@@ -13,7 +13,7 @@
 | 3 | Metadata schema **5.0.0** (`mariadb_rest_service`, prefix/postfix, renamed tables, `mariadb_rest_service_*` roles). Spec: `.claude/context/rest-daemon-5.0.md` on the shell repo's `main` | done (M3.0–M3.6) |
 | 4 | GTID read-your-writes (`asof`, `_metadata.gtid`) on MariaDB GTIDs, together with the shell and plugins; the MySQL implementation is parked in the tree, `asof` is refused with a clear 400 | to do |
 | 5 | Packaging and CI | release builds, verification and publishing in place; self-hosted CI, real deb/rpm installs and MSI to do |
-| 6 | Galera failover of the daemon's own connections (`failover_mode=galera`; PLAN.md "Milestone 6") | implemented, M6.0–M6.5, on local stacked branches `wip/m6.0-galera-spike` … `wip/m6.5-failover-discovery` (on top of `wip/galera-failover-plan`); not pushed, no PRs; tested on macOS against a Docker cluster only |
+| 6 | Galera failover of the daemon's own connections (`failover_mode=galera`; PLAN.md "Milestone 6") | implemented, M6.0–M6.6, on local stacked branches `wip/m6.0-galera-spike` … `wip/m6.6-failover-followups` (on top of `wip/galera-failover-plan`); not pushed, no PRs; tested on macOS against a Docker cluster only |
 
 ## Architecture / key decisions
 

@@ -122,7 +122,8 @@ void GaleraMonitor::sync_watches() {
   // a thread that has left its loop is joined at once; one that is still in
   // a poll, at the next change
   std::erase_if(watches_, [this](const std::unique_ptr<Watch> &watch) {
-    if (!watch->removed || (running_ && !watch->done)) return false;
+    if (!watch->removed || (state_ == State::kRunning && !watch->done))
+      return false;
     if (watch->thread.joinable()) watch->thread.join();
     return true;
   });
@@ -135,15 +136,15 @@ void GaleraMonitor::sync_watches() {
     if (watched) continue;
     auto &watch = watches_.emplace_back(std::make_unique<Watch>(node));
     watch->probe = probe_factory_(node);
-    if (running_)
+    if (state_ == State::kRunning)
       watch->thread = std::thread{&GaleraMonitor::run, this, watch.get()};
   }
 }
 
 void GaleraMonitor::start() {
   std::lock_guard lock{mutex_};
-  if (stopped_ || running_) return;
-  running_ = true;
+  if (state_ != State::kIdle) return;
+  state_ = State::kRunning;
   for (auto &watch : watches_) {
     watch->done = false;
     watch->thread = std::thread{&GaleraMonitor::run, this, watch.get()};
@@ -154,8 +155,7 @@ void GaleraMonitor::stop() {
   std::vector<std::thread> threads;
   {
     std::lock_guard lock{mutex_};
-    stopped_ = true;
-    running_ = false;
+    state_ = State::kStopped;
     for (auto &watch : watches_) threads.push_back(std::move(watch->thread));
   }
   wake_.notify_all();
@@ -166,8 +166,8 @@ void GaleraMonitor::stop() {
 
 void GaleraMonitor::reset() {
   std::lock_guard lock{mutex_};
-  if (running_) return;
-  stopped_ = false;
+  if (state_ == State::kRunning) return;
+  state_ = State::kIdle;
   // the watches of nodes that left meanwhile; their threads were joined
   sync_watches();
 }
@@ -175,12 +175,12 @@ void GaleraMonitor::reset() {
 void GaleraMonitor::run(Watch *watch) {
   my_thread_self_setname("Failover check");
   std::unique_lock lock{mutex_};
-  while (!stopped_ && !watch->removed) {
+  while (state_ != State::kStopped && !watch->removed) {
     watch->check_requested = false;
     lock.unlock();
     const auto status = watch->probe->check();  // up to the check timeout
     lock.lock();
-    if (stopped_ || watch->removed) break;
+    if (state_ == State::kStopped || watch->removed) break;
 
     const int intervals =
         selector_.update(watch->node, status, GaleraSelector::Clock::now());
@@ -196,7 +196,8 @@ void GaleraMonitor::run(Watch *watch) {
     changed_.notify_all();
 
     wake_.wait_for(lock, options_.check_interval * intervals, [this, watch] {
-      return stopped_ || watch->removed || watch->check_requested;
+      return state_ == State::kStopped || watch->removed ||
+             watch->check_requested;
     });
   }
   watch->done = true;
@@ -217,7 +218,8 @@ std::shared_ptr<const GaleraMonitor::Snapshot> GaleraMonitor::wait_for(
     const std::function<bool(const Snapshot &)> &wanted) const {
   std::unique_lock lock{mutex_};
   changed_.wait_for(lock, max_wait(), [this, &wanted] {
-    return stopped_ || wanted(*selector_.snapshot());
+    // not running: no poll will change the snapshot
+    return state_ != State::kRunning || wanted(*selector_.snapshot());
   });
   return selector_.snapshot();
 }

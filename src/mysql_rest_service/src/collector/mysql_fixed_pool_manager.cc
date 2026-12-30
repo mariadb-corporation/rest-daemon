@@ -58,9 +58,7 @@ MysqlFixedPoolManager::CachedObject MysqlFixedPoolManager::get_instance() {
   auto session = cache_manager_.get_instance(false);
   auto *connection = session.get();
 
-  if (!connection->is_connected() || connection->has_data_on_socket() ||
-      mrsd::is_client_error(connection->last_errno()) ||
-      !connection->on_supported_node()) {
+  if (!connection->is_reusable() || !connection->on_supported_node()) {
     connection->reconnect();
     mrs::Counter<kEntityCounterMySQLConnectionsCreated>::increment();
   } else {

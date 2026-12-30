@@ -145,7 +145,8 @@ std::optional<GaleraSelector::Node> member_node(
   auto tcp = mysql_harness::make_tcp_destination(address);
   if (!tcp || tcp->hostname().empty()) return {};
   if (tcp->port() == 0)
-    tcp->port(reporter.is_tcp() ? reporter.as_tcp().port() : 3306);
+    tcp->port(reporter.is_tcp() ? reporter.as_tcp().port()
+                                : kDefaultServerPort);
   return GaleraSelector::Node{std::move(*tcp)};
 }
 
@@ -301,9 +302,10 @@ void GaleraSelector::choose(Clock::time_point now, const Node &polled) {
     if (e.reason.empty() && e.status->cluster_uuid != uuid)
       e.reason = "it belongs to another cluster (" + e.status->cluster_uuid +
                  ", the others: " + uuid + ")";
-    // a member that advertises another address than the configured one
-    // is found a second time: the node's id tells
-    if (e.reason.empty() && e.discovered && !e.status->node_uuid.empty()) {
+    // One node under two addresses is used once, under the first of them:
+    // a member that advertises another address than the configured one, or
+    // a node configured by its name and by its IP. The node's id tells.
+    if (e.reason.empty() && !e.status->node_uuid.empty()) {
       const auto same = std::find_if(
           entries_.begin(), entries_.end(), [&e](const Entry &other) {
             return &other == &e || (other.status && other.status->node_uuid ==
@@ -311,7 +313,8 @@ void GaleraSelector::choose(Clock::time_point now, const Node &polled) {
           });
       if (&*same != &e)
         e.reason = "it is the node " + same->node.str() +
-                   ", under the address it advertises";
+                   (e.discovered ? ", under the address it advertises"
+                                 : ", configured under a second address");
     }
     // A member that wasn't used is polled rarely, and this isn't its poll:
     // its status may be old, of a node that is gone meanwhile. It stays as
