@@ -77,10 +77,10 @@ GaleraNodeStatus read_only() {
   return status;
 }
 
-} // namespace
+}  // namespace
 
 class GaleraSelectorTest : public Test {
-public:
+ public:
   void poll(size_t index, const GaleraNodeStatus &status) {
     sut_.update(index, status, now_);
   }
@@ -281,7 +281,7 @@ namespace {
 
 // What the nodes answer, set by the test and read by the monitor's threads.
 class FakeCluster {
-public:
+ public:
   void set(const Node &node, const GaleraNodeStatus &status) {
     std::lock_guard lock{mutex_};
     status_[node.str()] = status;
@@ -301,12 +301,12 @@ public:
   GaleraMonitor::ProbeFactory probes() {
     return [this](const Node &node) {
       class Probe : public GaleraNodeProbe {
-      public:
+       public:
         Probe(FakeCluster *cluster, const Node &node)
             : cluster_{cluster}, node_{node} {}
         GaleraNodeStatus check() override { return cluster_->get(node_); }
 
-      private:
+       private:
         FakeCluster *cluster_;
         Node node_;
       };
@@ -314,7 +314,7 @@ public:
     };
   }
 
-private:
+ private:
   std::mutex mutex_;
   std::map<std::string, GaleraNodeStatus> status_;
   std::map<std::string, int> polls_;
@@ -328,10 +328,10 @@ GaleraMonitor::Options options(std::chrono::milliseconds interval) {
   return result;
 }
 
-} // namespace
+}  // namespace
 
 class GaleraMonitorTest : public Test {
-public:
+ public:
   void SetUp() override {
     for (const auto &node : {kNode1, kNode2, kNode3})
       cluster_.set(node, synced());
@@ -382,15 +382,15 @@ TEST_F(GaleraMonitorTest, starts_again_after_a_reset) {
   make();
   start();
   sut_->stop();
-  sut_->start(); // stopped: stays so
+  sut_->start();  // stopped: stays so
   cluster_.set(kNode1, down());
   EXPECT_EQ(kNode1, rw_->get_node(DestinationProvider::kWaitUntilAvaiable));
 
   sut_->reset();
   sut_->start();
-  EXPECT_EQ(
-      kNode2,
-      sut_->wait_for([](const auto &s) { return s.writer == kNode2; })->writer);
+  EXPECT_EQ(kNode2,
+            sut_->wait_for([](const auto &s) { return s.writer == kNode2; })
+                ->writer);
 }
 
 TEST_F(GaleraMonitorTest, reads_take_the_readers_in_turn) {
@@ -433,8 +433,7 @@ TEST_F(GaleraMonitorTest, connections_to_the_old_writer_are_not_kept) {
 }
 
 TEST_F(GaleraMonitorTest, no_node_is_reported_without_waiting) {
-  for (const auto &node : {kNode1, kNode2, kNode3})
-    cluster_.set(node, down());
+  for (const auto &node : {kNode1, kNode2, kNode3}) cluster_.set(node, down());
   make();
   start();
 
@@ -447,8 +446,7 @@ TEST_F(GaleraMonitorTest, no_node_is_reported_without_waiting) {
 // the metadata monitor asks with a wait: it gets the node as soon as one is
 // usable again
 TEST_F(GaleraMonitorTest, a_waiting_request_gets_the_node_that_comes_back) {
-  for (const auto &node : {kNode1, kNode2, kNode3})
-    cluster_.set(node, down());
+  for (const auto &node : {kNode1, kNode2, kNode3}) cluster_.set(node, down());
   make();
   start();
 
@@ -465,9 +463,9 @@ TEST_F(GaleraMonitorTest, check_now_polls_at_once) {
 
   cluster_.set(kNode1, down());
   sut_->check_now(kNode1);
-  EXPECT_EQ(
-      kNode2,
-      sut_->wait_for([](const auto &s) { return s.writer == kNode2; })->writer);
+  EXPECT_EQ(kNode2,
+            sut_->wait_for([](const auto &s) { return s.writer == kNode2; })
+                ->writer);
   EXPECT_EQ(2, cluster_.polls(kNode1));
   EXPECT_EQ(1, cluster_.polls(kNode2));
 }
@@ -487,8 +485,7 @@ TEST_F(GaleraMonitorTest, a_reported_failure_polls_the_node_at_once) {
 
 // the daemon stops while something waits for a node
 TEST_F(GaleraMonitorTest, stop_ends_the_waits) {
-  for (const auto &node : {kNode1, kNode2, kNode3})
-    cluster_.set(node, down());
+  for (const auto &node : {kNode1, kNode2, kNode3}) cluster_.set(node, down());
   make(1h);
   start();
 
@@ -515,7 +512,7 @@ TEST(GaleraFailoverErrors, the_errors_that_put_the_node_in_doubt) {
 namespace {
 
 class SessionOnNode : public NiceMock<MockMySQLSession> {
-public:
+ public:
   explicit SessionOnNode(const Node &node) {
     ConnectionParameters params;
     params.conn_opts.destination = node;
@@ -524,10 +521,10 @@ public:
   bool has_data_on_socket() override { return false; }
 };
 
-} // namespace
+}  // namespace
 
 class GaleraFailoverPoolTest : public GaleraMonitorTest {
-public:
+ public:
   void SetUp() override {
     GaleraMonitorTest::SetUp();
     make(1h);

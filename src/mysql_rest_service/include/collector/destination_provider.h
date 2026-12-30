@@ -39,21 +39,27 @@ namespace collector {
 
 /// No node can take the connection right now (answered with a 503).
 class NoDestinationError : public std::runtime_error {
-public:
+ public:
   using std::runtime_error::runtime_error;
 };
 
 class DestinationProvider {
-public:
+ public:
   using Node = mysql_harness::Destination;
   using SslConfiguration = mrs::SslConfiguration;
 
   enum WaitingOp { kNoWait, kWaitUntilAvaiable, kWaitUntilTimeout };
 
-public:
+ public:
   virtual ~DestinationProvider() = default;
 
   virtual std::optional<Node> get_node(const WaitingOp) = 0;
+  /// get_node(), or NoDestinationError when there is none.
+  Node require_node(const WaitingOp wait) {
+    auto node = get_node(wait);
+    if (!node) throw NoDestinationError("No MariaDB node is available.");
+    return *node;
+  }
   virtual bool is_node_supported(const Node &node) = 0;
   virtual const SslConfiguration &get_ssl_configuration() = 0;
   virtual bool is_dynamic() const = 0;
@@ -62,6 +68,6 @@ public:
   virtual void report_failure(const Node &) {}
 };
 
-} // namespace collector
+}  // namespace collector
 
-#endif // ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_PROVIDER_H_
+#endif  // ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_PROVIDER_H_

@@ -25,14 +25,15 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
+
+#include <cstring>
 #include "mrs/database/schema_monitor.h"
 #include "mrs/database/metadata_schema.h"
-#include <cstring>
 
 #include <chrono>
 
-#include "helper/json/serializer_to_text.h"
 #include "helper/string/contains.h"
+#include "helper/json/serializer_to_text.h"
 #include "helper/string/generic.h"
 
 #include "mrs/database/helper/query_audit_log_maxid.h"
@@ -56,9 +57,9 @@ namespace database {
 
 namespace {
 
-std::vector<mrs::rest::entry::AppUrlHost>
-make_app_url_host(const std::vector<mrs::database::entry::UrlHost> &entries,
-                  const std::optional<std::string> &data) {
+std::vector<mrs::rest::entry::AppUrlHost> make_app_url_host(
+    const std::vector<mrs::database::entry::UrlHost> &entries,
+    const std::optional<std::string> &data) {
   std::vector<mrs::rest::entry::AppUrlHost> result;
   result.reserve(entries.size());
 
@@ -69,8 +70,8 @@ make_app_url_host(const std::vector<mrs::database::entry::UrlHost> &entries,
   return result;
 }
 
-mrs::database::MrsSchemaVersion
-query_schema_version(mysqlrouter::MySQLSession *session) {
+mrs::database::MrsSchemaVersion query_schema_version(
+    mysqlrouter::MySQLSession *session) {
   QueryVersion q;
   return q.query_version(session);
 }
@@ -93,8 +94,8 @@ void check_supported_mrs_version(
 }
 
 // restd: on a Galera node, a poll waits until the node has applied what the
-// cluster committed before it (wsrep_sync_wait, reads). Best effort: the
-// audit log's overlap window covers the rest. `is_galera` caches the check
+// cluster committed before it (wsrep_sync_wait, reads), so the node the
+// monitor moves to in a failover is not behind. `is_galera` caches the check
 // (a server without wsrep support has no @@wsrep_on).
 void sync_wait_on_galera(mysqlrouter::MySQLSession *session,
                          std::optional<bool> *is_galera) {
@@ -104,44 +105,33 @@ void sync_wait_on_galera(mysqlrouter::MySQLSession *session,
       const char *v = row && (*row)[0] ? (*row)[0] : "";
       *is_galera = strcmp(v, "1") == 0 || strcmp(v, "ON") == 0;
     } catch (const mysqlrouter::MySQLSession::Error &e) {
-      // a lost connection says nothing about the server's kind
-      if (collector::is_node_failure(e.code()))
-        throw;
+      // only "no such variable" says the server has no wsrep support
+      if (e.code() != ER_UNKNOWN_SYSTEM_VARIABLE) throw;
       *is_galera = false;
     }
   }
-  if (!is_galera->value())
-    return;
+  if (!is_galera->value()) return;
 
-  try {
-    session->execute("SET SESSION wsrep_sync_wait = 1");
-  } catch (const mysqlrouter::MySQLSession::Error &e) {
-    if (collector::is_node_failure(e.code()))
-      throw;
-    log_debug("wsrep_sync_wait not set: %s", e.what());
-  }
+  session->execute("SET SESSION wsrep_sync_wait = 1");
 }
 
 bool query_is_node_read_only(mysqlrouter::MySQLSession *session) {
   // restd: read_only only (no super_read_only); upstream checked both
   auto result{session->query_one("select @@read_only")};
 
-  if (nullptr == result.get())
-    return false;
-  if (!(*result)[0])
-    return false;
+  if (nullptr == result.get()) return false;
+  if (!(*result)[0]) return false;
 
   // rendered as ON/OFF or 1/0
   const char *v = (*result)[0];
   return strcmp(v, "1") == 0 || strcmp(v, "ON") == 0;
 }
 
-void update_router_attributes_on_start(
-    mysqlrouter::MySQLSession *session,
-    std::optional<std::string> rest_daemon_id_, const std::string &developer,
-    const std::string &status_variables) {
-  if (!rest_daemon_id_)
-    return;
+void update_router_attributes_on_start(mysqlrouter::MySQLSession *session,
+                                       std::optional<std::string> rest_daemon_id_,
+                                       const std::string &developer,
+                                       const std::string &status_variables) {
+  if (!rest_daemon_id_) return;
 
   std::string attributes = "COALESCE(attributes, '{}')";
   if (developer.empty()) {
@@ -151,12 +141,11 @@ void update_router_attributes_on_start(
                  session->quote(developer) + ")";
   }
   // restd: publish the counters for the metadata's status downsampling
-  attributes = "JSON_SET(" + attributes +
-               ", '$.statusVariables', JSON_EXTRACT(" +
+  attributes = "JSON_SET(" + attributes + ", '$.statusVariables', JSON_EXTRACT(" +
                session->quote(status_variables) + ", '$'))";
 
-  std::string sql =
-      metadata_sql("UPDATE mariadb_rest_service.rest_daemon SET attributes=");
+  std::string sql = metadata_sql(
+      "UPDATE mariadb_rest_service.rest_daemon SET attributes=");
   // not a check-in: keep last_check_in (ON UPDATE CURRENT_TIMESTAMP) as it
   // is, it says when the instance last checked in
   sql += attributes + ", last_check_in=last_check_in WHERE id = " +
@@ -165,7 +154,7 @@ void update_router_attributes_on_start(
   session->execute(sql);
 }
 
-} // namespace
+}  // namespace
 
 SchemaMonitor::SchemaMonitor(
     const mrs::Configuration &configuration,
@@ -176,11 +165,16 @@ SchemaMonitor::SchemaMonitor(
     mrs::database::QueryFactoryProxy *query_factory,
     mrs::ResponseCache *response_cache, mrs::ResponseCache *file_cache,
     SlowQueryMonitor *slow_query_monitor, MetadataLogger *metadata_logger)
-    : configuration_{configuration}, router_name_{configuration_.router_name_},
-      cache_{cache}, dbobject_manager_{dbobject_manager},
-      auth_manager_{auth_manager}, entities_manager_{entities_manager},
-      gtid_manager_{gtid_manager}, proxy_query_factory_{query_factory},
-      response_cache_{response_cache}, file_cache_{file_cache},
+    : configuration_{configuration},
+      router_name_{configuration_.router_name_},
+      cache_{cache},
+      dbobject_manager_{dbobject_manager},
+      auth_manager_{auth_manager},
+      entities_manager_{entities_manager},
+      gtid_manager_{gtid_manager},
+      proxy_query_factory_{query_factory},
+      response_cache_{response_cache},
+      file_cache_{file_cache},
       slow_query_monitor_{slow_query_monitor},
       metadata_logger_{metadata_logger},
       md_source_destination_{cache, configuration_.provider_rw_->is_dynamic()} {
@@ -210,18 +204,18 @@ void SchemaMonitor::reset() {
 }
 
 class ServiceDisabled : public std::runtime_error {
-public:
+ public:
   explicit ServiceDisabled() : std::runtime_error("service disabled") {}
 };
 
 class AuditLogInconsistency : public std::runtime_error {
-public:
+ public:
   explicit AuditLogInconsistency()
       : std::runtime_error("audit log inconsistency") {}
 };
 
 class MetadataSchemaVersionChange : public std::runtime_error {
-public:
+ public:
   explicit MetadataSchemaVersionChange()
       : std::runtime_error("metadata schema version change") {}
 };
@@ -238,8 +232,7 @@ void SchemaMonitor::run() {
   do {
     try {
       auto session_check_version = md_source_destination_.get_rw_session();
-      if (!session_check_version)
-        continue;
+      if (!session_check_version) continue;
 
       if (!attributes_updated_on_start) {
         update_router_attributes_on_start(
@@ -297,8 +290,7 @@ void SchemaMonitor::run() {
         // running.
         auto audit_log_id =
             QueryAuditLogMaxId().query_max_id_or_null(session.get());
-        if (!audit_log_id)
-          audit_log_id = 0;
+        if (!audit_log_id) audit_log_id = 0;
         if (max_audit_log_id > *audit_log_id) {
           max_audit_log_id = *audit_log_id;
           throw AuditLogInconsistency();
@@ -371,8 +363,8 @@ void SchemaMonitor::run() {
         fetcher.update_access_factory_if_needed();
 
         if (fetcher.get_state().service_enabled) {
-          mysqlrouter::sqlstring update{metadata_query(
-              "INSERT INTO mariadb_rest_service.rest_daemon"
+          mysqlrouter::sqlstring update{
+              metadata_query("INSERT INTO mariadb_rest_service.rest_daemon"
               " (id, name, address, product_name, version, attributes, "
               "options)"
               " VALUES (?,?,?,?,?,?,'{}') ON DUPLICATE KEY UPDATE "
@@ -551,5 +543,5 @@ bool SchemaMonitor::MetadataSourceDestination::handle_error() {
   return force_clear;
 }
 
-} // namespace database
-} // namespace mrs
+}  // namespace database
+}  // namespace mrs

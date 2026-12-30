@@ -33,7 +33,7 @@
 
 #include <vector>
 
-#include "secure_string.h" // NOLINT(build/include_subdir)
+#include "secure_string.h"  // NOLINT(build/include_subdir)
 
 namespace collector {
 
@@ -47,7 +47,7 @@ class DestinationProvider;
 bool is_node_failure(unsigned int code);
 
 class CountedMySQLSession : public mysqlrouter::MySQLSession {
-public:
+ public:
   using Sqls = std::vector<std::string>;
   struct ConnectionParameters {
     struct SslOptions {
@@ -82,27 +82,27 @@ public:
   virtual ConnectionParameters get_connection_parameters() const;
   virtual void execute_initial_sqls();
   virtual Sqls get_initial_sqls() const;
-  virtual void
-  connect_and_set_opts(const ConnectionParameters &connection_params,
-                       const Sqls &initial_sqls);
+  virtual void connect_and_set_opts(
+      const ConnectionParameters &connection_params, const Sqls &initial_sqls);
   // restd: track the GTIDs of the connection's own transactions (initial SQL
   // after every (re)connect). Upstream's MySQL mechanism, parked: the SET is
   // skipped on MariaDB (GTID read-your-writes is Milestone 4, see PLAN.md).
   void set_track_own_gtids(bool track) { track_own_gtids_ = track; }
   /**
    * The provider the connection's node came from; it must outlive the
-   * session. It is told about node failures, and when it follows a cluster
-   * (is_dynamic()), a reconnect goes to the node it names then.
+   * session. It is told about node failures, and a reconnect goes to the
+   * node it names then.
    */
   void set_destination_provider(DestinationProvider *provider) {
     provider_ = provider;
   }
+  /// Whether the provider still gives out the connection's node.
+  bool on_supported_node() const;
   /// Replaces the statements that run after every (re)connect.
   void set_initial_sqls(const Sqls &sqls) { initial_sqls_ = sqls; }
   /**
-   * Connects again with the session's parameters and initial statements; to
-   * the node its provider names now when that follows a cluster.
-   * Throws NoDestinationError, Error.
+   * Connects again with the session's parameters and initial statements, to
+   * the node its provider names now. Throws NoDestinationError, Error.
    */
   void reconnect();
   // restd: the server's sql_mode without NO_BACKSLASH_ESCAPES, which the
@@ -132,22 +132,23 @@ public:
       const OnResultSetEnd &on_resultset_end) override;
   void prepare_remove(uint64_t ps_id) override;
 
-  void
-  execute(const std::string &query) override; // throws Error, std::logic_error
+  void execute(
+      const std::string &query) override;  // throws Error, std::logic_error
 
   void query(const std::string &query, const ResultRowProcessor &processor,
              const FieldValidator &validator)
-      override; // throws Error, std::logic_error
-  std::unique_ptr<MySQLSession::ResultRow>
-  query_one(const std::string &query,
-            const FieldValidator &validator) override; // throws Error
-  std::unique_ptr<MySQLSession::ResultRow>
-  query_one(const std::string &query) override; // throws Error
+      override;  // throws Error, std::logic_error
+  std::unique_ptr<MySQLSession::ResultRow> query_one(
+      const std::string &query,
+      const FieldValidator &validator) override;  // throws Error
+  std::unique_ptr<MySQLSession::ResultRow> query_one(
+      const std::string &query) override;  // throws Error
 
-private:
+ private:
   /// After a failed statement: reports the node and reconnects if the
   /// statement may run again; whether it did.
   bool reconnected_after(const Error &e);
+  void report_node_failure(const Error &e, const ConnectionParameters &params);
 
   DestinationProvider *provider_{nullptr};
   ConnectionParameters connection_params_;
@@ -156,6 +157,6 @@ private:
   bool track_own_gtids_{false};
 };
 
-} // namespace collector
+}  // namespace collector
 
-#endif // ROUTER_SRC_MYSQL_REST_SERVICE_SRC_COLLECTOR_MYSQL_SQL_SESSION_H_
+#endif  // ROUTER_SRC_MYSQL_REST_SERVICE_SRC_COLLECTOR_MYSQL_SQL_SESSION_H_

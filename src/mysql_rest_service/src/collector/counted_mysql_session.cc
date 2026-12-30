@@ -29,7 +29,7 @@
 
 #include "collector/destination_provider.h"
 #include "mrs/router_observation_entities.h"
-#include "mrsd/compat_client.h" // restd: CR_*, ER_*
+#include "mrsd/compat_client.h"  // restd: CR_*, ER_*
 #include "mysql/harness/destination.h"
 
 namespace collector {
@@ -46,23 +46,23 @@ static const char kSetSqlModeWithBackslashEscapes[] =
 
 bool is_node_failure(unsigned int code) {
   switch (code) {
-  case CR_CONNECTION_ERROR:
-  case CR_CONN_HOST_ERROR:
-  case CR_UNKNOWN_HOST:
-  case CR_SERVER_GONE_ERROR:
-  case CR_SERVER_LOST:
-  case CR_SERVER_LOST_EXTENDED:
-  case CR_SSL_CONNECTION_ERROR:
-  case ER_UNKNOWN_COM_ERROR:   // WSREP has not yet prepared node
-  case ER_ERROR_DURING_COMMIT: // the node left the cluster at COMMIT
-    return true;
-  default:
-    return false;
+    case CR_CONNECTION_ERROR:
+    case CR_CONN_HOST_ERROR:
+    case CR_UNKNOWN_HOST:
+    case CR_SERVER_GONE_ERROR:
+    case CR_SERVER_LOST:
+    case CR_SERVER_LOST_EXTENDED:
+    case CR_SSL_CONNECTION_ERROR:
+    case ER_UNKNOWN_COM_ERROR:    // WSREP has not yet prepared node
+    case ER_ERROR_DURING_COMMIT:  // the node left the cluster at COMMIT
+      return true;
+    default:
+      return false;
   }
 }
 
 class GuardBoolSetFalse {
-public:
+ public:
   GuardBoolSetFalse(bool &value) : value_{value} {}
   ~GuardBoolSetFalse() { value_ = false; }
 
@@ -71,29 +71,27 @@ public:
 
 // X is a call expression, used as a statement.
 // NOLINTBEGIN(bugprone-macro-parentheses)
-#define CHECK_DISCONNECTION_RETURN(X)                                          \
-  {                                                                            \
-    GuardBoolSetFalse guard{reconnect_at_next_query_};                         \
-    try {                                                                      \
-      return X;                                                                \
-    } catch (const CountedMySQLSession::Error &e) {                            \
-      if (reconnected_after(e))                                                \
-        return X;                                                              \
-      throw;                                                                   \
-    }                                                                          \
+#define CHECK_DISCONNECTION_RETURN(X)                  \
+  {                                                    \
+    GuardBoolSetFalse guard{reconnect_at_next_query_}; \
+    try {                                              \
+      return X;                                        \
+    } catch (const CountedMySQLSession::Error &e) {    \
+      if (reconnected_after(e)) return X;              \
+      throw;                                           \
+    }                                                  \
   }
 
-#define CHECK_DISCONNECTION_VOID(X)                                            \
-  {                                                                            \
-    GuardBoolSetFalse guard{reconnect_at_next_query_};                         \
-    try {                                                                      \
-      X;                                                                       \
-    } catch (const CountedMySQLSession::Error &e) {                            \
-      if (!reconnected_after(e))                                               \
-        throw;                                                                 \
-      X;                                                                       \
-      return; /* restd: the retry succeeded */                                 \
-    }                                                                          \
+#define CHECK_DISCONNECTION_VOID(X)                    \
+  {                                                    \
+    GuardBoolSetFalse guard{reconnect_at_next_query_}; \
+    try {                                              \
+      X;                                               \
+    } catch (const CountedMySQLSession::Error &e) {    \
+      if (!reconnected_after(e)) throw;                \
+      X;                                               \
+      return; /* restd: the retry succeeded */         \
+    }                                                  \
   }
 // NOLINTEND(bugprone-macro-parentheses)
 
@@ -116,23 +114,32 @@ CountedMySQLSession::get_connection_parameters() const {
   return connection_params_;
 }
 
-bool CountedMySQLSession::reconnected_after(const Error &e) {
+void CountedMySQLSession::report_node_failure(
+    const Error &e, const ConnectionParameters &params) {
   if (provider_ && is_node_failure(e.code()))
-    provider_->report_failure(connection_params_.conn_opts.destination);
+    provider_->report_failure(params.conn_opts.destination);
+}
+
+bool CountedMySQLSession::on_supported_node() const {
+  return !provider_ ||
+         provider_->is_node_supported(connection_params_.conn_opts.destination);
+}
+
+bool CountedMySQLSession::reconnected_after(const Error &e) {
+  report_node_failure(e, connection_params_);
 
   // Only the first statement of a connection taken from a pool runs again,
   // and only when the server closed the connection while it was idle. With
-  // failover a connection lost while waiting for the answer
-  // (CR_SERVER_LOST) is not that: the node may have died after it ran the
-  // statement, which another node would then run a second time. An idle
-  // connection the server closed is found when it is taken from the pool.
-  if (!reconnect_at_next_query_)
-    return false;
+  // failover a connection lost while waiting for the answer is not that: the
+  // node may have died after it ran the statement, which another node would
+  // then run a second time. An idle connection the server closed is found
+  // when it is taken from the pool.
+  if (!reconnect_at_next_query_) return false;
+  const bool not_sent = e.code() == CR_SERVER_GONE_ERROR;
+  const bool lost =
+      e.code() == CR_SERVER_LOST || e.code() == CR_SERVER_LOST_EXTENDED;
   const bool failover = provider_ && provider_->is_dynamic();
-  if (e.code() != CR_SERVER_GONE_ERROR &&
-      (failover ||
-       (e.code() != CR_SERVER_LOST && e.code() != CR_SERVER_LOST_EXTENDED)))
-    return false;
+  if (!not_sent && !(lost && !failover)) return false;
 
   try {
     reconnect();
@@ -144,12 +151,9 @@ bool CountedMySQLSession::reconnected_after(const Error &e) {
 
 void CountedMySQLSession::reconnect() {
   auto params = connection_params_;
-  if (provider_ && provider_->is_dynamic()) {
-    const auto node = provider_->get_node(DestinationProvider::kNoWait);
-    if (!node)
-      throw NoDestinationError("No MariaDB node is available.");
-    params.conn_opts.destination = *node;
-  }
+  if (provider_)
+    params.conn_opts.destination =
+        provider_->require_node(DestinationProvider::kNoWait);
   disconnect();
   // a copy: connect_and_set_opts() assigns to initial_sqls_
   connect_and_set_opts(params, Sqls{initial_sqls_});
@@ -176,8 +180,7 @@ void CountedMySQLSession::connect_and_set_opts(
   try {
     connect(connection_params);
   } catch (const Error &e) {
-    if (provider_ && is_node_failure(e.code()))
-      provider_->report_failure(connection_params.conn_opts.destination);
+    report_node_failure(e, connection_params);
     throw;
   }
   reconnect_at_next_query_ = false;
@@ -306,18 +309,17 @@ void CountedMySQLSession::query(const std::string &query,
   CHECK_DISCONNECTION_VOID(MySQLSession::query(query, processor, validator));
 }
 
-std::unique_ptr<MySQLSession::ResultRow>
-CountedMySQLSession::query_one(const std::string &query,
-                               const FieldValidator &validator) {
+std::unique_ptr<MySQLSession::ResultRow> CountedMySQLSession::query_one(
+    const std::string &query, const FieldValidator &validator) {
   mrs::Counter<kEntityCounterMySQLQueries>::increment();
   CHECK_DISCONNECTION_RETURN(MySQLSession::query_one(query, validator));
 }
 
-std::unique_ptr<MySQLSession::ResultRow>
-CountedMySQLSession::query_one(const std::string &query) {
+std::unique_ptr<MySQLSession::ResultRow> CountedMySQLSession::query_one(
+    const std::string &query) {
   // It calls query_one with two arguments. There is no need to count this
   // call.
   CHECK_DISCONNECTION_RETURN(MySQLSession::query_one(query));
 }
 
-} // namespace collector
+}  // namespace collector

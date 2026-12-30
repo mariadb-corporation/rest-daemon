@@ -35,12 +35,12 @@
 #include "collector/destination_provider.h"
 #include "mrs/configuration.h"
 
-#include "secure_string.h" // NOLINT(build/include_subdir)
+#include "secure_string.h"  // NOLINT(build/include_subdir)
 
 namespace collector {
 
 class MysqlFixedPoolManager {
-public:
+ public:
   using MySQLSession = CountedMySQLSession;
   using ConnectionParameters = MySQLSession::ConnectionParameters;
   using MySqlFixedCacheManagerImpl = CacheManager<CountedMySQLSession *>;
@@ -49,16 +49,20 @@ public:
   using Object = MySqlFixedCacheManagerImpl::Object;
 
   class MysqlCacheCallbacks : public Callbacks {
-  public:
-    bool object_before_cache(Object, bool dirty) override;
-    bool object_retrived_from_cache(Object) override;
+   public:
+    // restd: the pool keeps every connection, usable or not. Upstream
+    // dropped the lost ones, and with the last one gone every request of
+    // the session was answered 429. get_instance() connects them again.
+    bool object_before_cache(Object, bool) override { return true; }
+    bool object_retrived_from_cache(Object) override { return true; }
     void object_remove(Object) override;
     Object object_allocate(bool wait) override;
   };
 
-public:
+ public:
   explicit MysqlFixedPoolManager(uint32_t passthrough_pool_size)
-      : num_instances_{passthrough_pool_size}, callbacks_{},
+      : num_instances_{passthrough_pool_size},
+        callbacks_{},
         cache_manager_{&callbacks_, num_instances_} {}
 
   virtual ~MysqlFixedPoolManager() = default;
@@ -74,19 +78,17 @@ public:
             const mysql_harness::SecureString &password);
 
   virtual void return_instance(CachedObject &object) {
-    if (object.parent_)
-      object.parent_->return_instance(object);
+    if (object.parent_) object.parent_->return_instance(object);
   }
 
-private:
+ private:
   uint32_t num_instances_;
-  DestinationProvider *destination_{nullptr};
   MysqlCacheCallbacks callbacks_;
   MySqlFixedCacheManagerImpl cache_manager_;
 };
 
 class db_pool_exhausted : public std::exception {};
 
-} // namespace collector
+}  // namespace collector
 
-#endif // ROUTER_SRC_REST_MRS_SRC_FIXED_CONNECTION_POOL_MANAGER_H_
+#endif  // ROUTER_SRC_REST_MRS_SRC_FIXED_CONNECTION_POOL_MANAGER_H_

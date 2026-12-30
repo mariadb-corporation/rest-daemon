@@ -25,8 +25,8 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
+#include "mrsd/compat_client.h"  // restd: is_client_error
 #include "collector/mysql_cache_manager.h"
-#include "mrsd/compat_client.h" // restd: is_client_error
 
 #include <vector>
 
@@ -43,7 +43,7 @@ namespace collector {
 
 namespace {
 class CacheOptions {
-public:
+ public:
   std::optional<uint32_t> metadata_ro_limit;
   std::optional<uint32_t> metadata_rw_limit;
   std::optional<uint32_t> userdata_ro_limit;
@@ -52,11 +52,10 @@ public:
 
 class ParseCacheOptions
     : public helper::json::RapidReaderHandlerToStruct<CacheOptions> {
-public:
+ public:
   template <typename ValueType>
   std::optional<uint32_t> to_uint(const ValueType &value) {
-    if (value == "auto")
-      return {};
+    if (value == "auto") return {};
 
     return std::stoul(value.c_str());
   }
@@ -78,7 +77,8 @@ public:
     }
   }
 
-  template <typename ValueType> void handle_value(const ValueType &vt) {
+  template <typename ValueType>
+  void handle_value(const ValueType &vt) {
     const auto &key = get_current_key();
     if (is_object_path()) {
       handle_object_value(key, vt);
@@ -100,14 +100,15 @@ CacheOptions parse_json_options(const std::string &options) {
   auto result = helper::json::text_to_handler<ParseCacheOptions>(options);
 
   if (!result) {
-    log_error("Failed to parse 'MysqlCacheManager' options from global JSON "
-              "configuration");
+    log_error(
+        "Failed to parse 'MysqlCacheManager' options from global JSON "
+        "configuration");
   }
 
   return result.value_or(ParseCacheOptions::Result{});
 }
 
-} // namespace
+}  // namespace
 
 using Object = MysqlCacheManager::Object;
 
@@ -141,12 +142,10 @@ void MysqlCacheManager::MysqlCacheCallbacks::object_remove(Object obj) {
 bool MysqlCacheManager::MysqlCacheCallbacks::object_before_cache(Object obj,
                                                                  bool dirty) {
   auto last_error = obj->last_errno();
-  if (mrsd::is_client_error(last_error))
-    return false;
+  if (mrsd::is_client_error(last_error)) return false;
   // If we are at other server, then just drop such connection,
   // we only need to cache the connections to default server.
-  if (!is_default_server(obj))
-    return false;
+  if (!is_default_server(obj)) return false;
 
   try {
     object_restore_defaults(obj, dirty);
@@ -218,19 +217,17 @@ MysqlCacheManager::ConnectionParameters
 MysqlCacheManager::MysqlCacheCallbacks::new_connection_params(bool wait) {
   using collector::DestinationProvider;
   MysqlCacheManager::ConnectionParameters result;
-  const auto node = connection_configuration_.provider_->get_node(
+  const auto node = connection_configuration_.provider_->require_node(
       wait ? DestinationProvider::kWaitUntilAvaiable
            : DestinationProvider::kNoWait);
 
-  if (!node.has_value())
-    throw NoDestinationError("No MariaDB node is available.");
   log_debug("MysqlCacheManager::new_connection_params address:%s",
-            node->str().c_str());
+            node.str().c_str());
   //  result.ssl_opts.ssl_mode = SSL_MODE_PREFERRED;
   result.conn_opts.username = connection_configuration_.mysql_user_;
   result.conn_opts.password = connection_configuration_.mysql_password_;
 
-  result.conn_opts.destination = *node;
+  result.conn_opts.destination = node;
 
   result.conn_opts.extra_client_flags = CLIENT_FOUND_ROWS;
 
@@ -269,4 +266,4 @@ MysqlCacheManager::clone_instance(
   return obj;
 }
 
-} // namespace collector
+}  // namespace collector
