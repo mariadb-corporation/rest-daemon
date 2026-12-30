@@ -687,19 +687,82 @@ Done, in `src/mysql_rest_service` (`collector/`):
 - Failover tests on a real three-node cluster (`tests/galera/cluster.sh`, Docker; the
   nodes listen on 127.0.0.1:13301..13303). Started by hand, to keep the CI time down.
 
-### Open point
-Failover for a primary with asynchronous replicas: a different monitor on the same
-provider. Not planned here; it would follow Milestone 4, since reads from a lagging
-replica need the GTID work.
+## Milestones 4 and 7: a primary with replicas (draft, 2026-12-30)
 
-## Open point: GTID read-your-writes on MariaDB (Milestone 4)
+Two parts that need each other. Milestone 4: a read waits on its node for the GTID of
+the client's last write (`$asof`), as upstream did on MySQL. Milestone 7: the daemon's
+connections follow a primary with asynchronous replicas (`failover_mode=replication`):
+writes to the primary, reads to the replicas.
 
-`readOwnWrites`, `_metadata.gtid` and the `$asof` filter are built on MySQL's GTIDs
-(`session_track_gtids`, `gtid_executed`, `WAIT_FOR_EXECUTED_GTID_SET`); MariaDB's differ
-(`domain-server-sequence`, `last_gtid`, `MASTER_GTID_WAIT`). On MariaDB the daemon refuses
-`asof` with a clear error. The MariaDB shell and plugins carry the same open point
-("unverified on MariaDB"); it is solved, if needed, in the three repositories together.
-It only matters for deployments with read-only replicas.
+Galera needs neither: `failover_sync_reads` (M6.3) makes every read wait, without a
+GTID. `$asof` there would only spare the reads that follow no write that wait; not
+planned.
+
+### What is there
+- Upstream's flow is in the tree, parked: a write's answer carries `_metadata.gtid`
+  (from the session tracker), a read takes `{"$asof": "<gtid>"}` in its filter, the
+  `GtidManager` remembers per node what it has seen so that most reads need no wait, the
+  read waits on a reader and moves to the writer when the wait times out
+  (`QueryRetryOnRO`). Options per service/schema/object: `query.wait`, `query.embedWait`;
+  global: `gtid.cache.enable`, `gtid.cache.refreshRate`, `gtid.cache.refreshWhenIncreasesBy`.
+- All of it speaks MySQL: `session_track_gtids`, `gtid_executed`,
+  `WAIT_FOR_EXECUTED_GTID_SET`, `GTID_SUBSET`, GTIDs as `uuid:interval`. On MariaDB the
+  session tracker is not asked for, and `$asof` is refused with a 400.
+- The SDKs and the shell send `$asof` when `readOwnWrites` is set; their side is the
+  open point "unverified on MariaDB" of those repositories. The wire format stays:
+  a string in `_metadata.gtid`, the same string back in `$asof`.
+
+### MariaDB's side (to confirm in M7.0)
+- A GTID is `domain-server-sequence`; a position is one GTID per domain. Within a
+  domain the sequence orders the transactions (`gtid_strict_mode`).
+- The session's last write: `@@last_gtid`. Asked for with each answer through
+  `session_track_system_variables` if the server tracks it; with a statement after the
+  write otherwise.
+- Waiting on a replica: `MASTER_GTID_WAIT(gtid, timeout)`, 0 or -1 (timeout).
+- What a node has: `@@gtid_current_pos` (`gtid_slave_pos` and `gtid_binlog_pos` merged).
+- Needs the binary log on the primary; without it there is no GTID and the answers
+  carry none, as today.
+
+### Design
+- **GTIDs:** a MariaDB `Gtid` and position next to the MySQL classes of `gtid.h`, which
+  go; the `GtidManager` keeps a position per node (the highest sequence per domain).
+  "Is it there" is a comparison, a wait is `MASTER_GTID_WAIT`.
+- **Monitor:** the poll threads, the snapshot and the provider of Milestone 6 stay; what
+  a poll asks and how a node is chosen is the mode's. Galera: as it is. Replication:
+  - writer: the node that is no replica and not read-only. Two of them: the first in
+    the configured order, and an error in the log. None: no writes.
+  - readers: the replicas whose threads run and that are not behind by more than
+    `failover_max_replica_lag`; the primary when there is none.
+  - The daemon follows a promotion, it doesn't make one: that is the job of whoever
+    runs the servers (MaxScale, a script, a person).
+- **Reads after writes:** `$asof` (Milestone 4). Without it a read from a replica may
+  miss the client's last write; `failover_max_replica_lag` bounds by how much.
+- **Pools, errors, status endpoint, setup:** as Milestone 6. A write on a node that
+  turned replica fails with 1290, which already asks for a poll (M6.2).
+
+### Configuration (proposed)
+| Option | Meaning |
+|---|---|
+| `failover_mode` | adds `replication` |
+| `failover_max_replica_lag` | seconds a replica may be behind and still take reads (default 10; 0: any) |
+
+The other `failover_*` options apply as they are; `failover_sync_reads` and
+`failover_discover_nodes` are Galera's and refused with `replication`.
+
+### Phases, each on a branch of its own
+- **M7.0 spike:** a primary with two replicas in Docker (`tests/replication/`), and
+  what the statements above answer: on the primary, on a replica, on a lagging and a
+  stopped replica, after a promotion, and on a Galera node.
+- **M4.1 GTIDs of MariaDB:** the types, `_metadata.gtid` in the answers of writes.
+- **M4.2 `$asof`:** the wait, the per-node positions, the move to the writer on a
+  timeout; the 400 goes.
+- **M7.1 monitor:** `failover_mode=replication`, the selector's rules above.
+- **M7.2 lag, visibility, setup, docs:** `failover_max_replica_lag`, the status
+  endpoint's fields, `--setup`, README; load tests with a promotion.
+
+### Not in the daemon
+The SDKs' and the shell's `readOwnWrites` on MariaDB (their repositories); promoting
+a replica.
 
 ## Open point: ids and names shared with the shell and plugins (review later)
 
