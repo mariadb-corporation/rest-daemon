@@ -1,0 +1,64 @@
+/*
+  Copyright (c) 2026, MariaDB plc.
+
+  This program is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License, version 2.0,
+  as published by the Free Software Foundation.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program; if not, write to the Free Software
+  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
+*/
+
+#ifndef ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_GALERA_H_
+#define ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_GALERA_H_
+
+#include <atomic>
+#include <memory>
+
+#include "collector/destination_provider.h"
+#include "collector/galera_monitor.h"
+
+namespace collector {
+
+/**
+ * The node for a new connection, as the Galera monitor sees the cluster:
+ * the writer for read-write connections; for read-only ones the usable
+ * readers in turn, and the writer when there are none.
+ */
+class DestinationGalera : public DestinationProvider {
+ public:
+  enum class Role { kReadWrite, kReadOnly };
+
+  DestinationGalera(std::shared_ptr<GaleraMonitor> monitor, Role role,
+                    const SslConfiguration &ssl)
+      : monitor_{std::move(monitor)}, role_{role}, ssl_{ssl} {}
+
+  /**
+   * kNoWait waits too while the nodes are polled for the first time; after
+   * that it returns at once. The other modes wait up to the monitor's
+   * max_wait() for a node to become usable.
+   */
+  std::optional<Node> get_node(const WaitingOp wait) override;
+  /// whether a connection to the node may still be used
+  bool is_node_supported(const Node &node) override;
+  const SslConfiguration &get_ssl_configuration() override { return ssl_; }
+  bool is_dynamic() const override { return true; }
+
+ private:
+  std::optional<Node> pick(const GaleraMonitor::Snapshot &snapshot);
+
+  const std::shared_ptr<GaleraMonitor> monitor_;
+  const Role role_;
+  const SslConfiguration ssl_;
+  std::atomic<uint32_t> next_reader_{0};
+};
+
+}  // namespace collector
+
+#endif  // ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_GALERA_H_

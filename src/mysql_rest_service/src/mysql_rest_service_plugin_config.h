@@ -58,6 +58,12 @@ class PluginConfig : public ::mysql_harness::BasePluginConfig,
   using IntOption = mysql_harness::IntOption<T>;
 
   const std::string k_option_metadata_refresh = "metadata_refresh_interval";
+  const std::string k_option_failover_mode = "failover_mode";
+  const std::string k_option_failover_check_interval =
+      "failover_check_interval";
+  const std::string k_option_failover_check_timeout = "failover_check_timeout";
+  const std::string k_option_failover_failback_delay =
+      "failover_failback_delay";
 
  public:
   explicit PluginConfig(const ConfigSection *section,

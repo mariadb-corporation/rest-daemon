@@ -51,6 +51,7 @@
 #include "mysqlrouter/mysql_rest_service_export.h"
 #include "mysqlrouter/server_compatibility.h"
 
+#include "collector/galera_monitor.h"
 #include "collector/mysql_cache_manager.h"
 #include "helper/plugin_monitor.h"
 #include "helper/task_control.h"
@@ -367,7 +368,15 @@ static void run(mysql_harness::PluginFuncEnv *env) {
   try {
     // restd: upstream waited here for the routing plugins that provided the
     // destinations; they are now configured directly in this section.
-    if (g_mrs_configuration->init_runtime_configuration()) {
+    // restd: under the mutex, as stop() reads the failover monitor that this
+    // creates
+    bool initialized;
+    {
+      std::lock_guard<std::mutex> lock{g_mrds_module_mutex};
+      if (g_stop_requested) return;
+      initialized = g_mrs_configuration->init_runtime_configuration();
+    }
+    if (initialized) {
       MrsModule *module;
       {
         std::lock_guard<std::mutex> lock{g_mrds_module_mutex};
@@ -400,6 +409,9 @@ static void stop(mysql_harness::PluginFuncEnv * /* env */) {
   if (g_mrs_configuration) g_mrs_configuration->service_monitor_->abort();
   std::lock_guard<std::mutex> lock{g_mrds_module_mutex};
   g_stop_requested = true;
+  // restd: first, so that nothing keeps waiting for a usable node
+  if (g_mrs_configuration && g_mrs_configuration->failover_monitor_)
+    g_mrs_configuration->failover_monitor_->stop();
   if (g_mrds_module) g_mrds_module->stop();
 }
 

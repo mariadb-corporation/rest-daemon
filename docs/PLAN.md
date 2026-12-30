@@ -435,8 +435,9 @@ log messages and docs.
   `mysql-26.7.0` = `06a5c1c99c3`). Its `metadata_cache` shows the refresh loop and the
   change notification; its Group Replication queries and InnoDB Cluster metadata don't
   apply.
-- **Monitor:** one thread polls each configured node with short timeouts, on its own
-  connections with the `metadata_user` account and the section's `ssl_*` options. It
+- **Monitor:** one thread per configured node polls it with short timeouts, on its own
+  connection with the `metadata_user` account and the section's `ssl_*` options. A node
+  that doesn't answer therefore doesn't delay the polls of the others. Each poll
   publishes an immutable snapshot, so requests never wait for a poll.
 - **Usable node:** `wsrep_cluster_status` = `Primary`, `wsrep_ready` = `ON`,
   `wsrep_local_state` = 4 (Synced) or 2 (Donor/Desynced), `wsrep_reject_queries` =
@@ -461,9 +462,9 @@ log messages and docs.
 | Option | |
 |---|---|
 | `failover_mode` | `none` (default, today's behaviour) or `galera` |
-| `failover_check_interval` | time between two polls of a node |
-| `failover_check_timeout` | connect and read timeout of a poll |
-| `failover_failback_delay` | how long a returning node must be usable before it takes the writes back |
+| `failover_check_interval` | seconds between two polls of a node (default 1; fractions allowed) |
+| `failover_check_timeout` | connect and read timeout of a poll, in whole seconds (default 2) |
+| `failover_failback_delay` | seconds a returning node must be usable before it takes the writes back (default 30) |
 | `failover_discover_nodes` | `off` (default) or `on`: also use the cluster's members that aren't configured (M6.5) |
 
 ### Phase M6.0: spike on a three-node cluster ✅ done (2026-12-30)
@@ -522,11 +523,28 @@ Decisions:
 Limit, to be documented: with `wsrep_sst_method=rsync` a donor blocks its writes for the
 length of a full state transfer, and the status doesn't show it. `mariabackup` doesn't.
 
-### Phase M6.1: monitor and provider
+### Phase M6.1: monitor and provider ✅ done (2026-12-30)
 - `GaleraMonitor`, `DestinationGalera`, the options above, their validation and the
   `is_dynamic()` paths of the metadata monitor.
 - **Exit:** unit tests cover node states, choice of the writer, failback delay and a mixed
   cluster; `failover_mode=none` behaves exactly as before.
+
+Done, in `src/mysql_rest_service` (`collector/`):
+- `GaleraSelector` (`galera_selector.{h,cc}`): the choice itself, without threads or a
+  clock of its own. A node behind one that wasn't polled yet isn't chosen, so that at
+  startup the first answer doesn't decide. Two clusters behind one list: the one most
+  usable nodes name, the first node's in a tie.
+- `GaleraMonitor` (`galera_monitor.{h,cc}`): the poll threads, `check_now()` for M6.2 and
+  `wait_for()`; one statement per poll.
+- `DestinationGalera` (`destination_galera.{h,cc}`): the provider. A request waits for the
+  first round of polls; with a wait mode, up to twice the interval plus the timeout.
+- Without `read_only_destinations` the reads go to the writer.
+- `tests/galera/restd.sh` runs the daemon against the test cluster. Seen there: the writer
+  is left within 1 s of its node being killed, the metadata monitor goes on on the next
+  node, and the writes return 30 s after the node is back.
+- Tests: `GaleraSelector*`, `GaleraMonitorTest` (24 cases); ctest 115/115 on macOS.
+- Also fixed: the component tests' mock server still expected the `sql_mode` statement
+  from before #32, so `RouterMrsConfig.id_mismatch` failed on `main`.
 
 ### Phase M6.2: connection pools and errors
 - Pools: check the node when a connection is taken out as well, drop the idle connections

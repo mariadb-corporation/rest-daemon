@@ -1,0 +1,129 @@
+/*
+  Copyright (c) 2026, MariaDB plc.
+
+  This program is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License, version 2.0,
+  as published by the Free Software Foundation.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program; if not, write to the Free Software
+  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
+*/
+
+#ifndef ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_GALERA_SELECTOR_H_
+#define ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_GALERA_SELECTOR_H_
+
+#include <chrono>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "mysql/harness/destination.h"
+
+namespace collector {
+
+/**
+ * What one poll of a node returned (Galera failover, PLAN.md Milestone 6).
+ */
+struct GaleraNodeStatus {
+  bool reachable{false};
+  /// why the node didn't answer the poll
+  std::string error;
+  /// the server has the wsrep status and variables
+  bool is_galera{false};
+  /// wsrep_cluster_status
+  std::string cluster_status;
+  /// wsrep_local_state: 4 Synced, 2 Donor/Desynced
+  int local_state{0};
+  /// wsrep_ready
+  bool ready{false};
+  /// @@wsrep_reject_queries
+  std::string reject_queries;
+  /// @@read_only
+  bool read_only{false};
+  /// wsrep_cluster_state_uuid
+  std::string cluster_uuid;
+
+  bool synced() const { return local_state == kStateSynced; }
+
+  /**
+   * Why the node can't take statements; empty when it can.
+   *
+   * A donor (state 2) stays usable: a healthy node is one for a moment each
+   * time another node rejoins (M6.0).
+   */
+  std::string unusable_reason() const;
+
+  static constexpr int kStateDonor = 2;
+  static constexpr int kStateSynced = 4;
+};
+
+/**
+ * Chooses the nodes the daemon's connections go to, from the polls of the
+ * configured nodes. No threads and no clock of its own: GaleraMonitor feeds
+ * it.
+ *
+ * Writes go to one node, the first usable one in the order of the read-write
+ * list, so that daemons with the same list choose the same node. A node that
+ * returns takes the writes back only after `failback_delay` of being usable.
+ * Reads go to the usable nodes of the read-only list, Synced ones first.
+ */
+class GaleraSelector {
+ public:
+  using Node = mysql_harness::Destination;
+  using Clock = std::chrono::steady_clock;
+
+  struct Snapshot {
+    std::optional<Node> writer;
+    /// empty: reads go to the writer
+    std::vector<Node> readers;
+    /// every node was polled at least once
+    bool complete{false};
+  };
+
+  GaleraSelector(const std::vector<Node> &read_write,
+                 const std::vector<Node> &read_only,
+                 Clock::duration failback_delay);
+
+  /// the nodes to poll: the read-write list, then what the read-only list adds
+  std::vector<Node> nodes() const;
+
+  /// Records a poll of nodes()[index] and chooses again.
+  void update(size_t index, const GaleraNodeStatus &status,
+              Clock::time_point now);
+
+  std::shared_ptr<const Snapshot> snapshot() const { return snapshot_; }
+
+ private:
+  struct Entry {
+    Node node;
+    bool for_writes{false};
+    bool for_reads{false};
+    bool polled{false};
+    GaleraNodeStatus status;
+    /// what the log last said about the node; empty: usable
+    std::string logged_reason;
+    bool writable{false};
+    Clock::time_point writable_since{};
+  };
+
+  void choose(Clock::time_point now);
+  std::string cluster_uuid() const;
+  std::optional<size_t> choose_writer(Clock::time_point now) const;
+
+  std::vector<Entry> entries_;
+  Clock::duration failback_delay_;
+  std::optional<size_t> writer_;
+  bool no_writer_logged_{false};
+  std::shared_ptr<const Snapshot> snapshot_{std::make_shared<Snapshot>()};
+};
+
+}  // namespace collector
+
+#endif  // ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_GALERA_SELECTOR_H_
