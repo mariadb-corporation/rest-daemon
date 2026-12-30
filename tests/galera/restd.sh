@@ -19,6 +19,9 @@
 #
 #   restd.sh setup    deploy the REST metadata schema, the service of
 #                     service.sql and a deployment in .restd
+#   restd.sh option NAME VALUE
+#                     set an option of the daemon's [mariadb_rest_service]
+#                     section, for the next start
 #   restd.sh start    start the daemon (HTTP on 127.0.0.1:18443, no TLS)
 #   restd.sh stop
 #   restd.sh log      print its log
@@ -56,6 +59,12 @@ case "${1:-}" in
     sed -i.bak "s/^read_write_destinations=.*/read_write_destinations=$NODES\\
 read_only_destinations=$NODES\\
 failover_mode=galera/" "$DEPLOY/mariadb-restd.conf"
+    ;;
+  option)
+    conf=$DEPLOY/mariadb-restd.conf
+    sed -i.bak "/^$2=/d" "$conf"
+    sed -i.bak "s/^failover_mode=.*/&\\
+$2=$3/" "$conf"
     ;;
   start)
     "$BIN/mariadb-restd" -c "$DEPLOY/mariadb-restd.conf" \

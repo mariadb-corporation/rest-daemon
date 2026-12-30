@@ -276,6 +276,8 @@ PluginConfig::PluginConfig(const ConfigSection *section,
       section, k_option_failover_check_timeout, IntOption<uint32_t>{1, 3600})};
   failover_failback_delay_ = get_option(
       section, k_option_failover_failback_delay, MilliSecondsOption{0});
+  failover_sync_reads_ =
+      get_option(section, k_option_failover_sync_reads, mysql_harness::BoolOption{});
 
   wait_for_metadata_schema_access_ =
       get_option(section, "wait_for_metadata_schema_access", SecondsOption{});
@@ -347,6 +349,7 @@ std::string PluginConfig::get_default(std::string_view option) const {
   if (option == k_option_failover_check_interval) return "1";
   if (option == k_option_failover_check_timeout) return "2";
   if (option == k_option_failover_failback_delay) return "30";
+  if (option == k_option_failover_sync_reads) return "1";
   if (option == "metadata_schema")
     return std::string(mrs::database::kMetadataSchemaBaseName);
 

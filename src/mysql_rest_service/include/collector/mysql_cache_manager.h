@@ -56,7 +56,11 @@ class ConnectionConfiguration {
                           const mrs::Configuration &configuration)
       : type_{type},
         provider_{is_rw() ? configuration.provider_rw_.get()
-                          : configuration.provider_ro_.get()} {
+                          : configuration.provider_ro_.get()},
+        sync_reads_{!is_rw() &&
+                    configuration.failover_mode_ ==
+                        mrs::Configuration::FailoverMode::kGalera &&
+                    configuration.failover_sync_reads_} {
     switch (type) {
       case kMySQLConnectionMetadataRW:
       case kMySQLConnectionMetadataRO:
@@ -83,6 +87,9 @@ class ConnectionConfiguration {
 
   MySQLConnection type_{kMySQLConnectionMetadataRO};
   DestinationProvider *provider_{nullptr};
+  // restd: Galera failover, a read connection: a statement waits until the
+  // node has applied what the cluster committed before (failover_sync_reads)
+  bool sync_reads_{false};
   std::string mysql_user_;
   mysql_harness::SecureString mysql_password_;
 };

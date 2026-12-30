@@ -122,6 +122,11 @@ Object MysqlCacheManager::MysqlCacheCallbacks::object_allocate(bool wait) {
   if (!role_.empty()) {
     sqls.push_back("SET ROLE "s + role_);
   }
+  // restd: a read may run on another node than the write before it; with
+  // this the client still sees what it has just written
+  if (connection_configuration_.sync_reads_) {
+    sqls.push_back("SET SESSION wsrep_sync_wait = 1");
+  }
 
   // restd: GTID tracking is parked (Milestone 4); execute_initial_sqls()
   // skips it, a MariaDB server has no session_track_gtids

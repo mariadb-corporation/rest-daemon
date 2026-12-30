@@ -465,6 +465,7 @@ log messages and docs.
 | `failover_check_interval` | seconds between two polls of a node (default 1; fractions allowed) |
 | `failover_check_timeout` | connect and read timeout of a poll, in whole seconds (default 2) |
 | `failover_failback_delay` | seconds a returning node must be usable before it takes the writes back (default 30) |
+| `failover_sync_reads` | `1` (default) or `0`: a read waits until its node has applied what the cluster committed before it, so a client sees its own writes (M6.3) |
 | `failover_discover_nodes` | `off` (default) or `on`: also use the cluster's members that aren't configured (M6.5) |
 
 ### Phase M6.0: spike on a three-node cluster ✅ done (2026-12-30)
@@ -582,11 +583,20 @@ Done, in `src/mysql_rest_service` (`collector/`):
   the metadata monitor's. The pass-through pool's reconnect has no test yet (it needs a
   MariaDB Internal sign-in on the test cluster).
 
-### Phase M6.3: reads after writes
-- A read on another node may not see a write the client has just made. Options: accept and
-  document it, set `wsrep_sync_wait` on the read connections (consistent, slower), or
-  leave it to `asof`. Align with Milestone 4.
-- **Exit:** the behaviour is decided, tested and documented.
+### Phase M6.3: reads after writes (done)
+- Decision: the read connections of a cluster wait until their node has applied what the
+  cluster committed before the statement (`SET SESSION wsrep_sync_wait = 1` when the
+  connection is set up). On by default, off with `failover_sync_reads=0`. `asof` stays
+  with Milestone 4: it needs GTIDs, this does not, and it covers every client without a
+  change on its side.
+- Write connections don't need it: they are on the writer, which certified the writes
+  before. The pass-through pool is on the writer too.
+- Measured with `tests/galera/reads.py` (write a row, read it back at once, 16 writers in
+  the background, readers on all three nodes, 8000 reads): without the wait 138 reads
+  missed their own write, with it none; the median read went from 2.3 ms to 3.2 ms, the
+  99th percentile stayed at 12.5 ms.
+- Limit: a read on a node that can't catch up within the provider's
+  `repl.causal_read_timeout` (30 s) fails with error 1205.
 
 ### Phase M6.4: visibility, setup and docs
 - Log each change of the writer and of a node's state once, with the reason; show the

@@ -77,6 +77,8 @@ class Configuration {
   std::chrono::milliseconds failover_check_interval_;
   std::chrono::seconds failover_check_timeout_;
   std::chrono::milliseconds failover_failback_delay_;
+  // reads wait until their node has applied what the cluster committed
+  bool failover_sync_reads_{true};
   std::optional<std::string> router_name_;
   uint32_t default_mysql_cache_instances_;
   uint32_t http_port_;

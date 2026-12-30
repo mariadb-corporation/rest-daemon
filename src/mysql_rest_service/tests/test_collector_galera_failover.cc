@@ -598,3 +598,30 @@ TEST_F(GaleraFailoverPoolTest, no_reconnect_without_a_usable_node) {
   EXPECT_CALL(session, connect_and_set_opts(_, _)).Times(0);
   EXPECT_THROW(session.reconnect(), collector::NoDestinationError);
 }
+
+// --- reads after writes (M6.3)
+
+TEST(GaleraFailoverSyncReads, only_the_read_connections_of_a_cluster_wait) {
+  using collector::ConnectionConfiguration;
+  mrs::Configuration configuration;
+  configuration.failover_mode_ = mrs::Configuration::FailoverMode::kGalera;
+
+  for (auto type : {collector::kMySQLConnectionMetadataRO,
+                    collector::kMySQLConnectionUserdataRO})
+    EXPECT_TRUE(ConnectionConfiguration(type, configuration).sync_reads_);
+  // a write runs on the node that certified the writes before it
+  for (auto type : {collector::kMySQLConnectionMetadataRW,
+                    collector::kMySQLConnectionUserdataRW})
+    EXPECT_FALSE(ConnectionConfiguration(type, configuration).sync_reads_);
+
+  configuration.failover_sync_reads_ = false;
+  EXPECT_FALSE(ConnectionConfiguration(collector::kMySQLConnectionUserdataRO,
+                                       configuration)
+                   .sync_reads_);
+
+  configuration.failover_sync_reads_ = true;
+  configuration.failover_mode_ = mrs::Configuration::FailoverMode::kNone;
+  EXPECT_FALSE(ConnectionConfiguration(collector::kMySQLConnectionUserdataRO,
+                                       configuration)
+                   .sync_reads_);
+}

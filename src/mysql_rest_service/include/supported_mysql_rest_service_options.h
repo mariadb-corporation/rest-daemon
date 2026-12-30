@@ -52,6 +52,7 @@ static constexpr std::array mysql_rest_service_supported_options{
     "failover_check_interval",
     "failover_check_timeout",
     "failover_failback_delay",
+    "failover_sync_reads",
     // deprecated names, accepted until the next major release
     "mysql_user",
     "mysql_user_data_access",
