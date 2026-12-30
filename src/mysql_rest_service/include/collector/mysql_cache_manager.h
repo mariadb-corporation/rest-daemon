@@ -57,9 +57,7 @@ class ConnectionConfiguration {
       : type_{type},
         provider_{is_rw() ? configuration.provider_rw_.get()
                           : configuration.provider_ro_.get()},
-        sync_reads_{configuration.failover_mode_ ==
-                        mrs::Configuration::FailoverMode::kGalera &&
-                    configuration.failover_sync_reads_} {
+        sync_reads_{configuration.failover_syncs_reads()} {
     switch (type) {
       case kMySQLConnectionMetadataRW:
       case kMySQLConnectionMetadataRO:

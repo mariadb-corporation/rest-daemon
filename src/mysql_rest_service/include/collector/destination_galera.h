@@ -52,6 +52,8 @@ class DestinationGalera : public DestinationProvider {
   /// The nodes of this role: the readers; without one, and for writes, the
   /// writer.
   std::vector<Node> candidates(const GaleraMonitor::Snapshot &snapshot) const;
+  /// candidates() isn't empty
+  bool has_candidates(const GaleraMonitor::Snapshot &snapshot) const;
   std::optional<Node> pick(const GaleraMonitor::Snapshot &snapshot);
 
   const std::shared_ptr<GaleraMonitor> monitor_;

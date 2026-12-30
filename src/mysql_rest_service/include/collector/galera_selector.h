@@ -25,7 +25,6 @@
 #include <utility>
 #include <vector>
 
-#include "collector/destination_provider.h"
 #include "mysql/harness/destination.h"
 
 namespace mysqlrouter {
@@ -179,6 +178,9 @@ class GaleraSelector {
   /// adds and drops the discovered nodes, by the members the nodes report
   void discover(const std::string &cluster_uuid);
   std::string cluster_uuid() const;
+  /// The entry before `entry` that is the same node, reached at another
+  /// address (the node's id tells); nullptr: there is none.
+  const Entry *alias_of(const Entry &entry) const;
   /// where the node is in entries_
   std::optional<size_t> index_of(const Node &node) const;
   std::optional<size_t> choose_writer(Clock::time_point now) const;

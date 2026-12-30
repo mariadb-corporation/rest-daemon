@@ -79,6 +79,10 @@ class Configuration {
   std::chrono::milliseconds failover_failback_delay_;
   // reads wait until their node has applied what the cluster committed
   bool failover_sync_reads_{true};
+  // the connections of the pools are set up for that
+  bool failover_syncs_reads() const {
+    return failover_mode_ == FailoverMode::kGalera && failover_sync_reads_;
+  }
   // also use the members of the cluster that aren't configured
   bool failover_discover_nodes_{false};
   // the realm of the [rest_daemon] section, where the failover status is

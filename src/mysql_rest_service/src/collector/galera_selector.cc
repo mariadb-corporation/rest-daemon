@@ -29,6 +29,7 @@
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
 
+#include "collector/destination_provider.h"
 #include "mysql/harness/logging/logging.h"
 
 IMPORT_LOG_FUNCTIONS()
@@ -196,6 +197,17 @@ void GaleraSelector::discover(const std::string &cluster_uuid) {
   }
 }
 
+const GaleraSelector::Entry *GaleraSelector::alias_of(
+    const Entry &entry) const {
+  if (!entry.status || entry.status->node_uuid.empty()) return nullptr;
+  for (const auto &other : entries_) {
+    if (&other == &entry) break;
+    if (other.status && other.status->node_uuid == entry.status->node_uuid)
+      return &other;
+  }
+  return nullptr;
+}
+
 // The cluster the usable nodes belong to: the one most of them name; the
 // first node's in a tie, so that every daemon decides the same. The
 // configured nodes decide: which members were found depends on the order of
@@ -204,7 +216,9 @@ std::string GaleraSelector::cluster_uuid() const {
   std::map<std::string, size_t> votes;
   for (const bool discovered : {false, true}) {
     for (const auto &e : entries_) {
-      if (e.discovered == discovered && e.status && e.own_reason.empty())
+      // a node under two addresses has one vote
+      if (e.discovered == discovered && e.status && e.own_reason.empty() &&
+          !alias_of(e))
         ++votes[e.status->cluster_uuid];
     }
     if (!votes.empty()) break;
@@ -304,17 +318,11 @@ void GaleraSelector::choose(Clock::time_point now, const Node &polled) {
                  ", the others: " + uuid + ")";
     // One node under two addresses is used once, under the first of them:
     // a member that advertises another address than the configured one, or
-    // a node configured by its name and by its IP. The node's id tells.
-    if (e.reason.empty() && !e.status->node_uuid.empty()) {
-      const auto same = std::find_if(
-          entries_.begin(), entries_.end(), [&e](const Entry &other) {
-            return &other == &e || (other.status && other.status->node_uuid ==
-                                                        e.status->node_uuid);
-          });
-      if (&*same != &e)
-        e.reason = "it is the node " + same->node.str() +
-                   (e.discovered ? ", under the address it advertises"
-                                 : ", configured under a second address");
+    // a node configured by its name and by its IP.
+    if (const auto *same = e.reason.empty() ? alias_of(e) : nullptr) {
+      e.reason = "it is the node " + same->node.str() +
+                 (e.discovered ? ", under the address it advertises"
+                               : ", configured under a second address");
     }
     // A member that wasn't used is polled rarely, and this isn't its poll:
     // its status may be old, of a node that is gone meanwhile. It stays as

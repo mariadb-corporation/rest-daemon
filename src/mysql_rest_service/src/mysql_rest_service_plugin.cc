@@ -299,8 +299,8 @@ class MrsModule {
         failover_status.emplace(
             rest_api, RestFailoverStatus::path_regex,
             std::make_unique<RestFailoverStatus>(*realm, failover));
-        // not run yet: the REST API hasn't started, and runs it then
-        failover_spec_waits = !rest_api.try_process_spec(failover_spec_adder);
+        // run now, or when the REST API starts
+        rest_api.try_process_spec(failover_spec_adder);
       }
     }
     init();
@@ -312,9 +312,11 @@ class MrsModule {
 
   virtual void stop() {
     // restd: first, so that nothing keeps waiting for a usable node
-    failover_status.reset();
-    if (std::exchange(failover_spec_waits, false))
+    if (failover_status) {
+      // nothing to remove if it ran
       RestApiComponent::get_instance().remove_process_spec(failover_spec_adder);
+      failover_status.reset();
+    }
     if (auto &failover = configuration.failover_monitor_) failover->stop();
     slow_monitor.stop();
     mrs_monitor.stop();
@@ -333,7 +335,6 @@ class MrsModule {
 
   const ::mrs::Configuration &configuration;
   std::optional<RestApiComponentPath> failover_status;
-  bool failover_spec_waits{false};
   std::shared_ptr<mrs::interface::EndpointConfiguration> endpoint_configuration{
       std::make_shared<mrs::EndpointConfiguration>(configuration)};
   const std::string jwt_secret;

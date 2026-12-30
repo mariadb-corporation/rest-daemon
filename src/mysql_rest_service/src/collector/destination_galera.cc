@@ -38,24 +38,24 @@ std::optional<DestinationGalera::Node> DestinationGalera::pick(
                nodes.size()];
 }
 
+bool DestinationGalera::has_candidates(
+    const GaleraMonitor::Snapshot &snapshot) const {
+  return snapshot.writer.has_value() ||
+         (role_ == Role::kReadOnly && !snapshot.readers.empty());
+}
+
 std::optional<DestinationGalera::Node> DestinationGalera::get_node(
     const WaitingOp wait) {
-  if (wait == kNoWait) {
-    auto snapshot = monitor_->snapshot();
-    // A node that wasn't polled yet may be the one to use: the daemon has
-    // just started, or the node was found in the member list a moment ago.
-    // Its first answer is waited for, which takes the check timeout at
-    // most. Once every node has answered and none can be used, waiting
-    // doesn't help: the request fails at once.
-    if (candidates(*snapshot).empty() && !snapshot->complete) {
-      snapshot = monitor_->wait_for([this](const auto &s) {
-        return s.complete || !candidates(s).empty();
-      });
-    }
-    return pick(*snapshot);
-  }
-  return pick(*monitor_->wait_for(
-      [this](const auto &snapshot) { return !candidates(snapshot).empty(); }));
+  // kNoWait doesn't wait for a node to become usable, but it does for the
+  // first answer of a node that wasn't polled yet, which may be the one to
+  // use: the daemon has just started, or the node was found in the member
+  // list a moment ago. That answer comes within the check timeout, as a
+  // rule. Once every node has answered and none can be used, waiting
+  // doesn't help: the request fails at once. Either wait ends after the
+  // monitor's max_wait().
+  return pick(*monitor_->wait_for([this, wait](const auto &snapshot) {
+    return has_candidates(snapshot) || (wait == kNoWait && snapshot.complete);
+  }));
 }
 
 bool DestinationGalera::is_node_supported(const Node &node) {

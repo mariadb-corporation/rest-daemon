@@ -51,6 +51,9 @@ class DestinationProvider {
   using Node = mysql_harness::Destination;
   using SslConfiguration = mrs::SslConfiguration;
 
+  /// kNoWait: the node to use by what is known. A provider that follows a
+  /// cluster still waits for what it is about to know (DestinationGalera).
+  /// kWaitUntilAvaiable: waits for a node to be usable, for a limited time.
   enum WaitingOp { kNoWait, kWaitUntilAvaiable, kWaitUntilTimeout };
 
  public:

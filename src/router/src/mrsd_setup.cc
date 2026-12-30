@@ -30,6 +30,7 @@
 
 #include "bootstrap_mysql_account.h"
 #include "certificate_handler.h"
+#include "collector/destination_provider.h"
 #include "collector/galera_selector.h"
 #include "config_section_printer.h"
 #include "keyring/keyring_manager.h"

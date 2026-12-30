@@ -175,12 +175,12 @@ void GaleraMonitor::reset() {
 void GaleraMonitor::run(Watch *watch) {
   my_thread_self_setname("Failover check");
   std::unique_lock lock{mutex_};
-  while (state_ != State::kStopped && !watch->removed) {
+  while (!leaving(*watch)) {
     watch->check_requested = false;
     lock.unlock();
     const auto status = watch->probe->check();  // up to the check timeout
     lock.lock();
-    if (state_ == State::kStopped || watch->removed) break;
+    if (leaving(*watch)) break;
 
     const int intervals =
         selector_.update(watch->node, status, GaleraSelector::Clock::now());
@@ -196,8 +196,7 @@ void GaleraMonitor::run(Watch *watch) {
     changed_.notify_all();
 
     wake_.wait_for(lock, options_.check_interval * intervals, [this, watch] {
-      return state_ == State::kStopped || watch->removed ||
-             watch->check_requested;
+      return leaving(*watch) || watch->check_requested;
     });
   }
   watch->done = true;

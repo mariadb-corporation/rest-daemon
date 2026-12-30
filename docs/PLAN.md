@@ -661,12 +661,14 @@ Done, in `src/mysql_rest_service` (`collector/`):
 
 ### Phase M6.6: follow-ups (done)
 - A request that finds no node waits while a node hasn't been polled yet (the daemon
-  starts, a member was just found), for the check timeout at most, and fails at once
+  starts, a member was just found): until that node answers, which the check timeout
+  bounds as a rule (twice the check interval and timeout at the very most). It fails at once
   when every node has answered and none can be used: no queue of waiting requests
   while the cluster is down.
 - One node under two addresses is used once, also when both are configured (its name
   and its IP): the first in the lists is the node, the second is named in the log
   (warning) and in the status endpoint, and takes over when the first stops answering.
+  It has one vote for the cluster (M6.1).
 - `/daemon/failover` is in the OpenAPI document. The handler stays in the REST service
   plugin, which owns the monitor; the `rest_daemon` plugin gives the realm.
 - One check for a pooled connection that can be handed out again, for both pools; one

@@ -268,10 +268,8 @@ void SchemaMonitor::run() {
                            : std::move(*session_check_version);
 
         // with failover_sync_reads the pool has set it on the connection
-        const bool pool_waits = configuration_.failover_mode_ ==
-                                    mrs::Configuration::FailoverMode::kGalera &&
-                                configuration_.failover_sync_reads_;
-        if (!pool_waits) sync_wait_on_galera(session.get(), &is_galera);
+        if (!configuration_.failover_syncs_reads())
+          sync_wait_on_galera(session.get(), &is_galera);
 
         const auto schema_version = query_schema_version(session.get());
         if (schema_version != current_schema_version) {

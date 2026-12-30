@@ -75,8 +75,8 @@ MysqlFixedPoolManager::ConnectionParameters new_connection_params(
     DestinationProvider *destination, const std::string &user,
     const mysql_harness::SecureString &password) {
   MysqlFixedPoolManager::ConnectionParameters result;
-  // no wait: this runs on the thread of a login request, and a provider that
-  // follows a cluster would hold it until a node is usable
+  // no wait for a node to become usable: this runs on the thread of a login
+  // request
   const auto node = destination->require_node(DestinationProvider::kNoWait);
 
   log_debug("MysqlFixedPoolManager::new_connection_params address:%s",

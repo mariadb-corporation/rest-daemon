@@ -120,6 +120,10 @@ class GaleraMonitor {
   };
 
   void run(Watch *watch);
+  /// the watch's thread is to end. With mutex_ held.
+  bool leaving(const Watch &watch) const {
+    return state_ != State::kRunning || watch.removed;
+  }
   /// Brings the watches in line with the selector's nodes. With mutex_ held.
   void sync_watches();
 
