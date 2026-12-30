@@ -1448,7 +1448,13 @@ function get_response(stmt_key, options) {
         }
       };
     case "mrs_set_sql_mode":
-      return {"stmt": "SET @@SESSION.sql_mode=DEFAULT;", "ok": {}};
+      // CountedMySQLSession's kSetSqlModeWithBackslashEscapes
+      return {
+        "stmt":
+            "SET @@SESSION.sql_mode = TRIM(BOTH ',' FROM REPLACE(CONCAT(',', " +
+            "@@GLOBAL.sql_mode, ','), ',NO_BACKSLASH_ESCAPES,', ','))",
+        "ok": {}
+      };
     case "mrs_set_meta_provider_role":
       return {"stmt": "SET ROLE mariadb_rest_service_meta_provider", "ok": {}};
     case "mrs_select_basedir":
