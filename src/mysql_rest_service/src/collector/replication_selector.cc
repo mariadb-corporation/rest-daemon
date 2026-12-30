@@ -20,7 +20,6 @@
 #include <algorithm>
 #include <utility>
 
-#include "mrs/database/helper/gtid.h"
 #include "mysql/harness/logging/logging.h"
 
 IMPORT_LOG_FUNCTIONS()
@@ -30,12 +29,17 @@ namespace collector {
 namespace {
 
 using mrs::database::is_ahead;
-using mrs::database::to_position;
 
 std::shared_ptr<FailoverSnapshot> new_snapshot() {
   auto snapshot = std::make_shared<FailoverSnapshot>();
   snapshot->mode = "replication";
   return snapshot;
+}
+
+// what a node that answers is
+const char *state_of(const ReplicationNodeStatus &status) {
+  if (!status.is_replica()) return status.read_only ? "read-only" : "primary";
+  return status.replicating ? "replica" : "replica, not replicating";
 }
 
 }  // namespace
@@ -44,8 +48,7 @@ ReplicationSelector::ReplicationSelector(const std::vector<Node> &read_write,
                                          const std::vector<Node> &read_only)
     : snapshot_{new_snapshot()} {
   const auto entry_of = [this](const Node &node) -> Entry & {
-    for (auto &e : entries_)
-      if (e.node == node) return e;
+    if (auto *entry = find(node)) return *entry;
     return entries_.emplace_back(Entry{NodeState{node}});
   };
   for (const auto &node : read_write) entry_of(node).for_writes = true;
@@ -58,26 +61,34 @@ std::vector<ReplicationSelector::Node> ReplicationSelector::nodes() const {
   return result;
 }
 
+ReplicationSelector::Entry *ReplicationSelector::find(const Node &node) {
+  for (auto &e : entries_)
+    if (e.node == node) return &e;
+  return nullptr;
+}
+
 int ReplicationSelector::update(const Node &node,
-                                const FailoverNodeStatus &status,
+                                const FailoverNodeStatus &polled,
                                 Clock::time_point) {
-  for (auto &e : entries_) {
-    if (!(e.node == node)) continue;
-    e.replication = std::get<ReplicationNodeStatus>(status);
+  if (auto *entry = find(node)) {
+    const auto &status = std::get<ReplicationNodeStatus>(polled);
+    entry->status = status;
+    entry->position = mrs::database::to_position(status.position);
+    entry->polled = true;
+    entry->state = state_of(status);
+    entry->server_read_only = status.read_only;
     choose();
-    break;
   }
   return 1;
 }
 
-const ReplicationSelector::Entry *ReplicationSelector::node_ahead_of(
-    const Entry &entry) const {
-  const auto position = to_position(entry.replication->position);
+const ReplicationSelector::Entry *
+ReplicationSelector::node_ahead_of_old_primary(const Entry &primary) const {
+  if (primary.status->replicas > 0) return nullptr;
   for (const auto &other : entries_) {
-    if (&other == &entry || !other.replication || !other.replication->reachable)
+    if (&other == &primary || !other.status || !other.status->reachable)
       continue;
-    if (is_ahead(to_position(other.replication->position), position))
-      return &other;
+    if (is_ahead(other.position, primary.position)) return &other;
   }
   return nullptr;
 }
@@ -85,22 +96,14 @@ const ReplicationSelector::Entry *ReplicationSelector::node_ahead_of(
 const ReplicationSelector::Entry *ReplicationSelector::choose_writer() const {
   const Entry *best = nullptr;
   for (const auto &e : entries_) {
-    if (!e.for_writes || !e.replication || !e.replication->is_primary())
+    if (!e.for_writes || !e.is_primary() || node_ahead_of_old_primary(e))
       continue;
-    // an old primary that came back while the primary is away
-    if (e.replication->replicas == 0 && node_ahead_of(e)) continue;
-    if (!best) {
-      best = &e;
-      continue;
-    }
-    const auto &b = *best->replication;
-    const bool newer = is_ahead(to_position(e.replication->position),
-                                to_position(b.position)) &&
-                       !is_ahead(to_position(b.position),
-                                 to_position(e.replication->position));
-    if (e.replication->replicas > b.replicas ||
-        (e.replication->replicas == b.replicas && newer))
-      best = &e;
+    // the most replicas, then the newest position, then the first
+    const bool better = !best || e.status->replicas > best->status->replicas ||
+                        (e.status->replicas == best->status->replicas &&
+                         is_ahead(e.position, best->position) &&
+                         !is_ahead(best->position, e.position));
+    if (better) best = &e;
   }
   return best;
 }
@@ -109,12 +112,12 @@ void ReplicationSelector::log_node_change(Entry *entry) {
   // a node that doesn't answer is reported once, not for each of the errors
   // the attempts end with
   const std::string logged =
-      entry->replication->reachable ? entry->reason : "unreachable";
+      entry->status->reachable ? entry->reason : "unreachable";
   if (logged == entry->logged_reason) return;
 
   if (entry->reason.empty()) {
     log_info("Failover: node %s is usable again", entry->node.str().c_str());
-  } else if (entry->replication->is_primary()) {
+  } else if (entry->is_primary()) {
     // a second primary: writes that go there are lost to the others
     log_error("Failover: node %s is not used: %s", entry->node.str().c_str(),
               entry->reason.c_str());
@@ -125,34 +128,15 @@ void ReplicationSelector::log_node_change(Entry *entry) {
   entry->logged_reason = logged;
 }
 
-void ReplicationSelector::log_writer_change(const std::optional<Node> &writer,
-                                            bool complete) const {
-  if (!writer) {
-    // once, when the writer is lost or the first round of polls found none
-    if (complete && (snapshot_->writer || !snapshot_->complete))
-      log_error("Failover: no node can take writes");
-  } else if (!snapshot_->writer) {
-    log_system("Failover: writes go to %s", writer->str().c_str());
-  } else if (writer != snapshot_->writer) {
-    log_system("Failover: writes move from %s to %s",
-               snapshot_->writer->str().c_str(), writer->str().c_str());
-  }
-}
-
 void ReplicationSelector::choose() {
   auto snapshot = new_snapshot();
-  snapshot->complete =
-      std::all_of(entries_.begin(), entries_.end(),
-                  [](const Entry &e) { return e.replication.has_value(); });
+  snapshot->complete = std::all_of(entries_.begin(), entries_.end(),
+                                   [](const Entry &e) { return e.polled; });
 
-  const auto entry_of = [this](const Node &node) -> const Entry & {
-    return *std::find_if(entries_.begin(), entries_.end(),
-                         [&node](const Entry &e) { return e.node == node; });
-  };
   // The writer stays while it is a primary. A new one is chosen once every
   // node has answered or failed to: the first primary to answer may be an
   // old one.
-  if (writer_ && !entry_of(*writer_).replication->is_primary()) writer_.reset();
+  if (writer_ && !find(*writer_)->is_primary()) writer_.reset();
   if (!writer_ && snapshot->complete) {
     if (const auto *writer = choose_writer()) writer_ = writer->node;
   }
@@ -161,19 +145,19 @@ void ReplicationSelector::choose() {
   std::vector<Node> replicating;
   std::vector<Node> answering;
   for (auto &e : entries_) {
-    if (!e.replication) continue;
-    const auto &status = *e.replication;
+    if (!e.status) continue;
+    const auto &status = *e.status;
     e.reason.clear();
     if (!status.reachable) {
       e.reason = status.error.empty() ? "it doesn't answer" : status.error;
-    } else if (status.is_primary() && !(writer_ == e.node)) {
+    } else if (e.is_primary() && !(writer_ == e.node)) {
       if (writer_) {
         e.reason =
             "it is a second primary (not read-only, and it replicates "
             "from nobody): the writes go to " +
             writer_->str();
       } else if (const auto *ahead =
-                     e.for_writes ? node_ahead_of(e) : nullptr) {
+                     e.for_writes ? node_ahead_of_old_primary(e) : nullptr) {
         e.reason = "it is not read-only, but no node replicates from it and " +
                    ahead->node.str() + " has transactions it lacks";
       }
@@ -181,7 +165,7 @@ void ReplicationSelector::choose() {
     log_node_change(&e);
 
     if (!e.reason.empty() || !e.for_reads || writer_ == e.node) continue;
-    if (status.is_primary()) {
+    if (e.is_primary()) {
       // one that may take the writes is about to: the first round of polls
       // isn't over. One that the configuration gives no writes has the
       // newest data there is.
@@ -190,7 +174,7 @@ void ReplicationSelector::choose() {
     }
     (status.replicating ? replicating : answering).push_back(e.node);
   }
-  log_writer_change(snapshot->writer, snapshot->complete);
+  log_writer_change(*snapshot_, snapshot->writer, snapshot->complete);
 
   snapshot->readers = std::move(replicating.empty() ? answering : replicating);
   snapshot->nodes.assign(entries_.begin(), entries_.end());

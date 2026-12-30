@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "collector/failover_selector.h"
+#include "mrs/database/helper/gtid.h"
 
 namespace collector {
 
@@ -43,6 +44,17 @@ namespace collector {
  * Reads go to the nodes of the read-only list that replicate; when none
  * does, to every one that answers (old data is what there is then); then to
  * the writer.
+ *
+ * What the rules take for granted:
+ * - "Has transactions another lacks" compares sequence numbers per domain
+ *   (see GtidSet::contains()). A replica with writes of its own, or with a
+ *   domain of its own, looks ahead of a primary: one that no node
+ *   replicates from then takes no writes.
+ * - Slaves_connected counts every replica, also one that isn't configured
+ *   here.
+ * - Only the first writer waits for every node's first poll, up to the
+ *   check timeout of one that doesn't answer. Later choices go by the last
+ *   poll of each node, which is up to a check interval old.
  */
 class ReplicationSelector : public FailoverSelector {
  public:
@@ -61,19 +73,26 @@ class ReplicationSelector : public FailoverSelector {
 
  private:
   struct Entry : NodeState {
+    /// the last poll; none yet at startup
+    std::optional<ReplicationNodeStatus> status;
+    /// status->position
+    mrs::database::GtidSets position;
     /// what the log last said about the node; empty: usable
     std::string logged_reason;
+
+    bool is_primary() const { return status && status->is_primary(); }
   };
 
   void choose();
+  Entry *find(const Node &node);
   /// The primary to send the writes to when there is no writer; nullptr:
   /// none.
   const Entry *choose_writer() const;
-  /// A reachable node that has transactions `entry` lacks; nullptr: none.
-  const Entry *node_ahead_of(const Entry &entry) const;
+  /// For a primary that no node replicates from: a node that answers and
+  /// has transactions it lacks. Then it is an old primary that came back,
+  /// not one to send writes to. nullptr: there is none.
+  const Entry *node_ahead_of_old_primary(const Entry &primary) const;
   void log_node_change(Entry *entry);
-  void log_writer_change(const std::optional<Node> &writer,
-                         bool complete) const;
 
   std::vector<Entry> entries_;
   std::optional<Node> writer_;

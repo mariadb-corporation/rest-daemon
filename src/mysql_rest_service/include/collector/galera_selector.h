@@ -94,6 +94,8 @@ class GaleraSelector : public FailoverSelector {
 
  private:
   struct Entry : NodeState {
+    /// the last poll; none yet at startup
+    std::optional<GaleraNodeStatus> status;
     /// why the node can't take statements, by its own status; empty: it can
     std::string own_reason;
     /// what the log last said about the node; empty: usable, unset: nothing
@@ -115,8 +117,6 @@ class GaleraSelector : public FailoverSelector {
   std::optional<size_t> index_of(const Node &node) const;
   std::optional<size_t> choose_writer(Clock::time_point now) const;
   void log_node_change(Entry *entry);
-  void log_writer_change(const std::optional<Node> &writer,
-                         bool complete) const;
 
   std::vector<Entry> entries_;
   Clock::duration failback_delay_;

@@ -113,21 +113,23 @@ struct ReplicationNodeStatus {
 using FailoverNodeStatus =
     std::variant<GaleraNodeStatus, ReplicationNodeStatus>;
 
-/// What is known of a node.
+/// What is known of a node, as the selector of the mode publishes it.
 struct FailoverNodeState {
   mysql_harness::Destination node;
   bool for_writes{false};
   bool for_reads{false};
-  /// the last poll, of the mode's kind; none yet at startup
-  std::optional<GaleraNodeStatus> status;
-  std::optional<ReplicationNodeStatus> replication;
+  /// a poll of the node was recorded; not yet at startup
+  bool polled{false};
+  /// what the node is by its last poll, in the mode's words (the status
+  /// endpoint's "state" of a usable node)
+  std::string state;
+  /// @@read_only at the last poll
+  bool server_read_only{false};
   /// why the node isn't used: by its own status, or by what the others
   /// say; empty (with a status): usable
   std::string reason;
   /// not configured: found in the cluster's member list
   bool discovered{false};
-
-  bool polled() const { return status || replication; }
 };
 
 /// What the daemon's connections go by. Immutable once published.
@@ -171,6 +173,13 @@ class FailoverSelector {
   virtual std::shared_ptr<const FailoverSnapshot> snapshot() const = 0;
   /// The nodes to poll now, not at their next turn.
   virtual std::vector<Node> take_rechecks() { return {}; }
+
+ protected:
+  /// Says in the log that the writes go elsewhere, or nowhere: `writer` and
+  /// `complete` are what follows `previous`.
+  static void log_writer_change(const FailoverSnapshot &previous,
+                                const std::optional<Node> &writer,
+                                bool complete);
 };
 
 }  // namespace collector

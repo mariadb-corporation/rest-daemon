@@ -129,6 +129,17 @@ TEST_F(ReplicationSelectorTest, no_writer_before_every_node_has_answered) {
   EXPECT_EQ(kNode1, sut_.snapshot()->writer);
 }
 
+// before the first round of polls is over, a primary with replicas is not
+// taken for an old one, whatever the positions polled so far say
+TEST_F(ReplicationSelectorTest, a_primary_with_replicas_is_not_an_old_one) {
+  sut_.update(kNode1, primary("0-1-10", 2), {});
+  sut_.update(kNode2, replica("0-1-11"), {});
+  EXPECT_EQ("", reason_of(sut_, kNode1));
+
+  sut_.update(kNode3, replica("0-1-11"), {});
+  EXPECT_EQ(kNode1, sut_.snapshot()->writer);
+}
+
 TEST_F(ReplicationSelectorTest, the_primary_need_not_be_the_first_node) {
   set(replica(), primary("0-2-10"), replica());
   EXPECT_EQ(kNode2, sut_.snapshot()->writer);

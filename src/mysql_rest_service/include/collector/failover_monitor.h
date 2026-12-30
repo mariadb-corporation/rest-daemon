@@ -83,9 +83,10 @@ class FailoverMonitor {
   ~FailoverMonitor();
 
   /// The probes of the daemon: a connection to the node, kept between polls.
+  /// `mode` is the monitor's (Options::mode): it says what a poll asks.
   static ProbeFactory session_probes(const Account &account,
                                      std::chrono::seconds check_timeout,
-                                     Mode mode = Mode::kGalera);
+                                     Mode mode);
 
   using PositionObserver =
       std::function<void(const Node &, const std::string &position)>;

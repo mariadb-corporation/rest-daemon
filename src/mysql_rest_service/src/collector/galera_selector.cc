@@ -60,8 +60,12 @@ int GaleraSelector::update(const Node &node, const GaleraNodeStatus &status,
                            Clock::time_point now) {
   auto index = index_of(node);
   if (!index) return 1;
-  entries_[*index].status = status;
-  entries_[*index].own_reason = status.unusable_reason();
+  auto &entry = entries_[*index];
+  entry.status = status;
+  entry.polled = true;
+  entry.state = status.synced() ? "synced" : "desynced";
+  entry.server_read_only = status.read_only;
+  entry.own_reason = status.unusable_reason();
   choose(now, node);
 
   // the discovered nodes may have changed
@@ -220,20 +224,6 @@ void GaleraSelector::log_node_change(Entry *entry) {
   entry->logged_reason = logged;
 }
 
-void GaleraSelector::log_writer_change(const std::optional<Node> &writer,
-                                       bool complete) const {
-  if (!writer) {
-    // once, when the writer is lost or the first round of polls found none
-    if (complete && (snapshot_->writer || !snapshot_->complete))
-      log_error("Failover: no node can take writes");
-  } else if (!writer_) {
-    log_system("Failover: writes go to %s", writer->str().c_str());
-  } else if (writer != writer_) {
-    log_system("Failover: writes move from %s to %s", writer_->str().c_str(),
-               writer->str().c_str());
-  }
-}
-
 void GaleraSelector::choose(Clock::time_point now, const Node &polled) {
   const auto uuid = cluster_uuid();
   if (discover_nodes_) discover(uuid);
@@ -291,7 +281,7 @@ void GaleraSelector::choose(Clock::time_point now, const Node &polled) {
 
   const auto writer = choose_writer(now);
   if (writer) snapshot->writer = entries_[*writer].node;
-  log_writer_change(snapshot->writer, snapshot->complete);
+  log_writer_change(*snapshot_, snapshot->writer, snapshot->complete);
   writer_ = snapshot->writer;
 
   // A node that isn't Synced can be far behind, and a read that waits for

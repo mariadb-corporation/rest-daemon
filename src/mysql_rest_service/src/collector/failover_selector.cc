@@ -26,19 +26,26 @@
 #include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
 
+#include "mysql/harness/logging/logging.h"
+
+IMPORT_LOG_FUNCTIONS()
+
 namespace collector {
 
-namespace {
-
-// what a usable node is
-const char *state(const FailoverNodeState &n) {
-  if (n.status) return n.status->synced() ? "synced" : "desynced";
-  if (!n.replication->is_replica())
-    return n.replication->read_only ? "read-only" : "primary";
-  return n.replication->replicating ? "replica" : "replica, not replicating";
+void FailoverSelector::log_writer_change(const FailoverSnapshot &previous,
+                                         const std::optional<Node> &writer,
+                                         bool complete) {
+  if (!writer) {
+    // once, when the writer is lost or the first round of polls found none
+    if (complete && (previous.writer || !previous.complete))
+      log_error("Failover: no node can take writes");
+  } else if (!previous.writer) {
+    log_system("Failover: writes go to %s", writer->str().c_str());
+  } else if (writer != previous.writer) {
+    log_system("Failover: writes move from %s to %s",
+               previous.writer->str().c_str(), writer->str().c_str());
+  }
 }
-
-}  // namespace
 
 bool FailoverSnapshot::takes_reads(const Node &node) const {
   if (readers.empty()) return writer == node;
@@ -63,7 +70,7 @@ std::string FailoverSnapshot::to_json() const {
   json.Key("nodes");
   json.StartArray();
   for (const auto &n : nodes) {
-    const bool usable = n.polled() && n.reason.empty();
+    const bool usable = n.polled && n.reason.empty();
     json.StartObject();
     string("address", n.node.str());
     // what the configuration lets the node do
@@ -76,11 +83,11 @@ std::string FailoverSnapshot::to_json() const {
       json.Key("discovered");
       json.Bool(true);
     }
-    string("state", !n.polled() ? "unknown" : !usable ? "unusable" : state(n));
+    string("state", !n.polled ? "unknown" : !usable ? "unusable" : n.state);
     if (!n.reason.empty()) string("reason", n.reason);
     if (usable) {
       json.Key("serverReadOnly");
-      json.Bool(n.status ? n.status->read_only : n.replication->read_only);
+      json.Bool(n.server_read_only);
     }
     // what the daemon sends to the node now
     json.Key("writes");
