@@ -23,6 +23,7 @@
 #include <strings.h>
 #endif
 
+#include "mysql/harness/string_utils.h"
 #include "mysqld_error.h"
 #include "mysqlrouter/mysql_session.h"
 
@@ -38,7 +39,8 @@ const char kStatusQuery[] =
     "SELECT VARIABLE_NAME, VARIABLE_VALUE"
     " FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME IN"
     " ('wsrep_cluster_status', 'wsrep_ready', 'wsrep_local_state',"
-    " 'wsrep_cluster_state_uuid')"
+    " 'wsrep_cluster_state_uuid', 'wsrep_gcomm_uuid',"
+    " 'wsrep_incoming_addresses')"
     " UNION ALL SELECT 'read_only', @@GLOBAL.read_only"
     " UNION ALL SELECT 'wsrep_reject_queries', @@GLOBAL.wsrep_reject_queries";
 
@@ -67,6 +69,10 @@ void set(GaleraNodeStatus *status, const char *name, const char *value) {
     status->local_state = atoi(value);
   } else if (strcasecmp(name, "wsrep_cluster_state_uuid") == 0) {
     status->cluster_uuid = value;
+  } else if (strcasecmp(name, "wsrep_gcomm_uuid") == 0) {
+    status->node_uuid = value;
+  } else if (strcasecmp(name, "wsrep_incoming_addresses") == 0) {
+    status->members = mysql_harness::split_string(value, ',', false);
   } else if (strcasecmp(name, "read_only") == 0) {
     status->read_only = !is_off(value);
   } else if (strcasecmp(name, "wsrep_reject_queries") == 0) {

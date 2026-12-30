@@ -459,12 +459,30 @@ writes this, after checking that the nodes are in the server's cluster.
 | `failover_check_timeout` | seconds a node has to answer a check (default 2) |
 | `failover_failback_delay` | seconds a returning node must be usable before it takes the writes back (default 30) |
 | `failover_sync_reads` | `1` (default) or `0`: reads wait for the writes the cluster committed before them |
+| `failover_discover_nodes` | `0` (default) or `1`: also use the members of the cluster that aren't configured |
 
 Each change is logged once (`Failover: writes move from db1:3306 to
 db2:3306`, `Failover: node db1:3306 is not used: ...`). With the
 `[rest_daemon]` plugin configured and a `require_realm` set for it,
 `/api/20190715/daemon/failover` returns the writer and the state of every
 node to the users of that realm.
+
+With `failover_discover_nodes=1` restd also uses the members of the cluster
+that the configuration doesn't name, so that a node added to the cluster needs
+no change of the configuration. It reads the members from the usable nodes
+(`wsrep_incoming_addresses`) and checks them like the configured ones. They
+take reads (if `read_only_destinations` is set), and writes only while no
+configured node can; a member is dropped when it leaves the cluster. The
+members must advertise an address restd can reach (`wsrep_node_incoming_address`;
+a member that advertises port 0 is tried on the port of the node that lists
+it): one it can't reach, or a second address of a node it already knows, is
+named once in the log and not used. The list isn't stored: restd starts from
+the configured nodes, so name at least two.
+
+While the cluster decides that a member has failed (`evs.suspect_timeout`,
+5 s by default) its other nodes answer neither writes nor, with
+`failover_sync_reads`, reads; a read that waits longer than its time limit is
+answered `504`.
 
 A request that is running on a node that stops answering without closing its
 connections (a frozen host, a network partition) waits for the read timeout

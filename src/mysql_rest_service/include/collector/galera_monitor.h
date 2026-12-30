@@ -64,6 +64,8 @@ class GaleraMonitor {
     std::chrono::seconds check_timeout;
     /// how long a returning node must be usable before it takes the writes
     std::chrono::milliseconds failback_delay;
+    /// also use the members of the cluster that aren't configured
+    bool discover_nodes{false};
   };
 
   /// The account and TLS settings the polls connect with.
@@ -105,17 +107,31 @@ class GaleraMonitor {
   void check_now(const Node &node);
 
  private:
-  void run(size_t index);
+  /// A node and the thread that polls it.
+  struct Watch {
+    Node node;
+    std::unique_ptr<GaleraNodeProbe> probe;
+    bool check_requested{false};
+    /// the node left the member list: the thread ends
+    bool removed{false};
+    /// the thread has left its loop
+    bool done{false};
+    std::thread thread;
+  };
+
+  void run(Watch *watch);
+  /// Brings the watches in line with the selector's nodes. With mutex_ held.
+  void sync_watches();
 
   const Options options_;
+  const ProbeFactory probe_factory_;
   mutable std::mutex mutex_;
   mutable std::condition_variable changed_;  // a new snapshot, or stopped
   std::condition_variable wake_;             // check_now(), or stopped
   GaleraSelector selector_;
-  const std::vector<Node> nodes_;
-  std::vector<std::unique_ptr<GaleraNodeProbe>> probes_;
-  std::vector<bool> check_requested_;
-  std::vector<std::thread> threads_;
+  /// unique_ptr: the threads keep a pointer to their watch
+  std::vector<std::unique_ptr<Watch>> watches_;
+  bool running_{false};
   bool stopped_{false};
 };
 

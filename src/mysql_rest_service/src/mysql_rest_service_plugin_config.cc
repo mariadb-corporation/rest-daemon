@@ -278,6 +278,8 @@ PluginConfig::PluginConfig(const ConfigSection *section,
       section, k_option_failover_failback_delay, MilliSecondsOption{0});
   failover_sync_reads_ =
       get_option(section, k_option_failover_sync_reads, mysql_harness::BoolOption{});
+  failover_discover_nodes_ = get_option(
+      section, k_option_failover_discover_nodes, mysql_harness::BoolOption{});
 
   wait_for_metadata_schema_access_ =
       get_option(section, "wait_for_metadata_schema_access", SecondsOption{});
@@ -290,9 +292,9 @@ PluginConfig::PluginConfig(const ConfigSection *section,
 void PluginConfig::init_galera_failover() {
   using collector::DestinationGalera;
   using collector::GaleraMonitor;
-  const GaleraMonitor::Options options{failover_check_interval_,
-                                       failover_check_timeout_,
-                                       failover_failback_delay_};
+  const GaleraMonitor::Options options{
+      failover_check_interval_, failover_check_timeout_,
+      failover_failback_delay_, failover_discover_nodes_};
   const auto read_only =
       parse_destinations("read_only_destinations", destinations_ro_);
 
@@ -350,6 +352,7 @@ std::string PluginConfig::get_default(std::string_view option) const {
   if (option == k_option_failover_check_timeout) return "2";
   if (option == k_option_failover_failback_delay) return "30";
   if (option == k_option_failover_sync_reads) return "1";
+  if (option == k_option_failover_discover_nodes) return "0";
   if (option == "metadata_schema")
     return std::string(mrs::database::kMetadataSchemaBaseName);
 

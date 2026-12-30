@@ -668,3 +668,193 @@ TEST(GaleraFailoverStatus, the_state_of_every_node) {
   EXPECT_THAT(json, HasSubstr(R"("serverReadOnly":false,"writes":false,)"
                               R"("reads":false}]})"));
 }
+
+// --- finding the cluster's members (M6.5)
+
+namespace {
+
+const Node kNode4{mysql_harness::TcpDestination{"node4", 3306}};
+const Node kNode5{mysql_harness::TcpDestination{"node5", 3306}};
+
+GaleraNodeStatus member(const std::string &node_uuid,
+                        std::vector<std::string> members,
+                        GaleraNodeStatus status = synced()) {
+  status.node_uuid = node_uuid;
+  status.members = std::move(members);
+  return status;
+}
+
+const std::vector<std::string> kFiveMembers{
+    "node1:3306", "node2:3306", "node5:3306", "node4:3306", "node3:3306"};
+
+}  // namespace
+
+class GaleraDiscoveryTest : public Test {
+ public:
+  std::optional<Node> writer() { return sut_.snapshot()->writer; }
+  std::vector<Node> readers() { return sut_.snapshot()->readers; }
+
+  // node1 and node2 are configured, for writes and reads
+  GaleraSelector sut_{{kNode1, kNode2}, {kNode1, kNode2}, 30s, true};
+};
+
+TEST(GaleraDiscoveryOff, the_member_list_is_ignored) {
+  GaleraSelector sut{{kNode1}, {kNode1}, 30s};
+  sut.update(kNode1, member("n1", kFiveMembers), {});
+  EXPECT_THAT(sut.nodes(), ElementsAre(kNode1));
+}
+
+// the configured nodes first, in their order; then the others by address, so
+// that every daemon has the same order
+TEST_F(GaleraDiscoveryTest, members_come_after_the_configured_nodes) {
+  sut_.update(kNode2, member("n2", kFiveMembers), {});
+  EXPECT_THAT(sut_.nodes(),
+              ElementsAre(kNode1, kNode2, kNode3, kNode4, kNode5));
+  // not polled yet: not used
+  EXPECT_THAT(readers(), ElementsAre(kNode2));
+}
+
+TEST_F(GaleraDiscoveryTest, a_member_takes_reads_once_it_was_polled) {
+  sut_.update(kNode1, member("n1", kFiveMembers), {});
+  sut_.update(kNode2, member("n2", kFiveMembers), {});
+  sut_.update(kNode4, member("n4", kFiveMembers), {});
+  EXPECT_EQ(kNode1, writer());
+  EXPECT_THAT(readers(), ElementsAre(kNode1, kNode2, kNode4));
+  EXPECT_TRUE(sut_.snapshot()->nodes[3].discovered);
+  EXPECT_FALSE(sut_.snapshot()->nodes[1].discovered);
+}
+
+TEST(GaleraDiscoveryRoles, without_nodes_for_reads_a_member_takes_none) {
+  GaleraSelector sut{{kNode1}, {}, 30s, true};
+  sut.update(kNode1, member("n1", {"node1:3306", "node2:3306"}), {});
+  sut.update(kNode2, member("n2", {"node1:3306", "node2:3306"}), {});
+  EXPECT_THAT(sut.snapshot()->readers, IsEmpty());
+  EXPECT_EQ(kNode1, sut.snapshot()->writer);
+}
+
+// writes go to a member only when no configured node can take them, and
+// return to a configured one
+TEST_F(GaleraDiscoveryTest, a_member_is_the_last_choice_for_writes) {
+  GaleraSelector::Clock::time_point now{};
+  for (const auto &node : {kNode1, kNode2, kNode3, kNode4, kNode5})
+    sut_.update(node, member(node.str(), kFiveMembers), now);
+  EXPECT_EQ(kNode1, writer());
+
+  sut_.update(kNode1, down(), now);
+  EXPECT_EQ(kNode2, writer());
+  sut_.update(kNode2, down(), now);
+  EXPECT_EQ(kNode3, writer());
+
+  sut_.update(kNode2, member("n2", kFiveMembers), now += 10s);
+  EXPECT_EQ(kNode3, writer());
+  sut_.update(kNode2, member("n2", kFiveMembers), now += 30s);
+  EXPECT_EQ(kNode2, writer());
+}
+
+// the writer's place in the list changes when a node before it comes or goes
+TEST_F(GaleraDiscoveryTest, the_writer_stays_when_the_member_list_changes) {
+  for (const auto &node : {kNode1, kNode2})
+    sut_.update(node, member(node.str(), {"node5:3306"}), {});
+  sut_.update(kNode5, member("n5", {"node5:3306"}), {});
+  sut_.update(kNode1, down(), {});
+  sut_.update(kNode2, down(), {});
+  ASSERT_EQ(kNode5, writer());
+
+  sut_.update(kNode5, member("n5", {"node5:3306", "node3:3306"}), {});
+  EXPECT_THAT(sut_.nodes(), ElementsAre(kNode1, kNode2, kNode3, kNode5));
+  EXPECT_EQ(kNode5, writer());
+}
+
+TEST_F(GaleraDiscoveryTest, a_member_that_left_the_list_is_dropped) {
+  sut_.update(kNode1, member("n1", kFiveMembers), {});
+  sut_.update(kNode3, member("n3", kFiveMembers), {});
+  ASSERT_THAT(readers(), ElementsAre(kNode1, kNode3));
+
+  sut_.update(kNode1, member("n1", {"node1:3306", "node2:3306"}), {});
+  // node3 still lists itself and the others, but then it left as well
+  EXPECT_THAT(sut_.nodes(),
+              ElementsAre(kNode1, kNode2, kNode3, kNode4, kNode5));
+  sut_.update(kNode3, down(), {});
+  EXPECT_THAT(sut_.nodes(), ElementsAre(kNode1, kNode2));
+  EXPECT_THAT(readers(), ElementsAre(kNode1));
+  // a late answer of its poll is ignored
+  sut_.update(kNode3, member("n3", kFiveMembers), {});
+  EXPECT_THAT(sut_.nodes(), ElementsAre(kNode1, kNode2));
+}
+
+// a configured node is never dropped, and without a usable node there is no
+// list: what is known stays
+TEST_F(GaleraDiscoveryTest, nothing_is_dropped_without_a_list) {
+  sut_.update(kNode1, member("n1", {"node3:3306"}), {});
+  EXPECT_THAT(sut_.nodes(), ElementsAre(kNode1, kNode2, kNode3));
+  sut_.update(kNode1, down(), {});
+  EXPECT_THAT(sut_.nodes(), ElementsAre(kNode1, kNode2, kNode3));
+}
+
+// a node that doesn't know its port lists 0: the port of the node that lists
+// it (M6.0); a member without a host is skipped
+TEST(GaleraDiscoveryAddresses, port_0_is_the_port_of_the_node_that_lists_it) {
+  const Node node{mysql_harness::TcpDestination{"db1", 3307}};
+  GaleraSelector sut{{node}, {}, 30s, true};
+  sut.update(node, member("n1", {"db1:0", "db2:0", "", ":0", "db3:4000"}), {});
+  EXPECT_THAT(
+      sut.nodes(),
+      ElementsAre(node, Node{mysql_harness::TcpDestination{"db2", 3307}},
+                  Node{mysql_harness::TcpDestination{"db3", 4000}}));
+}
+
+// the configured address and the advertised one differ (a container behind a
+// published port, a name and an IP address): the node's id tells
+TEST_F(GaleraDiscoveryTest, a_node_found_under_a_second_address_is_not_used) {
+  const std::vector<std::string> list{"node3:3306", "node4:3306"};
+  sut_.update(kNode1, member("n1", list), {});
+  sut_.update(kNode2, member("n2", list), {});
+  sut_.update(kNode3, member("n1", list), {});
+  sut_.update(kNode4, member("n4", list), {});
+  EXPECT_THAT(readers(), ElementsAre(kNode1, kNode2, kNode4));
+  EXPECT_THAT(sut_.snapshot()->nodes[2].reason,
+              HasSubstr("it is the node node1:3306"));
+}
+
+// a member the daemon can't reach changes nothing for the requests
+TEST_F(GaleraDiscoveryTest, an_unreachable_member_is_not_used) {
+  sut_.update(kNode1, member("n1", kFiveMembers), {});
+  sut_.update(kNode2, member("n2", kFiveMembers), {});
+  for (const auto &node : {kNode3, kNode4, kNode5})
+    sut_.update(node, down(), {});
+  EXPECT_TRUE(sut_.snapshot()->complete);
+  EXPECT_EQ(kNode1, writer());
+  EXPECT_THAT(readers(), ElementsAre(kNode1, kNode2));
+}
+
+// the monitor polls the members it finds and stops when they leave
+TEST(GaleraDiscoveryMonitor, members_are_polled_while_they_are_listed) {
+  FakeCluster cluster;
+  cluster.set(kNode1, member("n1", {"node1:3306", "node2:3306"}));
+  cluster.set(kNode2, member("n2", {"node1:3306", "node2:3306"}));
+  auto opts = options(10ms);
+  opts.discover_nodes = true;
+  GaleraMonitor sut{{kNode1}, {kNode1}, opts, cluster.probes()};
+  sut.start();
+
+  const auto uses_node2 = [](const auto &s) {
+    return s.readers == std::vector<Node>{kNode1, kNode2};
+  };
+  EXPECT_TRUE(uses_node2(*sut.wait_for(uses_node2)));
+
+  cluster.set(kNode1, member("n1", {"node1:3306"}));
+  cluster.set(kNode2, down());
+  const auto forgot_node2 = [](const auto &s) { return s.nodes.size() == 1; };
+  EXPECT_TRUE(forgot_node2(*sut.wait_for(forgot_node2)));
+  const auto polls = cluster.polls(kNode2);
+  std::this_thread::sleep_for(100ms);
+  EXPECT_EQ(polls, cluster.polls(kNode2));
+
+  // and again when it is back, also after a restart of the monitor
+  sut.stop();
+  sut.reset();
+  cluster.set(kNode1, member("n1", {"node1:3306", "node2:3306"}));
+  cluster.set(kNode2, member("n2", {"node1:3306", "node2:3306"}));
+  sut.start();
+  EXPECT_TRUE(uses_node2(*sut.wait_for(uses_node2)));
+}

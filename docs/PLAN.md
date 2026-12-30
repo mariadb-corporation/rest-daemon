@@ -466,7 +466,7 @@ log messages and docs.
 | `failover_check_timeout` | connect and read timeout of a poll, in whole seconds (default 2) |
 | `failover_failback_delay` | seconds a returning node must be usable before it takes the writes back (default 30) |
 | `failover_sync_reads` | `1` (default) or `0`: a read waits until its node has applied what the cluster committed before it, so a client sees its own writes (M6.3) |
-| `failover_discover_nodes` | `off` (default) or `on`: also use the cluster's members that aren't configured (M6.5) |
+| `failover_discover_nodes` | `0` (default) or `1`: also use the cluster's members that aren't configured (M6.5) |
 
 ### Phase M6.0: spike on a three-node cluster ✅ done (2026-12-30)
 - Record what a client sees (status values, error codes, timing) when a node is killed,
@@ -621,23 +621,32 @@ Done, in `src/mysql_rest_service` (`collector/`):
   `[rest_daemon]` section's realm, and is not in the OpenAPI document of the status API.
   Cleaner would be a registry in the status plugin that other plugins add documents to.
 
-### Phase M6.5: finding nodes automatically (opt-in)
-- With `failover_discover_nodes=on` the monitor reads the member list from the usable
-  nodes (`wsrep_incoming_addresses`, or `mysql.wsrep_cluster_members`) and polls those
-  members as well. The configured servers stay the starting points.
-- Order: the configured servers first, in their order, then the discovered ones sorted by
-  address. Daemons with the same configuration still choose the same writer.
-- Discovered nodes serve reads, and writes only when no configured node is usable.
-- A discovered node that can't be reached (internal address, or a certificate that doesn't
-  match under `VERIFY_IDENTITY`) is reported once in the log and not used. It never causes
-  a request to fail.
-- A discovered node is dropped when it leaves the member list; a configured one never is.
-- The discovered list isn't stored: after a restart the daemon starts from the configured
-  servers. The docs say to configure at least two.
-- M6.0 records what the nodes advertise in the usual deployments (bare metal, containers,
-  Kubernetes), to settle which source to read.
-- **Exit:** a node added to the cluster is used without a configuration change; a member
-  with an unreachable address changes nothing for the REST clients.
+### Phase M6.5: finding nodes automatically (opt-in, done)
+- `failover_discover_nodes=1`: the selector reads the members from the usable nodes of
+  the cluster (`wsrep_incoming_addresses`, in the status statement every poll runs; no
+  privilege on `mysql.wsrep_cluster_members` needed) and the monitor polls them like the
+  configured ones, with a thread each that ends when the member leaves.
+- Order: the configured nodes first, in their order, then the members sorted by address.
+  Members take reads if the configuration has nodes for reads, and writes only when no
+  configured node can; the writes return to a configured node after the failback delay.
+- A member is dropped when no usable node lists it any more; a configured node never is.
+  Without a usable node there is no list, and what is known stays.
+- A member listed with port 0 is tried on the port of the node that lists it (M6.0).
+- The same node under two addresses (configured by one, advertising another) is told by
+  `wsrep_gcomm_uuid` and used once. It and a member that can't be reached are named once
+  in the log, at info level, not used, and polled only every 30th interval.
+- The list isn't stored. The status endpoint marks the members (`"discovered": true`).
+- Seen on the test cluster: with the container names advertised (the default there) no
+  member is reachable from the host and the requests are not affected. With
+  `ADVERTISE_PUBLISHED=1 cluster.sh up` and one configured node, the other two are found
+  and take reads; the configured node killed, the writes move to a member (the 4 writes
+  in flight fail); a member stopped, it is dropped.
+- Seen there too, and due to M6.3, not to this phase: while the cluster decides that a
+  killed member is gone (5 s), reads wait like writes; those with a time limit of 2 s
+  were answered 504.
+- Limit: nodes that advertise port 0 and are configured with different ports (published
+  container ports) give one guess per port, none of them usable.
+- Tests: `GaleraDiscovery*` (12 cases).
 
 ### Tests
 - Unit tests with scripted node states, and component tests with several

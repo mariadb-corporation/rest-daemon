@@ -17,6 +17,11 @@
 # driven by cluster.sh. The nodes listen on 127.0.0.1:13301..13303; inside the
 # network they are galera1..galera3. `client` is a container on the same
 # network to probe the nodes from (probe.sh).
+#
+# The nodes advertise their container names to clients (galera1:0), which a
+# daemon on the host can't reach. With ADVERTISE_PUBLISHED=1 in the
+# environment of `cluster.sh up` they advertise the published addresses, for
+# the tests of failover_discover_nodes.
 name: restd-galera
 
 x-node: &node
@@ -38,6 +43,7 @@ x-node: &node
         --wsrep_cluster_name=restd_failover_test \
         --wsrep_cluster_address=gcomm://galera1,galera2,galera3 \
         --wsrep_node_name="$$HOSTNAME" --wsrep_node_address="$$HOSTNAME" \
+        $${INCOMING:+--wsrep_node_incoming_address=$$INCOMING} \
         --wsrep_sst_method=rsync --binlog_format=ROW \
         --innodb_autoinc_lock_mode=2 --innodb_buffer_pool_size=128M \
         $$new_cluster
@@ -46,17 +52,21 @@ services:
   galera1:
     <<: *node
     hostname: galera1
-    environment: {BOOTSTRAP: "${BOOTSTRAP:-}"}
+    environment:
+      BOOTSTRAP: "${BOOTSTRAP:-}"
+      INCOMING: "${ADVERTISE_PUBLISHED:+127.0.0.1:13301}"
     ports: ["127.0.0.1:13301:3306"]
     volumes: [data1:/var/lib/mysql]
   galera2:
     <<: *node
     hostname: galera2
+    environment: {INCOMING: "${ADVERTISE_PUBLISHED:+127.0.0.1:13302}"}
     ports: ["127.0.0.1:13302:3306"]
     volumes: [data2:/var/lib/mysql]
   galera3:
     <<: *node
     hostname: galera3
+    environment: {INCOMING: "${ADVERTISE_PUBLISHED:+127.0.0.1:13303}"}
     ports: ["127.0.0.1:13303:3306"]
     volumes: [data3:/var/lib/mysql]
   client:

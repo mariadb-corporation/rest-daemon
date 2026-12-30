@@ -98,24 +98,59 @@ GaleraMonitor::ProbeFactory GaleraMonitor::session_probes(
   };
 }
 
+// how many check intervals between two polls of a member that isn't usable
+constexpr int kUnusableMemberIntervals = 30;
+
 GaleraMonitor::GaleraMonitor(const std::vector<Node> &read_write,
                              const std::vector<Node> &read_only,
-                             const Options &options,
-                             ProbeFactory probe_factory)
+                             const Options &options, ProbeFactory probe_factory)
     : options_{options},
-      selector_{read_write, read_only, options.failback_delay},
-      nodes_{selector_.nodes()},
-      check_requested_(nodes_.size(), false) {
-  for (const auto &node : nodes_) probes_.push_back(probe_factory(node));
+      probe_factory_{std::move(probe_factory)},
+      selector_{read_write, read_only, options.failback_delay,
+                options.discover_nodes} {
+  sync_watches();
 }
 
 GaleraMonitor::~GaleraMonitor() { stop(); }
 
+void GaleraMonitor::sync_watches() {
+  const auto nodes = selector_.nodes();
+  const auto listed = [&nodes](const Node &node) {
+    return std::find(nodes.begin(), nodes.end(), node) != nodes.end();
+  };
+
+  for (auto &watch : watches_) {
+    if (!listed(watch->node)) watch->removed = true;
+  }
+  // a thread that has left its loop is joined at once; one that is still in
+  // a poll, at the next change
+  std::erase_if(watches_, [this](const std::unique_ptr<Watch> &watch) {
+    if (!watch->removed || (running_ && !watch->done)) return false;
+    if (watch->thread.joinable()) watch->thread.join();
+    return true;
+  });
+
+  for (const auto &node : nodes) {
+    const bool watched = std::any_of(
+        watches_.begin(), watches_.end(), [&node](const auto &watch) {
+          return !watch->removed && watch->node == node;
+        });
+    if (watched) continue;
+    auto &watch = watches_.emplace_back(std::make_unique<Watch>(node));
+    watch->probe = probe_factory_(node);
+    if (running_)
+      watch->thread = std::thread{&GaleraMonitor::run, this, watch.get()};
+  }
+}
+
 void GaleraMonitor::start() {
   std::lock_guard lock{mutex_};
-  if (stopped_ || !threads_.empty()) return;
-  for (size_t i = 0; i < nodes_.size(); ++i)
-    threads_.emplace_back(&GaleraMonitor::run, this, i);
+  if (stopped_ || running_) return;
+  running_ = true;
+  for (auto &watch : watches_) {
+    watch->done = false;
+    watch->thread = std::thread{&GaleraMonitor::run, this, watch.get()};
+  }
 }
 
 void GaleraMonitor::stop() {
@@ -123,34 +158,51 @@ void GaleraMonitor::stop() {
   {
     std::lock_guard lock{mutex_};
     stopped_ = true;
-    threads.swap(threads_);
+    running_ = false;
+    for (auto &watch : watches_) threads.push_back(std::move(watch->thread));
   }
   wake_.notify_all();
   changed_.notify_all();
-  for (auto &thread : threads) thread.join();
+  for (auto &thread : threads)
+    if (thread.joinable()) thread.join();
 }
 
 void GaleraMonitor::reset() {
   std::lock_guard lock{mutex_};
-  if (threads_.empty()) stopped_ = false;
+  if (running_) return;
+  stopped_ = false;
+  // the watches of nodes that left meanwhile; their threads were joined
+  sync_watches();
 }
 
-void GaleraMonitor::run(size_t index) {
+void GaleraMonitor::run(Watch *watch) {
   my_thread_self_setname("Failover check");
   std::unique_lock lock{mutex_};
-  while (!stopped_) {
-    check_requested_[index] = false;
+  while (!stopped_ && !watch->removed) {
+    watch->check_requested = false;
     lock.unlock();
-    const auto status = probes_[index]->check();  // up to the check timeout
+    const auto status = watch->probe->check();  // up to the check timeout
     lock.lock();
-    if (stopped_) break;
+    if (stopped_ || watch->removed) break;
 
-    selector_.update(index, status, GaleraSelector::Clock::now());
+    selector_.update(watch->node, status, GaleraSelector::Clock::now());
+    if (options_.discover_nodes) sync_watches();
     changed_.notify_all();
-    wake_.wait_for(lock, options_.check_interval, [this, index] {
-      return stopped_ || check_requested_[index];
+
+    // A member that can't be used is often one that never can: an address
+    // the daemon doesn't reach, or a second one of a node it knows. Looked
+    // at again, but not every time.
+    auto interval = options_.check_interval;
+    for (const auto &state : selector_.snapshot()->nodes) {
+      if (state.node == watch->node && state.discovered &&
+          !state.reason.empty())
+        interval *= kUnusableMemberIntervals;
+    }
+    wake_.wait_for(lock, interval, [this, watch] {
+      return stopped_ || watch->removed || watch->check_requested;
     });
   }
+  watch->done = true;
 }
 
 std::shared_ptr<const GaleraMonitor::Snapshot> GaleraMonitor::snapshot()
@@ -174,11 +226,10 @@ std::shared_ptr<const GaleraMonitor::Snapshot> GaleraMonitor::wait_for(
 }
 
 void GaleraMonitor::check_now(const Node &node) {
-  const auto it = std::find(nodes_.begin(), nodes_.end(), node);
-  if (it == nodes_.end()) return;
   {
     std::lock_guard lock{mutex_};
-    check_requested_[it - nodes_.begin()] = true;
+    for (auto &watch : watches_)
+      if (watch->node == node) watch->check_requested = true;
   }
   wake_.notify_all();
 }

@@ -53,6 +53,11 @@ struct GaleraNodeStatus {
   bool read_only{false};
   /// wsrep_cluster_state_uuid
   std::string cluster_uuid;
+  /// wsrep_gcomm_uuid: the same for every address the node is reached at
+  std::string node_uuid;
+  /// wsrep_incoming_addresses: host:port of each member, as it advertises
+  /// itself; the port is 0 when the node doesn't know it
+  std::vector<std::string> members;
 
   bool synced() const { return local_state == kStateSynced; }
 
@@ -97,6 +102,8 @@ class GaleraSelector {
     /// why the node isn't used: by its own status, or its cluster; empty
     /// (with a status): usable
     std::string reason;
+    /// not configured: found in the cluster's member list
+    bool discovered{false};
   };
 
   struct Snapshot {
@@ -114,14 +121,26 @@ class GaleraSelector {
     std::string to_json() const;
   };
 
+  /**
+   * discover_nodes: also use the members of the cluster that aren't
+   * configured (failover_discover_nodes). They come after the configured
+   * nodes, sorted by address: they take reads, if the configuration has
+   * nodes for reads, and writes only when no configured node can. A member
+   * is dropped when no usable node lists it any more.
+   */
   GaleraSelector(const std::vector<Node> &read_write,
                  const std::vector<Node> &read_only,
-                 Clock::duration failback_delay);
+                 Clock::duration failback_delay, bool discover_nodes = false);
 
-  /// the nodes to poll: the read-write list, then what the read-only list adds
+  /// The nodes to poll: the read-write list, then what the read-only list
+  /// adds, then the discovered ones. The last part changes with update().
   std::vector<Node> nodes() const;
 
-  /// Records a poll of nodes()[index] and chooses again.
+  /// Records a poll of the node and chooses again. A node that is not (or no
+  /// longer) one of nodes() is ignored.
+  void update(const Node &node, const GaleraNodeStatus &status,
+              Clock::time_point now);
+  /// the same for nodes()[index]
   void update(size_t index, const GaleraNodeStatus &status,
               Clock::time_point now);
 
@@ -138,6 +157,8 @@ class GaleraSelector {
   };
 
   void choose(Clock::time_point now);
+  /// adds and drops the discovered nodes, by the members the nodes report
+  void discover(const std::string &cluster_uuid);
   std::string cluster_uuid() const;
   std::optional<size_t> choose_writer(Clock::time_point now) const;
   void log_node_change(Entry *entry);
@@ -145,6 +166,9 @@ class GaleraSelector {
 
   std::vector<Entry> entries_;
   Clock::duration failback_delay_;
+  const bool discover_nodes_;
+  /// the configuration has nodes for reads
+  bool has_readers_{false};
   std::optional<size_t> writer_;
   std::shared_ptr<const Snapshot> snapshot_{std::make_shared<Snapshot>()};
 };

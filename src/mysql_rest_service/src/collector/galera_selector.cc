@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 
 #ifdef RAPIDJSON_NO_SIZETYPEDEFINE
 #include "my_rapidjson_size_t.h"
@@ -64,6 +65,11 @@ std::string GaleraSelector::Snapshot::to_json() const {
     json.Bool(n.for_writes);
     json.Key("readOnly");
     json.Bool(n.for_reads);
+    // not configured: from the cluster's member list
+    if (n.discovered) {
+      json.Key("discovered");
+      json.Bool(true);
+    }
     string("state", !n.status             ? "unknown"
                     : !usable             ? "unusable"
                     : !n.status->synced() ? "desynced"
@@ -87,8 +93,11 @@ std::string GaleraSelector::Snapshot::to_json() const {
 
 GaleraSelector::GaleraSelector(const std::vector<Node> &read_write,
                                const std::vector<Node> &read_only,
-                               Clock::duration failback_delay)
-    : failback_delay_{failback_delay} {
+                               Clock::duration failback_delay,
+                               bool discover_nodes)
+    : failback_delay_{failback_delay},
+      discover_nodes_{discover_nodes},
+      has_readers_{!read_only.empty()} {
   const auto entry_of = [this](const Node &node) -> Entry & {
     auto it = std::find_if(entries_.begin(), entries_.end(),
                            [&](const Entry &e) { return e.node == node; });
@@ -107,10 +116,83 @@ std::vector<GaleraSelector::Node> GaleraSelector::nodes() const {
 
 void GaleraSelector::update(size_t index, const GaleraNodeStatus &status,
                             Clock::time_point now) {
-  auto &entry = entries_.at(index);
-  entry.status = status;
-  entry.own_reason = status.unusable_reason();
+  update(entries_.at(index).node, status, now);
+}
+
+void GaleraSelector::update(const Node &node, const GaleraNodeStatus &status,
+                            Clock::time_point now) {
+  const auto it = std::find_if(entries_.begin(), entries_.end(),
+                               [&](const Entry &e) { return e.node == node; });
+  if (it == entries_.end()) return;
+  it->status = status;
+  it->own_reason = status.unusable_reason();
   choose(now);
+}
+
+namespace {
+
+const char kNewNode[] = "new";
+
+// A member as the node `reporter` lists it. A node that doesn't know its
+// port lists 0: the cluster's nodes usually share one, so the reporter's.
+std::optional<GaleraSelector::Node> member_node(
+    const std::string &address, const GaleraSelector::Node &reporter) {
+  auto tcp = mysql_harness::make_tcp_destination(address);
+  if (!tcp || tcp->hostname().empty()) return {};
+  if (tcp->port() == 0)
+    tcp->port(reporter.is_tcp() ? reporter.as_tcp().port() : 3306);
+  return GaleraSelector::Node{std::move(*tcp)};
+}
+
+}  // namespace
+
+void GaleraSelector::discover(const std::string &cluster_uuid) {
+  // by address: the same order on every daemon
+  std::map<std::string, Node> members;
+  bool listed = false;
+  for (const auto &e : entries_) {
+    if (!e.status || !e.own_reason.empty() ||
+        e.status->cluster_uuid != cluster_uuid)
+      continue;
+    listed = true;
+    for (const auto &address : e.status->members) {
+      if (const auto node = member_node(address, e.node))
+        members.emplace(node->str(), *node);
+    }
+  }
+  // no usable node, no list: what is known stays
+  if (!listed) return;
+
+  const auto writer =
+      writer_ ? std::optional<Node>{entries_[*writer_].node} : std::nullopt;
+
+  std::erase_if(entries_, [&members](const Entry &e) {
+    if (!e.discovered || members.contains(e.node.str())) return false;
+    log_info("Failover: node %s left the cluster's member list",
+             e.node.str().c_str());
+    return true;
+  });
+  for (const auto &e : entries_) members.erase(e.node.str());
+  for (const auto &[address, node] : members) {
+    log_info("Failover: found node %s in the cluster's member list",
+             address.c_str());
+    Entry entry{NodeState{node}};
+    entry.discovered = true;
+    entry.for_writes = true;
+    entry.for_reads = has_readers_;
+    // the log says what its first poll finds, also that it is usable
+    entry.logged_reason = kNewNode;
+    // after the configured nodes, sorted among the discovered ones
+    const auto before = std::find_if(
+        entries_.begin(), entries_.end(), [&address](const Entry &e) {
+          return e.discovered && e.node.str() > address;
+        });
+    entries_.insert(before, std::move(entry));
+  }
+
+  writer_.reset();
+  for (size_t i = 0; writer && i < entries_.size(); ++i)
+    if (entries_[i].node == *writer) writer_ = i;
 }
 
 // The cluster the usable nodes belong to: the one most of them name; the
@@ -166,7 +248,13 @@ void GaleraSelector::log_node_change(Entry *entry) {
   if (logged == entry->logged_reason) return;
 
   if (entry->reason.empty()) {
-    log_info("Failover: node %s is usable again", entry->node.str().c_str());
+    log_info("Failover: node %s is usable%s", entry->node.str().c_str(),
+             entry->logged_reason == kNewNode ? "" : " again");
+  } else if (entry->discovered) {
+    // nothing to act on: a member's address may not be one the daemon can
+    // reach, or be a second one of a node it already knows
+    log_info("Failover: node %s of the member list is not used: %s",
+             entry->node.str().c_str(), entry->reason.c_str());
   } else {
     log_warning("Failover: node %s is not used: %s", entry->node.str().c_str(),
                 entry->reason.c_str());
@@ -192,6 +280,7 @@ void GaleraSelector::log_writer_change(std::optional<size_t> writer,
 
 void GaleraSelector::choose(Clock::time_point now) {
   const auto uuid = cluster_uuid();
+  if (discover_nodes_) discover(uuid);
   auto snapshot = std::make_shared<Snapshot>();
   snapshot->complete = true;
 
@@ -206,6 +295,18 @@ void GaleraSelector::choose(Clock::time_point now) {
     if (e.reason.empty() && e.status->cluster_uuid != uuid)
       e.reason = "it belongs to another cluster (" + e.status->cluster_uuid +
                  ", the others: " + uuid + ")";
+    // a member that advertises another address than the configured one
+    // is found a second time: the node's id tells
+    if (e.reason.empty() && e.discovered && !e.status->node_uuid.empty()) {
+      const auto same = std::find_if(
+          entries_.begin(), entries_.end(), [&e](const Entry &other) {
+            return &other == &e || (other.status && other.status->node_uuid ==
+                                                        e.status->node_uuid);
+          });
+      if (&*same != &e)
+        e.reason = "it is the node " + same->node.str() +
+                   ", under the address it advertises";
+    }
     log_node_change(&e);
 
     const bool usable = e.reason.empty();
