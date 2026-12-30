@@ -15,22 +15,22 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
 */
 
-#include "collector/destination_galera.h"
+#include "collector/destination_failover.h"
 
 #include <algorithm>
 
 namespace collector {
 
-std::vector<DestinationGalera::Node> DestinationGalera::candidates(
-    const GaleraMonitor::Snapshot &snapshot) const {
+std::vector<DestinationFailover::Node> DestinationFailover::candidates(
+    const FailoverMonitor::Snapshot &snapshot) const {
   if (role_ == Role::kReadOnly && !snapshot.readers.empty())
     return snapshot.readers;
   if (snapshot.writer) return {*snapshot.writer};
   return {};
 }
 
-std::optional<DestinationGalera::Node> DestinationGalera::pick(
-    const GaleraMonitor::Snapshot &snapshot) {
+std::optional<DestinationFailover::Node> DestinationFailover::pick(
+    const FailoverMonitor::Snapshot &snapshot) {
   const auto nodes = candidates(snapshot);
   if (nodes.empty()) return {};
   if (nodes.size() == 1) return nodes.front();
@@ -38,13 +38,13 @@ std::optional<DestinationGalera::Node> DestinationGalera::pick(
                nodes.size()];
 }
 
-bool DestinationGalera::has_candidates(
-    const GaleraMonitor::Snapshot &snapshot) const {
+bool DestinationFailover::has_candidates(
+    const FailoverMonitor::Snapshot &snapshot) const {
   return snapshot.writer.has_value() ||
          (role_ == Role::kReadOnly && !snapshot.readers.empty());
 }
 
-std::optional<DestinationGalera::Node> DestinationGalera::get_node(
+std::optional<DestinationFailover::Node> DestinationFailover::get_node(
     const WaitingOp wait) {
   // kNoWait doesn't wait for a node to become usable, but it does for the
   // first answer of a node that wasn't polled yet, which may be the one to
@@ -58,7 +58,7 @@ std::optional<DestinationGalera::Node> DestinationGalera::get_node(
   }));
 }
 
-bool DestinationGalera::is_node_supported(const Node &node) {
+bool DestinationFailover::is_node_supported(const Node &node) {
   // as candidates(), without the copy: this runs for every request
   const auto snapshot = monitor_->snapshot();
   return role_ == Role::kReadOnly ? snapshot->takes_reads(node)

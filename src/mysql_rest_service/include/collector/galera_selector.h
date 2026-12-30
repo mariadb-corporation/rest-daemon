@@ -80,7 +80,7 @@ struct GaleraNodeStatus {
 
 /**
  * Chooses the nodes the daemon's connections go to, from the polls of the
- * configured nodes. No threads and no clock of its own: GaleraMonitor feeds
+ * configured nodes. No threads and no clock of its own: FailoverMonitor feeds
  * it.
  *
  * Writes go to one node, the first usable one in the order of the read-write

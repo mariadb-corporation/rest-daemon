@@ -51,7 +51,7 @@
 #include "mysqlrouter/mysql_rest_service_export.h"
 #include "mysqlrouter/server_compatibility.h"
 
-#include "collector/galera_monitor.h"
+#include "collector/failover_monitor.h"
 #include "collector/mysql_cache_manager.h"
 #include "helper/plugin_monitor.h"
 #include "helper/task_control.h"
@@ -120,7 +120,7 @@ class RestFailoverStatus : public RestApiHandler {
   static constexpr const char path_regex[] = "^/daemon/failover$";
 
   RestFailoverStatus(const std::string &require_realm,
-                     std::shared_ptr<collector::GaleraMonitor> monitor)
+                     std::shared_ptr<collector::FailoverMonitor> monitor)
       : RestApiHandler(require_realm, HttpMethod::Get),
         monitor_{std::move(monitor)} {}
 
@@ -134,7 +134,7 @@ class RestFailoverStatus : public RestApiHandler {
   }
 
  private:
-  const std::shared_ptr<collector::GaleraMonitor> monitor_;
+  const std::shared_ptr<collector::FailoverMonitor> monitor_;
 };
 
 // restd: the endpoint in the OpenAPI document the REST API serves

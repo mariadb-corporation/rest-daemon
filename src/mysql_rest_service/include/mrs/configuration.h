@@ -44,7 +44,7 @@
 #include "secure_string.h"  // NOLINT(build/include_subdir)
 
 namespace collector {
-class GaleraMonitor;
+class FailoverMonitor;
 }  // namespace collector
 
 namespace mrs {
@@ -106,7 +106,7 @@ class Configuration {
   std::shared_ptr<collector::DestinationProvider> provider_rw_;
   std::shared_ptr<collector::DestinationProvider> provider_ro_;
   // restd: set with failover_mode=galera; the providers above read from it
-  std::shared_ptr<collector::GaleraMonitor> failover_monitor_;
+  std::shared_ptr<collector::FailoverMonitor> failover_monitor_;
   std::string jwt_secret_;
   mysql_harness::MakeSharedPtr<helper::PluginMonitor> service_monitor_;
 };

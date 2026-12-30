@@ -29,8 +29,8 @@
 #include <optional>
 #include <stdexcept>
 
-#include "collector/destination_galera.h"
-#include "collector/galera_monitor.h"
+#include "collector/destination_failover.h"
+#include "collector/failover_monitor.h"
 #include "helper/plugin_monitor.h"
 #include "mrs/database/entry/universal_id.h"
 #include "mrs/database/metadata_schema.h"
@@ -289,28 +289,28 @@ PluginConfig::PluginConfig(const ConfigSection *section,
 }
 
 void PluginConfig::init_galera_failover() {
-  using collector::DestinationGalera;
-  using collector::GaleraMonitor;
-  const GaleraMonitor::Options options{
+  using collector::DestinationFailover;
+  using collector::FailoverMonitor;
+  const FailoverMonitor::Options options{
       failover_check_interval_, failover_check_timeout_,
       failover_failback_delay_, failover_discover_nodes_};
   const auto read_only =
       parse_destinations("read_only_destinations", destinations_ro_);
 
   // MrsModule starts and stops it
-  failover_monitor_ = std::make_shared<GaleraMonitor>(
+  failover_monitor_ = std::make_shared<FailoverMonitor>(
       parse_destinations("read_write_destinations", destinations_rw_),
       read_only, options,
-      GaleraMonitor::session_probes(
+      FailoverMonitor::session_probes(
           {mysql_user_, mysql_user_password_, destination_ssl_},
           options.check_timeout));
-  provider_rw_ = std::make_shared<DestinationGalera>(
-      failover_monitor_, DestinationGalera::Role::kReadWrite,
+  provider_rw_ = std::make_shared<DestinationFailover>(
+      failover_monitor_, DestinationFailover::Role::kReadWrite,
       destination_ssl_);
   // without read-only destinations the reads go to the writer as well
   if (!read_only.empty())
-    provider_ro_ = std::make_shared<DestinationGalera>(
-        failover_monitor_, DestinationGalera::Role::kReadOnly,
+    provider_ro_ = std::make_shared<DestinationFailover>(
+        failover_monitor_, DestinationFailover::Role::kReadOnly,
         destination_ssl_);
 }
 

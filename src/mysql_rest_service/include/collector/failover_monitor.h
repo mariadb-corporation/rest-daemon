@@ -15,8 +15,8 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
 */
 
-#ifndef ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_GALERA_MONITOR_H_
-#define ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_GALERA_MONITOR_H_
+#ifndef ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_FAILOVER_MONITOR_H_
+#define ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_FAILOVER_MONITOR_H_
 
 #include <chrono>
 #include <condition_variable>
@@ -36,9 +36,9 @@ namespace collector {
 /**
  * Polls one node. Each node has its own probe, used by one thread.
  */
-class GaleraNodeProbe {
+class FailoverNodeProbe {
  public:
-  virtual ~GaleraNodeProbe() = default;
+  virtual ~FailoverNodeProbe() = default;
 
   /// Never throws: a node that can't be asked is reported as not reachable.
   virtual GaleraNodeStatus check() = 0;
@@ -50,12 +50,12 @@ class GaleraNodeProbe {
  * GaleraSelector. Readers take the selector's last snapshot, they never wait
  * for a poll.
  */
-class GaleraMonitor {
+class FailoverMonitor {
  public:
   using Node = GaleraSelector::Node;
   using Snapshot = GaleraSelector::Snapshot;
   using ProbeFactory =
-      std::function<std::unique_ptr<GaleraNodeProbe>(const Node &)>;
+      std::function<std::unique_ptr<FailoverNodeProbe>(const Node &)>;
 
   struct Options {
     /// time between two polls of a node
@@ -75,10 +75,10 @@ class GaleraMonitor {
     mrs::SslConfiguration ssl;
   };
 
-  GaleraMonitor(const std::vector<Node> &read_write,
-                const std::vector<Node> &read_only, const Options &options,
-                ProbeFactory probe_factory);
-  ~GaleraMonitor();
+  FailoverMonitor(const std::vector<Node> &read_write,
+                  const std::vector<Node> &read_only, const Options &options,
+                  ProbeFactory probe_factory);
+  ~FailoverMonitor();
 
   /// The probes of the daemon: a connection to the node, kept between polls.
   static ProbeFactory session_probes(const Account &account,
@@ -110,7 +110,7 @@ class GaleraMonitor {
   /// A node and the thread that polls it.
   struct Watch {
     Node node;
-    std::unique_ptr<GaleraNodeProbe> probe;
+    std::unique_ptr<FailoverNodeProbe> probe;
     bool check_requested{false};
     /// the node left the member list: the thread ends
     bool removed{false};
@@ -142,4 +142,4 @@ class GaleraMonitor {
 
 }  // namespace collector
 
-#endif  // ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_GALERA_MONITOR_H_
+#endif  // ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_FAILOVER_MONITOR_H_

@@ -15,7 +15,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
 */
 
-#include "collector/galera_monitor.h"
+#include "collector/failover_monitor.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -38,10 +38,10 @@ namespace {
 
 using mysqlrouter::MySQLSession;
 
-class SessionProbe : public GaleraNodeProbe {
+class SessionProbe : public FailoverNodeProbe {
  public:
-  SessionProbe(const GaleraMonitor::Node &node,
-               const GaleraMonitor::Account &account,
+  SessionProbe(const FailoverMonitor::Node &node,
+               const FailoverMonitor::Account &account,
                std::chrono::seconds check_timeout)
       : node_{node}, account_{account}, timeout_{check_timeout} {}
 
@@ -83,24 +83,25 @@ class SessionProbe : public GaleraNodeProbe {
     session_ = std::move(session);
   }
 
-  const GaleraMonitor::Node node_;
-  const GaleraMonitor::Account account_;
+  const FailoverMonitor::Node node_;
+  const FailoverMonitor::Account account_;
   const std::chrono::seconds timeout_;
   std::unique_ptr<MySQLSession> session_;
 };
 
 }  // namespace
 
-GaleraMonitor::ProbeFactory GaleraMonitor::session_probes(
+FailoverMonitor::ProbeFactory FailoverMonitor::session_probes(
     const Account &account, std::chrono::seconds check_timeout) {
   return [account, check_timeout](const Node &node) {
     return std::make_unique<SessionProbe>(node, account, check_timeout);
   };
 }
 
-GaleraMonitor::GaleraMonitor(const std::vector<Node> &read_write,
-                             const std::vector<Node> &read_only,
-                             const Options &options, ProbeFactory probe_factory)
+FailoverMonitor::FailoverMonitor(const std::vector<Node> &read_write,
+                                 const std::vector<Node> &read_only,
+                                 const Options &options,
+                                 ProbeFactory probe_factory)
     : options_{options},
       probe_factory_{std::move(probe_factory)},
       selector_{read_write, read_only, options.failback_delay,
@@ -108,9 +109,9 @@ GaleraMonitor::GaleraMonitor(const std::vector<Node> &read_write,
   sync_watches();
 }
 
-GaleraMonitor::~GaleraMonitor() { stop(); }
+FailoverMonitor::~FailoverMonitor() { stop(); }
 
-void GaleraMonitor::sync_watches() {
+void FailoverMonitor::sync_watches() {
   const auto nodes = selector_.nodes();
   const auto listed = [&nodes](const Node &node) {
     return std::find(nodes.begin(), nodes.end(), node) != nodes.end();
@@ -137,21 +138,21 @@ void GaleraMonitor::sync_watches() {
     auto &watch = watches_.emplace_back(std::make_unique<Watch>(node));
     watch->probe = probe_factory_(node);
     if (state_ == State::kRunning)
-      watch->thread = std::thread{&GaleraMonitor::run, this, watch.get()};
+      watch->thread = std::thread{&FailoverMonitor::run, this, watch.get()};
   }
 }
 
-void GaleraMonitor::start() {
+void FailoverMonitor::start() {
   std::lock_guard lock{mutex_};
   if (state_ != State::kIdle) return;
   state_ = State::kRunning;
   for (auto &watch : watches_) {
     watch->done = false;
-    watch->thread = std::thread{&GaleraMonitor::run, this, watch.get()};
+    watch->thread = std::thread{&FailoverMonitor::run, this, watch.get()};
   }
 }
 
-void GaleraMonitor::stop() {
+void FailoverMonitor::stop() {
   std::vector<std::thread> threads;
   {
     std::lock_guard lock{mutex_};
@@ -164,7 +165,7 @@ void GaleraMonitor::stop() {
     if (thread.joinable()) thread.join();
 }
 
-void GaleraMonitor::reset() {
+void FailoverMonitor::reset() {
   std::lock_guard lock{mutex_};
   if (state_ == State::kRunning) return;
   state_ = State::kIdle;
@@ -172,7 +173,7 @@ void GaleraMonitor::reset() {
   sync_watches();
 }
 
-void GaleraMonitor::run(Watch *watch) {
+void FailoverMonitor::run(Watch *watch) {
   my_thread_self_setname("Failover check");
   std::unique_lock lock{mutex_};
   while (!leaving(*watch)) {
@@ -202,18 +203,18 @@ void GaleraMonitor::run(Watch *watch) {
   watch->done = true;
 }
 
-std::shared_ptr<const GaleraMonitor::Snapshot> GaleraMonitor::snapshot()
+std::shared_ptr<const FailoverMonitor::Snapshot> FailoverMonitor::snapshot()
     const {
   std::lock_guard lock{mutex_};
   return selector_.snapshot();
 }
 
-std::chrono::milliseconds GaleraMonitor::max_wait() const {
+std::chrono::milliseconds FailoverMonitor::max_wait() const {
   return 2 * (options_.check_interval +
               std::chrono::milliseconds{options_.check_timeout});
 }
 
-std::shared_ptr<const GaleraMonitor::Snapshot> GaleraMonitor::wait_for(
+std::shared_ptr<const FailoverMonitor::Snapshot> FailoverMonitor::wait_for(
     const std::function<bool(const Snapshot &)> &wanted) const {
   std::unique_lock lock{mutex_};
   changed_.wait_for(lock, max_wait(), [this, &wanted] {
@@ -223,7 +224,7 @@ std::shared_ptr<const GaleraMonitor::Snapshot> GaleraMonitor::wait_for(
   return selector_.snapshot();
 }
 
-void GaleraMonitor::check_now(const Node &node) {
+void FailoverMonitor::check_now(const Node &node) {
   {
     std::lock_guard lock{mutex_};
     for (auto &watch : watches_)
