@@ -21,31 +21,31 @@
 #
 #   probe.sh [seconds]    (default 60; run cluster.sh up first)
 #
-# Lines: <time> <node> <kept|new> <ms> <result>, where <ms> is the time
-# the statement or the connection attempt took.
+# Lines: <time> <node> <kept|new> <ms> <result>, where <ms> is the time the
+# statements took; for "new" that includes starting the client and connecting.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-docker compose -p restd-galera exec -T client bash -s "${1:-60}" <<'PROBE'
-secs=$1
-state="SELECT CONCAT_WS(' ',
-  (SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS
-    WHERE VARIABLE_NAME = 'wsrep_cluster_status'),
-  (SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS
-    WHERE VARIABLE_NAME = 'wsrep_local_state'),
-  (SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS
-    WHERE VARIABLE_NAME = 'wsrep_ready'),
-  (SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS
-    WHERE VARIABLE_NAME = 'wsrep_cluster_size'),
-  CONCAT('ro=', @@read_only))"
+docker compose exec -T client bash -s "${1:-60}" <<'PROBE'
+end=$((SECONDS + $1))
+# cluster status, local state, ready, cluster size (the order of FIELD)
+state="SELECT CONCAT(GROUP_CONCAT(VARIABLE_VALUE ORDER BY FIELD(VARIABLE_NAME,
+  'WSREP_CLUSTER_STATUS', 'WSREP_LOCAL_STATE', 'WSREP_READY',
+  'WSREP_CLUSTER_SIZE') SEPARATOR ' '), ' ro=', @@read_only)
+  FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME IN
+  ('wsrep_cluster_status', 'wsrep_local_state', 'wsrep_ready',
+   'wsrep_cluster_size')"
 write="INSERT INTO probe.t (node) VALUES (@@hostname)"
-client() { mariadb -h "$1" -uroot -p"$MARIADB_ROOT_PASSWORD" "${@:2}" 2>&1; }
-now_ms() { date +%s%3N; }
-stamp() { # <node> <kind> <started ms>: prefixes each line read from stdin
-  local out
-  out=$(tr '\n' ' ')
-  printf '%s %s %-4s %5d %s\n' "$(date +%T.%1N)" "$1" "$2" \
-    $(($(now_ms) - $3)) "$out"
+# --force: after an error the rest of the statements still runs
+client() {
+  mariadb -h "$1" -uroot -p"$MARIADB_ROOT_PASSWORD" -N -B --force \
+    --connect-timeout=3 "${@:2}" 2>&1
+}
+now_ms() { local us=${EPOCHREALTIME/[.,]/}; echo $((us / 1000)); }
+report() { # <node> <kind> <started ms> <output>: one line per probe
+  local ms=$(($(now_ms) - $3))
+  printf '%(%T)T.%s %s %-4s %5d %s\n' -1 "${EPOCHREALTIME: -6:1}" "$1" "$2" \
+    "$ms" "${4//$'\n'/ }"
 }
 
 client galera1 -e "CREATE DATABASE IF NOT EXISTS probe; CREATE TABLE IF NOT
@@ -55,31 +55,25 @@ client galera1 -e "CREATE DATABASE IF NOT EXISTS probe; CREATE TABLE IF NOT
 for node in galera1 galera2 galera3; do
   # one connection kept open: statements are fed to it over time
   (
-    coproc C { client "$node" -N -B --force --unbuffered \
-      --connect-timeout=3 2>&1; }
-    end=$((SECONDS + secs))
+    coproc C { client "$node" --unbuffered; }
     while [ $SECONDS -lt $end ]; do
       t0=$(now_ms)
       echo "$state; $write; SELECT 'done';" >&"${C[1]}" 2>/dev/null ||
-        { echo "$(date +%T.%1N) $node kept     - client exited"; break; }
+        { report "$node" kept "$t0" "the client exited"; break; }
       out=
       while IFS= read -r -t 20 line <&"${C[0]}"; do
         [ "$line" = done ] && break
         out+="$line "
-        # an error on the first statement: the rest still runs (--force)
       done
-      printf '%s %s kept %5d %s\n' "$(date +%T.%1N)" "$node" \
-        $(($(now_ms) - t0)) "${out:-no answer in 20 s}"
+      report "$node" kept "$t0" "${out:-no answer in 20 s}"
       sleep 0.5
     done
   ) &
-  # a new connection for every probe
+  # a new connection (and a new client process) for every probe
   (
-    end=$((SECONDS + secs))
     while [ $SECONDS -lt $end ]; do
       t0=$(now_ms)
-      client "$node" -N -B --force --connect-timeout=3 \
-        -e "$state; $write" | stamp "$node" new "$t0"
+      report "$node" new "$t0" "$(client "$node" -e "$state; $write")"
       sleep 0.5
     done
   ) &

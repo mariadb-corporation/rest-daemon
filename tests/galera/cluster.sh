@@ -28,34 +28,33 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-compose() { docker compose -p restd-galera "$@"; }
+compose() { docker compose "$@"; }
 node() { echo "galera${1:?node number}"; }
 container() { compose ps -a -q "$(node "$1")"; }
 
-# Runs SQL from the client container; the password stays in its environment.
-sql_on() {
-  local host=$1
-  shift
-  compose exec -T client sh -c \
-    'exec mariadb -h "$0" -uroot -p"$MARIADB_ROOT_PASSWORD" --connect-timeout=3 -N -B -e "$1"' \
-    "$host" "$*"
+# Runs in the client container; the password stays in its environment.
+in_client() { compose exec -T client bash -c "$@"; }
+
+sql_on() { # <host> <sql>
+  in_client 'exec mariadb -h "$0" -uroot -p"$MARIADB_ROOT_PASSWORD" \
+    --connect-timeout=3 -N -B -e "$1"' "$1" "$2"
 }
 
-wait_synced() {
-  local host=$1 size=$2
-  for _ in $(seq 120); do
-    if [ "$(sql_on "$host" "SELECT CONCAT(VARIABLE_VALUE, ' ',
-        (SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS
-          WHERE VARIABLE_NAME = 'wsrep_cluster_size'))
-        FROM information_schema.GLOBAL_STATUS
-        WHERE VARIABLE_NAME = 'wsrep_local_state_comment'" 2>/dev/null)" \
-      = "Synced $size" ]; then
-      return 0
-    fi
-    sleep 1
-  done
-  echo "$host did not reach Synced in a cluster of $size" >&2
-  return 1
+# The values of the given status variables, in the order of their names.
+status_sql() {
+  echo "SELECT GROUP_CONCAT($1 ORDER BY VARIABLE_NAME SEPARATOR ' ')
+    FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME IN ($2)"
+}
+
+wait_synced() { # <host> <cluster size>
+  in_client 'for _ in $(seq 120); do
+      [ "$(mariadb -h "$0" -uroot -p"$MARIADB_ROOT_PASSWORD" \
+        --connect-timeout=3 -N -B -e "$2" 2>/dev/null)" = "$1 Synced" ] && exit
+      sleep 1
+    done
+    echo "$0 did not reach Synced in a cluster of $1" >&2
+    exit 1' "$1" "$2" "$(status_sql VARIABLE_VALUE \
+    "'wsrep_cluster_size', 'wsrep_local_state_comment'")"
 }
 
 case "${1:-}" in
@@ -63,12 +62,11 @@ case "${1:-}" in
     if [ ! -f .env ]; then
       (umask 077 && echo "MARIADB_ROOT_PASSWORD=$(openssl rand -hex 16)" > .env)
     fi
-    compose up -d client galera1
-    wait_synced galera1 1
-    compose up -d galera2
-    wait_synced galera2 2
-    compose up -d galera3
-    wait_synced galera3 3
+    compose up -d client
+    for n in 1 2 3; do
+      BOOTSTRAP=1 compose up -d "$(node $n)"
+      wait_synced "$(node $n)" $n
+    done
     ;;
   down)
     compose down -v
@@ -77,31 +75,28 @@ case "${1:-}" in
   status)
     for n in 1 2 3; do
       printf '%s: ' "$(node $n)"
-      sql_on "$(node $n)" "SELECT GROUP_CONCAT(CONCAT(VARIABLE_NAME, '=',
-          VARIABLE_VALUE) ORDER BY VARIABLE_NAME SEPARATOR ' ')
-          FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME IN
-          ('wsrep_cluster_status', 'wsrep_ready', 'wsrep_local_state_comment',
-           'wsrep_cluster_size', 'wsrep_connected')" 2>&1 | tail -1
+      sql_on "$(node $n)" "$(status_sql \
+        "CONCAT(VARIABLE_NAME, '=', VARIABLE_VALUE)" \
+        "'wsrep_cluster_status', 'wsrep_ready', 'wsrep_local_state_comment',
+         'wsrep_cluster_size', 'wsrep_connected'")" 2>&1 | tail -1
     done
     ;;
   sql)
-    n=$2
-    shift 2
-    sql_on "$(node "$n")" "$*"
+    sql_on "$(node "$2")" "${*:3}"
     ;;
   kill | stop | start | pause | unpause)
     compose "$1" "$(node "$2")"
     ;;
   partition)
-    docker network disconnect restd-galera_galera "$(container "$2")"
+    docker network disconnect restd-galera "$(container "$2")"
     ;;
   heal)
-    docker network connect --alias "$(node "$2")" restd-galera_galera \
+    docker network connect --alias "$(node "$2")" restd-galera \
       "$(container "$2")"
     ;;
   rejoin)
     compose rm -sf "$(node "$2")"
-    docker volume rm "restd-galera_data$2"
+    docker volume rm "restd-galera-data$2"
     compose up -d "$(node "$2")"
     ;;
   *)

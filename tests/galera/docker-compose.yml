@@ -17,12 +17,14 @@
 # driven by cluster.sh. The nodes listen on 127.0.0.1:13301..13303; inside the
 # network they are galera1..galera3. `client` is a container on the same
 # network to probe the nodes from (probe.sh).
+name: restd-galera
+
 x-node: &node
   image: ${GALERA_IMAGE:-mariadb:11.8}
   env_file: .env
   networks: [galera]
-  # The first start of galera1 forms the cluster; a node with a state file
-  # (a restart) joins the others.
+  # The node started with BOOTSTRAP=1 and without a state file forms the
+  # cluster (`cluster.sh up` sets it for galera1); every other start joins.
   entrypoint:
     - bash
     - -c
@@ -44,7 +46,7 @@ services:
   galera1:
     <<: *node
     hostname: galera1
-    environment: {BOOTSTRAP: 1}
+    environment: {BOOTSTRAP: "${BOOTSTRAP:-}"}
     ports: ["127.0.0.1:13301:3306"]
     volumes: [data1:/var/lib/mysql]
   galera2:
@@ -58,14 +60,12 @@ services:
     ports: ["127.0.0.1:13303:3306"]
     volumes: [data3:/var/lib/mysql]
   client:
-    image: ${GALERA_IMAGE:-mariadb:11.8}
-    env_file: .env
-    networks: [galera]
+    <<: *node
     entrypoint: [sleep, infinity]
 
 networks:
-  galera:
+  galera: {name: restd-galera}
 volumes:
-  data1:
-  data2:
-  data3:
+  data1: {name: restd-galera-data1}
+  data2: {name: restd-galera-data2}
+  data3: {name: restd-galera-data3}
