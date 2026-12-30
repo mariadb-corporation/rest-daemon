@@ -130,6 +130,10 @@ struct FailoverNodeState {
   std::string reason;
   /// not configured: found in the cluster's member list
   bool discovered{false};
+  /// the GTID position at the last poll; empty: the mode has none
+  std::string position;
+  /// a replica: by how long it is behind the writer; unset: not known
+  std::optional<std::chrono::milliseconds> lag;
 };
 
 /// What the daemon's connections go by. Immutable once published.
@@ -143,6 +147,9 @@ struct FailoverSnapshot {
   std::vector<Node> readers;
   /// every node was polled at least once
   bool complete{false};
+  /// No writer, but one is about to come: the writer was made read-only a
+  /// moment ago, as a promotion begins. A request waits for it.
+  bool awaiting_writer{false};
   /// every node, in the order of the selector's nodes()
   std::vector<FailoverNodeState> nodes;
 

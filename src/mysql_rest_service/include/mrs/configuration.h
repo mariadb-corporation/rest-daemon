@@ -86,6 +86,8 @@ class Configuration {
   }
   // also use the members of the cluster that aren't configured
   bool failover_discover_nodes_{false};
+  // how far behind the primary a replica may be and still take reads; 0: any
+  std::chrono::milliseconds failover_max_replica_lag_{0};
   // the realm of the [rest_daemon] section, where the failover status is
   // served too; unset: no status API configured, or one without a realm
   std::optional<std::string> status_realm_;

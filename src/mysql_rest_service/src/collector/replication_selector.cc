@@ -45,8 +45,12 @@ const char *state_of(const ReplicationNodeStatus &status) {
 }  // namespace
 
 ReplicationSelector::ReplicationSelector(const std::vector<Node> &read_write,
-                                         const std::vector<Node> &read_only)
-    : snapshot_{new_snapshot()} {
+                                         const std::vector<Node> &read_only,
+                                         Clock::duration max_lag,
+                                         Clock::duration promotion_wait)
+    : max_lag_{max_lag},
+      promotion_wait_{promotion_wait},
+      snapshot_{new_snapshot()} {
   const auto entry_of = [this](const Node &node) -> Entry & {
     if (auto *entry = find(node)) return *entry;
     return entries_.emplace_back(Entry{NodeState{node}});
@@ -69,15 +73,15 @@ ReplicationSelector::Entry *ReplicationSelector::find(const Node &node) {
 
 int ReplicationSelector::update(const Node &node,
                                 const FailoverNodeStatus &polled,
-                                Clock::time_point) {
+                                Clock::time_point now) {
   if (auto *entry = find(node)) {
     const auto &status = std::get<ReplicationNodeStatus>(polled);
     entry->status = status;
-    entry->position = mrs::database::to_position(status.position);
+    entry->gtids = mrs::database::to_position(status.position);
     entry->polled = true;
     entry->state = state_of(status);
     entry->server_read_only = status.read_only;
-    choose();
+    choose(now);
   }
   return 1;
 }
@@ -88,7 +92,7 @@ ReplicationSelector::node_ahead_of_old_primary(const Entry &primary) const {
   for (const auto &other : entries_) {
     if (&other == &primary || !other.status || !other.status->reachable)
       continue;
-    if (is_ahead(other.position, primary.position)) return &other;
+    if (is_ahead(other.gtids, primary.gtids)) return &other;
   }
   return nullptr;
 }
@@ -99,10 +103,10 @@ const ReplicationSelector::Entry *ReplicationSelector::choose_writer() const {
     if (!e.for_writes || !e.is_primary() || node_ahead_of_old_primary(e))
       continue;
     // the most replicas, then the newest position, then the first
-    const bool better = !best || e.status->replicas > best->status->replicas ||
-                        (e.status->replicas == best->status->replicas &&
-                         is_ahead(e.position, best->position) &&
-                         !is_ahead(best->position, e.position));
+    const bool better =
+        !best || e.status->replicas > best->status->replicas ||
+        (e.status->replicas == best->status->replicas &&
+         is_ahead(e.gtids, best->gtids) && !is_ahead(best->gtids, e.gtids));
     if (better) best = &e;
   }
   return best;
@@ -128,7 +132,32 @@ void ReplicationSelector::log_node_change(Entry *entry) {
   entry->logged_reason = logged;
 }
 
-void ReplicationSelector::choose() {
+void ReplicationSelector::record_writer_position(Clock::time_point now) {
+  if (!writer_ || max_lag_ == Clock::duration::zero()) {
+    writer_positions_.clear();
+    return;
+  }
+  const auto &position = find(*writer_)->gtids;
+  if (writer_positions_.empty() ||
+      is_ahead(position, writer_positions_.back().position))
+    writer_positions_.push_back({now, position});
+  // One that is older than max_lag stays: a replica that hasn't reached it
+  // is behind by more, however long the writer had nothing to write since.
+  while (writer_positions_.size() > 1 &&
+         writer_positions_[1].since < now - max_lag_)
+    writer_positions_.pop_front();
+}
+
+std::optional<ReplicationSelector::Clock::duration> ReplicationSelector::lag_of(
+    const Entry &replica, Clock::time_point now) const {
+  if (writer_positions_.empty()) return {};
+  for (const auto &seen : writer_positions_) {
+    if (is_ahead(seen.position, replica.gtids)) return now - seen.since;
+  }
+  return Clock::duration::zero();
+}
+
+void ReplicationSelector::choose(Clock::time_point now) {
   auto snapshot = new_snapshot();
   snapshot->complete = std::all_of(entries_.begin(), entries_.end(),
                                    [](const Entry &e) { return e.polled; });
@@ -146,12 +175,23 @@ void ReplicationSelector::choose() {
           return &e != &writer && e.for_writes && e.is_primary() &&
                  e.status->replicas > 0 && writer.status->replicas == 0;
         });
-    if (!writer.is_primary() || has_rival) writer_.reset();
+    if (!writer.is_primary() || has_rival) {
+      // It answers and takes no writes any more: a promotion has begun,
+      // the new primary comes in a moment.
+      if (!has_rival && writer.status->reachable) promotion_since_ = now;
+      writer_.reset();
+      writer_positions_.clear();
+    }
   }
   if (!writer_ && snapshot->complete) {
     if (const auto *writer = choose_writer()) writer_ = writer->node;
   }
   snapshot->writer = writer_;
+  if (writer_ ||
+      (promotion_since_ && now - *promotion_since_ >= promotion_wait_))
+    promotion_since_.reset();
+  snapshot->awaiting_writer = promotion_since_.has_value();
+  record_writer_position(now);
 
   std::vector<Node> replicating;
   std::vector<Node> answering;
@@ -175,6 +215,30 @@ void ReplicationSelector::choose() {
     }
     log_node_change(&e);
 
+    e.position = status.position;
+    e.lag.reset();
+    bool behind = false;
+    if (e.reason.empty() && status.replicating) {
+      if (const auto lag = lag_of(e, now)) {
+        e.lag = std::chrono::duration_cast<std::chrono::milliseconds>(*lag);
+        behind = *lag > max_lag_;
+      }
+    }
+    if (behind != e.logged_behind) {
+      if (behind)
+        log_warning(
+            "Failover: node %s is behind the writer by more than %lld s: it "
+            "takes reads only when no other replica can",
+            e.node.str().c_str(),
+            static_cast<long long>(
+                std::chrono::duration_cast<std::chrono::seconds>(max_lag_)
+                    .count()));
+      else if (e.reason.empty() && status.replicating)
+        log_info("Failover: node %s has caught up with the writer",
+                 e.node.str().c_str());
+      e.logged_behind = behind;
+    }
+
     if (!e.reason.empty() || !e.for_reads || writer_ == e.node) continue;
     if (e.is_primary()) {
       // one that may take the writes is about to: the first round of polls
@@ -183,7 +247,7 @@ void ReplicationSelector::choose() {
       if (!e.for_writes) replicating.push_back(e.node);
       continue;
     }
-    (status.replicating ? replicating : answering).push_back(e.node);
+    (status.replicating && !behind ? replicating : answering).push_back(e.node);
   }
   log_writer_change(*snapshot_, snapshot->writer, snapshot->complete);
 

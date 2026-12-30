@@ -68,6 +68,9 @@ class FailoverMonitor {
     /// also use the members of the cluster that aren't configured
     bool discover_nodes{false};
     Mode mode{Mode::kGalera};
+    /// kReplication: how far behind the writer a replica may be and still
+    /// take reads; 0: any
+    std::chrono::milliseconds max_replica_lag{0};
   };
 
   /// The account and TLS settings the polls connect with.

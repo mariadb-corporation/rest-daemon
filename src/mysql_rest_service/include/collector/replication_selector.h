@@ -18,6 +18,7 @@
 #ifndef ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_REPLICATION_SELECTOR_H_
 #define ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_REPLICATION_SELECTOR_H_
 
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -42,9 +43,15 @@ namespace collector {
  * list; but not one that nobody replicates from and that lacks transactions
  * another node has: that is an old primary, too.
  *
- * Reads go to the nodes of the read-only list that replicate; when none
- * does, to every one that answers (old data is what there is then); then to
- * the writer.
+ * Reads go to the nodes of the read-only list that replicate and are not
+ * behind the writer by more than `max_lag`; when there is none, to every
+ * one that answers (old data is what there is then); then to the writer.
+ *
+ * How far a replica is behind is not something the daemon's accounts can
+ * ask (Seconds_Behind_Master takes a privilege). The polls tell: the
+ * writer's positions are kept with the time each was first seen, and a
+ * replica is behind by the age of the oldest of them it hasn't reached. To
+ * the check interval's precision, and never more than max_lag is known.
  *
  * What the rules take for granted:
  * - A replica is read-only. One that is not, and whose replication is
@@ -67,8 +74,16 @@ class ReplicationSelector : public FailoverSelector {
   using NodeState = FailoverNodeState;
   using Snapshot = FailoverSnapshot;
 
+  /**
+   * max_lag: how far behind the writer a replica may be and still take
+   * reads (failover_max_replica_lag); 0: any.
+   * promotion_wait: for how long after the writer was made read-only
+   * requests wait for the new one (Snapshot::awaiting_writer).
+   */
   ReplicationSelector(const std::vector<Node> &read_write,
-                      const std::vector<Node> &read_only);
+                      const std::vector<Node> &read_only,
+                      Clock::duration max_lag = {},
+                      Clock::duration promotion_wait = {});
 
   std::vector<Node> nodes() const override;
   int update(const Node &node, const FailoverNodeStatus &status,
@@ -81,15 +96,22 @@ class ReplicationSelector : public FailoverSelector {
   struct Entry : NodeState {
     /// the last poll; none yet at startup
     std::optional<ReplicationNodeStatus> status;
-    /// status->position
-    mrs::database::GtidSets position;
+    /// status->position, parsed
+    mrs::database::GtidSets gtids;
     /// what the log last said about the node; empty: usable
     std::string logged_reason;
+    /// the log said that it is behind
+    bool logged_behind{false};
 
     bool is_primary() const { return status && status->is_primary(); }
   };
 
-  void choose();
+  void choose(Clock::time_point now);
+  /// keeps the writer's positions of the last max_lag
+  void record_writer_position(Clock::time_point now);
+  /// By how long the replica is behind the writer; unset: no writer.
+  std::optional<Clock::duration> lag_of(const Entry &replica,
+                                        Clock::time_point now) const;
   Entry *find(const Node &node);
   /// The primary to send the writes to when there is no writer; nullptr:
   /// none.
@@ -100,8 +122,21 @@ class ReplicationSelector : public FailoverSelector {
   const Entry *node_ahead_of_old_primary(const Entry &primary) const;
   void log_node_change(Entry *entry);
 
+  /// A position of the writer, and when a poll first returned it.
+  struct Seen {
+    Clock::time_point since;
+    mrs::database::GtidSets position;
+  };
+
   std::vector<Entry> entries_;
+  const Clock::duration max_lag_;
+  const Clock::duration promotion_wait_;
   std::optional<Node> writer_;
+  /// The writer's positions, oldest first: those of the last max_lag_ and
+  /// one before. Empty without a writer or a limit.
+  std::deque<Seen> writer_positions_;
+  /// when the writer was made read-only, while there is no new one
+  std::optional<Clock::time_point> promotion_since_;
   std::shared_ptr<const Snapshot> snapshot_;
 };
 

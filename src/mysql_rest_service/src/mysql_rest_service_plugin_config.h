@@ -64,6 +64,8 @@ class PluginConfig : public ::mysql_harness::BasePluginConfig,
   const std::string k_option_failover_check_timeout = "failover_check_timeout";
   const std::string k_option_failover_failback_delay =
       "failover_failback_delay";
+  const std::string k_option_failover_max_replica_lag =
+      "failover_max_replica_lag";
   const std::string k_option_failover_sync_reads = "failover_sync_reads";
   const std::string k_option_failover_discover_nodes =
       "failover_discover_nodes";

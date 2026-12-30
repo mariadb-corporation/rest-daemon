@@ -16,15 +16,14 @@
 
 # Runs a REST Daemon of this source tree against the servers of cluster.sh.
 #
-#   restd.sh setup <n>
-#                     deploy the REST metadata schema and the service of
-#                     ../galera/service.sql on the primary, server <n>, and
-#                     a deployment in .restd that writes there and reads
-#                     from the other two servers
-#   restd.sh start [failover] [--mariadb_rest_service.OPTION=VALUE ...]
-#                     start the daemon (HTTP on 127.0.0.1:18444, no TLS);
-#                     failover: with failover_mode=replication over the
-#                     three servers, whichever is the primary
+#   restd.sh setup <n> [failover]
+#                     the REST metadata and a test service on server <n>, the
+#                     primary, and a deployment in .restd that writes there
+#                     and reads from the other two servers. failover: with
+#                     --failover-nodes, the daemon follows a promotion
+#                     (failover_mode=replication)
+#   restd.sh start [--mariadb_rest_service.OPTION=VALUE ...]
+#                     start the daemon (HTTP on 127.0.0.1:18444, no TLS)
 #   restd.sh stop
 #   restd.sh log      print its log
 #
@@ -40,6 +39,7 @@ HTTP_PORT=18444
 case "${1:-}" in
   setup)
     n=${2:?the number of the primary}
+    failover=${3:-}
     readers=
     for other in 1 2 3; do
       [ "$other" = "$n" ] || readers+="${readers:+,}127.0.0.1:1331$other"
@@ -54,25 +54,22 @@ case "${1:-}" in
     # command line
     sed -n 's/^MARIADB_ROOT_PASSWORD=//p' .env |
       "$BIN/mariadb-restd" --setup "root@127.0.0.1:1331$n" -d "$DEPLOY" \
+        ${failover:+--failover-nodes "$readers"} \
         --jwt-secret "$(openssl rand -hex 16)" \
         --conf-set-option=DEFAULT.plugin_folder="$BUILD/plugin_output_directory" \
         --conf-set-option=http_server.port=$HTTP_PORT \
         --conf-set-option=http_server.ssl=0 \
         --conf-set-option=logger.level=debug
-    # --setup writes one server; the daemon gets the others when it starts
-    echo "$readers" > "$DEPLOY/readers"
+    # without the failover --setup writes one server; the daemon gets the
+    # others when it starts
+    [ -n "$failover" ] || echo "$readers" > "$DEPLOY/readers"
     ;;
   start)
-    options=(--mariadb_rest_service.read_only_destinations="$(cat "$DEPLOY/readers")")
-    if [ "${2:-}" = failover ]; then
-      # every server may become the primary: all of them in both lists
-      all=127.0.0.1:13311,127.0.0.1:13312,127.0.0.1:13313
-      options=(--mariadb_rest_service.failover_mode=replication
-        --mariadb_rest_service.read_write_destinations=$all
-        --mariadb_rest_service.read_only_destinations=$all)
-      shift
+    options=()
+    if [ -f "$DEPLOY/readers" ]; then
+      options=(--mariadb_rest_service.read_only_destinations="$(cat "$DEPLOY/readers")")
     fi
-    "$BIN/mariadb-restd" -c "$DEPLOY/mariadb-restd.conf" "${options[@]}" \
+    "$BIN/mariadb-restd" -c "$DEPLOY/mariadb-restd.conf" ${options[@]+"${options[@]}"} \
       "${@:2}" \
       > "$DEPLOY/stdout.log" 2>&1 &
     echo $! > "$DEPLOY/pid"

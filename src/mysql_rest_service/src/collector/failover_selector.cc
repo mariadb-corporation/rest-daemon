@@ -89,6 +89,11 @@ std::string FailoverSnapshot::to_json() const {
       json.Key("serverReadOnly");
       json.Bool(n.server_read_only);
     }
+    if (!n.position.empty()) string("position", n.position);
+    if (n.lag) {
+      json.Key("lagSeconds");
+      json.Double(n.lag->count() / 1000.0);
+    }
     // what the daemon sends to the node now
     json.Key("writes");
     json.Bool(writer == n.node);

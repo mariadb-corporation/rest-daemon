@@ -142,7 +142,7 @@ void failover_spec_adder(RestApiComponent::JsonDocument &spec_doc) {
   static const char kPath[] = R"({
     "get": {
       "tags": ["app"],
-      "description": "Get the state of the Galera Cluster failover",
+      "description": "Get the state of the failover: of a Galera Cluster, or of a primary with replicas",
       "responses": {
         "200": {
           "description": "the nodes and what the daemon sends to them",
@@ -154,7 +154,7 @@ void failover_spec_adder(RestApiComponent::JsonDocument &spec_doc) {
   static const char kDefinition[] = R"({
     "type": "object",
     "properties": {
-      "mode": {"type": "string"},
+      "mode": {"type": "string", "enum": ["galera", "replication"]},
       "writer": {"type": "string", "x-nullable": true},
       "nodes": {
         "type": "array",
@@ -167,10 +167,14 @@ void failover_spec_adder(RestApiComponent::JsonDocument &spec_doc) {
             "discovered": {"type": "boolean"},
             "state": {
               "type": "string",
-              "enum": ["synced", "desynced", "unusable", "unknown"]
+              "enum": ["synced", "desynced", "primary", "replica",
+                       "replica, not replicating", "read-only", "unusable",
+                       "unknown"]
             },
             "reason": {"type": "string"},
             "serverReadOnly": {"type": "boolean"},
+            "position": {"type": "string"},
+            "lagSeconds": {"type": "number"},
             "writes": {"type": "boolean"},
             "reads": {"type": "boolean"}
           }

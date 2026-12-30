@@ -51,10 +51,13 @@ std::optional<DestinationFailover::Node> DestinationFailover::get_node(
   // use: the daemon has just started, or the node was found in the member
   // list a moment ago. That answer comes within the check timeout, as a
   // rule. Once every node has answered and none can be used, waiting
-  // doesn't help: the request fails at once. Either wait ends after the
-  // monitor's max_wait().
+  // doesn't help: the request fails at once. Unless the writer was made
+  // read-only a moment ago: that is how a promotion begins, and the new
+  // primary is there before a client could send the request again. Either
+  // wait ends after the monitor's max_wait().
   return pick(*monitor_->wait_for([this, wait](const auto &snapshot) {
-    return has_candidates(snapshot) || (wait == kNoWait && snapshot.complete);
+    return has_candidates(snapshot) ||
+           (wait == kNoWait && snapshot.complete && !snapshot.awaiting_writer);
   }));
 }
 

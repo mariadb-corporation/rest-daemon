@@ -281,6 +281,12 @@ PluginConfig::PluginConfig(const ConfigSection *section,
       get_option(section, k_option_failover_sync_reads, mysql_harness::BoolOption{});
   failover_discover_nodes_ = get_option(
       section, k_option_failover_discover_nodes, mysql_harness::BoolOption{});
+  failover_max_replica_lag_ = get_option(
+      section, k_option_failover_max_replica_lag, MilliSecondsOption{0});
+  if (failover_mode_ != FailoverMode::kReplication &&
+      section->has(k_option_failover_max_replica_lag))
+    throw std::invalid_argument("option `" + k_option_failover_max_replica_lag +
+                                "` needs `failover_mode=replication`");
   // Galera's: a replica has no member list, and nothing to make a read wait
   // for but the GTID of `$asof`
   if (failover_mode_ == FailoverMode::kReplication) {
@@ -306,9 +312,12 @@ void PluginConfig::init_failover() {
   const auto mode = failover_mode_ == FailoverMode::kReplication
                         ? FailoverMonitor::Mode::kReplication
                         : FailoverMonitor::Mode::kGalera;
-  const FailoverMonitor::Options options{
-      failover_check_interval_, failover_check_timeout_,
-      failover_failback_delay_, failover_discover_nodes_, mode};
+  const FailoverMonitor::Options options{failover_check_interval_,
+                                         failover_check_timeout_,
+                                         failover_failback_delay_,
+                                         failover_discover_nodes_,
+                                         mode,
+                                         failover_max_replica_lag_};
   const auto read_only =
       parse_destinations("read_only_destinations", destinations_ro_);
 
@@ -365,6 +374,7 @@ std::string PluginConfig::get_default(std::string_view option) const {
   if (option == k_option_failover_check_interval) return "1";
   if (option == k_option_failover_check_timeout) return "2";
   if (option == k_option_failover_failback_delay) return "30";
+  if (option == k_option_failover_max_replica_lag) return "10";
   if (option == k_option_failover_sync_reads) return "1";
   if (option == k_option_failover_discover_nodes) return "0";
   if (option == "metadata_schema")

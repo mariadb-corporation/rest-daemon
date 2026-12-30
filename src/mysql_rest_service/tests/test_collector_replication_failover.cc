@@ -21,7 +21,9 @@
 #include <chrono>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "collector/destination_failover.h"
@@ -279,6 +281,133 @@ TEST_F(ReplicationSelectorTest, the_lists_say_what_a_node_may_do) {
   EXPECT_THAT(sut.snapshot()->readers, ElementsAre(kNode2, kNode3));
 }
 
+namespace {
+
+using Clock = ReplicationSelector::Clock;
+
+std::optional<std::chrono::milliseconds> lag_of(const ReplicationSelector &sut,
+                                                const Node &node) {
+  for (const auto &n : sut.snapshot()->nodes)
+    if (n.node == node) return n.lag;
+  return {};
+}
+
+}  // namespace
+
+// replicas may be 10 s behind; a promotion is waited for for 5 s
+class ReplicationLagTest : public Test {
+ public:
+  // the polls of one round, `seconds` after the start
+  void poll(int seconds, const std::string &writer_position,
+            const std::string &replica2, const std::string &replica3) {
+    const auto now = start_ + std::chrono::seconds{seconds};
+    sut_.update(kNode1, primary(writer_position), now);
+    sut_.update(kNode2, replica(replica2), now);
+    sut_.update(kNode3, replica(replica3), now);
+  }
+
+  const Clock::time_point start_{Clock::now()};
+  ReplicationSelector sut_{kAll, kAll, 10s, 5s};
+};
+
+TEST_F(ReplicationLagTest, a_replica_in_step_is_not_behind) {
+  poll(0, "0-1-10", "0-1-10", "0-1-10");
+  poll(1, "0-1-20", "0-1-20", "0-1-20");
+  EXPECT_EQ(0ms, lag_of(sut_, kNode2));
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2, kNode3));
+  // the writer has none
+  EXPECT_FALSE(lag_of(sut_, kNode1));
+}
+
+TEST_F(ReplicationLagTest, a_replica_behind_by_more_takes_no_reads) {
+  poll(0, "0-1-10", "0-1-10", "0-1-10");
+  // node 3 stops getting the writes of second 1 and later
+  for (int second = 1; second <= 10; ++second)
+    poll(second, "0-1-" + std::to_string(10 + second * 10),
+         "0-1-" + std::to_string(10 + second * 10), "0-1-10");
+  // it lacks what the writer had at second 1: 9 s
+  EXPECT_EQ(9s, lag_of(sut_, kNode3));
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2, kNode3));
+
+  poll(12, "0-1-130", "0-1-130", "0-1-10");
+  EXPECT_EQ(11s, lag_of(sut_, kNode3));
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
+
+  // it catches up
+  poll(13, "0-1-140", "0-1-140", "0-1-140");
+  EXPECT_EQ(0ms, lag_of(sut_, kNode3));
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2, kNode3));
+}
+
+// a replica that is a little behind all the time is not far behind
+TEST_F(ReplicationLagTest, a_replica_that_trails_by_a_poll_stays) {
+  poll(0, "0-1-10", "0-1-10", "0-1-10");
+  for (int second = 1; second <= 60; ++second)
+    poll(second, "0-1-" + std::to_string(10 + second * 10),
+         "0-1-" + std::to_string(10 + second * 10),
+         "0-1-" + std::to_string(second * 10));
+  EXPECT_EQ(0s, lag_of(sut_, kNode3));
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2, kNode3));
+}
+
+// the writer had nothing to write for an hour: a replica that lacks its
+// last transaction is behind by that hour, not by nothing
+TEST_F(ReplicationLagTest, an_idle_writer_does_not_hide_an_old_replica) {
+  poll(0, "0-1-10", "0-1-10", "0-1-5");
+  poll(3600, "0-1-10", "0-1-10", "0-1-5");
+  EXPECT_EQ(3600s, lag_of(sut_, kNode3));
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
+
+  // and it stays behind when the writer writes again
+  poll(3601, "0-1-11", "0-1-11", "0-1-5");
+  poll(3620, "0-1-12", "0-1-12", "0-1-5");
+  EXPECT_GT(*lag_of(sut_, kNode3), 10s);
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
+}
+
+TEST_F(ReplicationLagTest, replicas_that_are_all_behind_still_take_reads) {
+  poll(0, "0-1-10", "0-1-5", "0-1-5");
+  poll(20, "0-1-10", "0-1-5", "0-1-5");
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2, kNode3));
+}
+
+TEST_F(ReplicationSelectorTest, without_a_limit_no_lag_is_measured) {
+  set(primary("0-1-10"), replica("0-1-5"), replica("0-1-10"));
+  EXPECT_FALSE(sut_.snapshot()->nodes[1].lag);
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2, kNode3));
+}
+
+TEST_F(ReplicationLagTest, a_promotion_is_waited_for) {
+  poll(0, "0-1-10", "0-1-10", "0-1-10");
+  EXPECT_FALSE(sut_.snapshot()->awaiting_writer);
+
+  // the primary is made read-only: a promotion begins
+  sut_.update(kNode1, stopped("0-1-10"), start_ + 1s);
+  EXPECT_FALSE(sut_.snapshot()->writer);
+  EXPECT_TRUE(sut_.snapshot()->awaiting_writer);
+
+  sut_.update(kNode2, primary("0-1-10", 0), start_ + 2s);
+  EXPECT_EQ(kNode2, sut_.snapshot()->writer);
+  EXPECT_FALSE(sut_.snapshot()->awaiting_writer);
+}
+
+TEST_F(ReplicationLagTest, a_promotion_that_does_not_come_is_given_up) {
+  poll(0, "0-1-10", "0-1-10", "0-1-10");
+  sut_.update(kNode1, stopped("0-1-10"), start_ + 1s);
+  sut_.update(kNode2, replica("0-1-10"), start_ + 5s);
+  EXPECT_TRUE(sut_.snapshot()->awaiting_writer);
+  sut_.update(kNode2, replica("0-1-10"), start_ + 6s);
+  EXPECT_FALSE(sut_.snapshot()->awaiting_writer);
+}
+
+// nobody promotes a replica the moment the primary dies
+TEST_F(ReplicationLagTest, a_primary_that_died_is_not_waited_for) {
+  poll(0, "0-1-10", "0-1-10", "0-1-10");
+  sut_.update(kNode1, down(), start_ + 1s);
+  EXPECT_FALSE(sut_.snapshot()->writer);
+  EXPECT_FALSE(sut_.snapshot()->awaiting_writer);
+}
+
 TEST_F(ReplicationSelectorTest, the_status_names_what_a_node_is) {
   set(primary(), replica(), down());
   const auto json = sut_.snapshot()->to_json();
@@ -287,6 +416,18 @@ TEST_F(ReplicationSelectorTest, the_status_names_what_a_node_is) {
   EXPECT_THAT(json, HasSubstr(R"("state":"replica")"));
   EXPECT_THAT(json, HasSubstr(R"("state":"unusable")"));
   EXPECT_THAT(json, HasSubstr(R"("writer":"node1:3306")"));
+  EXPECT_THAT(json, HasSubstr(R"("position":"0-1-10")"));
+  EXPECT_THAT(json, Not(HasSubstr("lagSeconds")));
+
+  ReplicationSelector limited{kAll, kAll, 10s, 5s};
+  const auto now = ReplicationSelector::Clock::now();
+  limited.update(kNode1, primary(), now);
+  limited.update(kNode2, replica("0-1-5"), now);
+  limited.update(kNode3, replica(), now);
+  // the writer's position is known since the first round was over
+  limited.update(kNode2, replica("0-1-5"), now + 2s);
+  EXPECT_THAT(limited.snapshot()->to_json(), HasSubstr(R"("lagSeconds":2.0)"));
+  EXPECT_THAT(limited.snapshot()->to_json(), HasSubstr(R"("lagSeconds":0.0)"));
 }
 
 namespace {
@@ -363,6 +504,23 @@ TEST_F(ReplicationMonitorTest, connections_follow_a_promotion) {
   EXPECT_EQ(kNode2, rw_->get_node(DestinationProvider::kNoWait));
   EXPECT_FALSE(rw_->is_node_supported(kNode1));
   EXPECT_EQ(kNode3, ro_->get_node(DestinationProvider::kNoWait));
+}
+
+// every node has answered and none takes writes, but the old primary was
+// made read-only a moment ago: the request waits for the new one
+TEST_F(ReplicationMonitorTest, a_write_waits_through_a_promotion) {
+  sut_->start();
+  ASSERT_EQ(kNode1, rw_->get_node(DestinationProvider::kNoWait));
+
+  servers_.set(kNode1, stopped());
+  ASSERT_TRUE(sut_->wait_for([](const auto &s) { return s.awaiting_writer; })
+                  ->awaiting_writer);
+  std::thread promotion{[this] {
+    std::this_thread::sleep_for(100ms);
+    servers_.set(kNode2, primary("0-2-11", 0));
+  }};
+  EXPECT_EQ(kNode2, rw_->get_node(DestinationProvider::kNoWait));
+  promotion.join();
 }
 
 TEST_F(ReplicationMonitorTest, the_observer_gets_the_positions) {

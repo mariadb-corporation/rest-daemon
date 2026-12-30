@@ -105,8 +105,11 @@ class MrsdSetup {
   std::string mysql_destinations() const;
   std::unique_ptr<mysqlrouter::MySQLSession> open_session(
       const std::string &host, uint16_t port, const std::string &socket);
-  /// --failover-nodes: each is reachable and of the server's cluster
+  /// --failover-nodes: each is reachable and of the server's cluster, or
+  /// a replica of the server. Sets failover_mode_.
   void check_failover_nodes();
+  void check_galera_nodes();
+  void check_replication_nodes();
   uint16_t http_port() const;
   bool http_ssl() const;
 
@@ -123,8 +126,11 @@ class MrsdSetup {
   std::string name_;
   std::string report_host_;
   std::string socket_;
-  // --failover-nodes: the other nodes of the server's Galera Cluster
+  // --failover-nodes: the other nodes of the server's Galera Cluster, or
+  // the server's replicas
   std::vector<mysql_harness::TcpDestination> failover_nodes_;
+  // what the server is, with --failover-nodes: galera or replication
+  std::string failover_mode_;
   int connect_timeout_{mysqlrouter::MySQLSession::kDefaultConnectTimeout};
   int read_timeout_{mysqlrouter::MySQLSession::kDefaultReadTimeout};
   std::map<std::string, std::string> ssl_options_;  // config option -> value

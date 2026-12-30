@@ -226,9 +226,12 @@ void MrsdSetup::prepare_command_options() {
   arg_handler_.add_option(
       OptionNames({"--failover-nodes"}),
       "The other nodes of the Galera Cluster the MariaDB server belongs to, "
-      "as host[:port],... Turns the failover on (failover_mode=galera): "
-      "writes go to the server, and to these nodes in this order when it "
-      "fails; reads go to all of them.",
+      "or the replicas of the MariaDB server, as host[:port],... Turns the "
+      "failover on. With a Galera Cluster (failover_mode=galera) writes go "
+      "to the server, and to these nodes in this order when it fails; reads "
+      "go to all of them. With replicas (failover_mode=replication) writes "
+      "go to the server, or to the replica that is made the primary in its "
+      "place; reads go to the replicas.",
       CmdOptionValueReq::required, "nodes", [this](const std::string &value) {
         for (auto node : mysql_harness::split_string(value, ',', false)) {
           mysql_harness::trim(node);
@@ -658,17 +661,41 @@ void MrsdSetup::connect() {
   accounts_cleaner_.set_session(mysql_.get());
 }
 
-void MrsdSetup::check_failover_nodes() {
-  // as the daemon will see the nodes: the same statement and the same rules
-  using collector::GaleraNodeStatus;
-  const auto refuse = [](const std::string &node, const std::string &why) {
-    return std::runtime_error("--failover-nodes: the node '" + node +
-                              "' can't be used: " + why);
-  };
+namespace {
 
+std::runtime_error refused_node(const std::string &node,
+                                const std::string &why) {
+  return std::runtime_error("--failover-nodes: the node '" + node +
+                            "' can't be used: " + why);
+}
+
+}  // namespace
+
+void MrsdSetup::check_failover_nodes() {
+  // as the daemon will see the nodes: the same statements and the same rules
+  // wsrep_on, not the wsrep status: a server built with Galera has that
+  // status without being a node of a cluster
+  bool galera = false;
+  try {
+    const auto row = mysql_->query_one("SELECT @@GLOBAL.wsrep_on");
+    galera = row && row->size() && (*row)[0] && std::string{(*row)[0]} == "1";
+  } catch (const MySQLSession::Error &) {
+    // a server without Galera
+  }
+  if (galera) {
+    failover_mode_ = "galera";
+    check_galera_nodes();
+  } else {
+    failover_mode_ = "replication";
+    check_replication_nodes();
+  }
+}
+
+void MrsdSetup::check_galera_nodes() {
+  using collector::GaleraNodeStatus;
   const auto server = GaleraNodeStatus::query(mysql_.get());
   if (const auto reason = server.unusable_reason(); !reason.empty())
-    throw refuse(mysql_destination(), reason);
+    throw refused_node(mysql_destination(), reason);
 
   for (const auto &node : failover_nodes_) {
     GaleraNodeStatus status;
@@ -676,14 +703,44 @@ void MrsdSetup::check_failover_nodes() {
       status = GaleraNodeStatus::query(
           open_session(node.hostname(), node.port(), "").get());
     } catch (const MySQLSession::Error &e) {
-      throw refuse(node.str(), e.what());
+      throw refused_node(node.str(), e.what());
     }
     if (const auto reason = status.unusable_reason(); !reason.empty())
-      throw refuse(node.str(), reason);
+      throw refused_node(node.str(), reason);
     if (status.cluster_uuid != server.cluster_uuid) {
-      throw refuse(node.str(), "it is not in the Galera Cluster of '" +
-                                   mysql_destination() + "'");
+      throw refused_node(node.str(), "it is not in the Galera Cluster of '" +
+                                         mysql_destination() + "'");
     }
+  }
+}
+
+void MrsdSetup::check_replication_nodes() {
+  using collector::ReplicationNodeStatus;
+  // the setup writes to the server: it is the primary
+  const auto server = ReplicationNodeStatus::query(mysql_.get());
+  if (!server.is_primary())
+    throw refused_node(mysql_destination(),
+                       server.is_replica()
+                           ? "it is a replica: give the primary as the server"
+                           : "it is read-only");
+
+  for (const auto &node : failover_nodes_) {
+    ReplicationNodeStatus status;
+    try {
+      status = ReplicationNodeStatus::query(
+          open_session(node.hostname(), node.port(), "").get());
+    } catch (const MySQLSession::Error &e) {
+      throw refused_node(node.str(), e.what());
+    }
+    // which server it replicates from takes a privilege to ask; that it is
+    // none at all shows
+    if (status.is_primary())
+      throw refused_node(node.str(),
+                         "it is not read-only and replicates from nobody: a "
+                         "second primary, not a replica of '" +
+                             mysql_destination() + "'");
+    if (!status.is_replica())
+      throw refused_node(node.str(), "its replication is not running");
   }
 }
 
@@ -1169,7 +1226,7 @@ void MrsdSetup::write_config(const std::string &rest_daemon_id) {
       section.add_line("read_write_destinations", mysql_destinations());
       if (!failover_nodes_.empty()) {
         section.add_line("read_only_destinations", mysql_destinations());
-        section.add_line("failover_mode", "galera");
+        section.add_line("failover_mode", failover_mode_);
       }
       for (const auto &[option, value] : ssl_options_) {
         section.add_line(option, value);
@@ -1310,7 +1367,7 @@ void MrsdSetup::run() {
   connect();
 
   if (!failover_nodes_.empty()) {
-    out_stream_ << "- Checking the nodes of the Galera Cluster\n";
+    out_stream_ << "- Checking the failover nodes\n";
     check_failover_nodes();
   }
 

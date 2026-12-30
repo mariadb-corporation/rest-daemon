@@ -837,10 +837,33 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
   - Seen there, not the failover's: when the metadata refresh fails (no primary) and
     works again, the metadata monitor starts over and removes and adds every URL
     handler; a request in that millisecond is a 404 (two in that run). Open.
-- **M7.2 lag, visibility, setup, docs:** `failover_max_replica_lag`, the status
-  endpoint's fields, `--setup`, README; load tests with a promotion.
-  Also: a write waits for the new primary for a moment after the writer is lost,
-  instead of the 503s of M7.1's promotion.
+- **M7.2 lag, promotion, visibility, setup, docs (done):**
+  - `failover_max_replica_lag` (default 10 s, 0: any; refused without
+    `failover_mode=replication`). The selector keeps the writer's positions of the last
+    `max_lag`, each with the time a poll first returned it, and one older: a replica is
+    behind by the age of the oldest of them it hasn't reached. A replica that trails by
+    a poll all the time is not behind; one that lacks the last transaction of a writer
+    that has been idle for an hour is, by that hour.
+  - A request waits through a promotion: when the writer answers and is no primary
+    any more, the snapshot says `awaiting_writer` for the monitor's `max_wait()`, and
+    the provider waits for the new writer instead of failing at once. Not when the
+    writer died: nobody promotes a replica that fast, and the requests would only pile
+    up.
+  - Status endpoint: `position` and `lagSeconds` per node, the states of this mode in
+    the OpenAPI document.
+  - `--setup --failover-nodes` finds the mode: `@@wsrep_on` says Galera (not the wsrep
+    status: a server built with Galera has it, "Disconnected", without a cluster),
+    else the server must be a primary and the nodes its replicas.
+  - README ("Failover for a primary with replicas", with what the servers have to be
+    like), sample configuration.
+  - Unit tests: `ReplicationLagTest*`, `ReplicationMonitorTest.a_write_waits_through_a_promotion`.
+  - Live (`restd.sh setup <n> failover`): a promotion under load: 2 writes of 1734
+    answered 503 (those running on the old primary as it became read-only, error
+    1290; 76 and 117 before the wait), none lost. A replica delayed by 30 s: named as
+    behind after 10 s and out of the readers, back 4 s after the delay was removed.
+  - Open: the two writes that fail with 1290 changed nothing and could be sent again
+    by the daemon; a promotion logs "no node can take writes" as an error for its
+    second.
 
 ### Not in the daemon
 The SDKs' and the shell's `readOwnWrites` on MariaDB (their repositories); promoting

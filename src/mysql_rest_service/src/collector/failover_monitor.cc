@@ -96,12 +96,19 @@ class SessionProbe : public FailoverNodeProbe {
   std::unique_ptr<MySQLSession> session_;
 };
 
+// long enough for a node that died to be left and another one chosen
+std::chrono::milliseconds max_wait_of(const FailoverMonitor::Options &options) {
+  return 2 * (options.check_interval +
+              std::chrono::milliseconds{options.check_timeout});
+}
+
 std::unique_ptr<FailoverSelector> make_selector(
     const std::vector<FailoverMonitor::Node> &read_write,
     const std::vector<FailoverMonitor::Node> &read_only,
     const FailoverMonitor::Options &options) {
   if (options.mode == FailoverMonitor::Mode::kReplication)
-    return std::make_unique<ReplicationSelector>(read_write, read_only);
+    return std::make_unique<ReplicationSelector>(
+        read_write, read_only, options.max_replica_lag, max_wait_of(options));
   return std::make_unique<GaleraSelector>(
       read_write, read_only, options.failback_delay, options.discover_nodes);
 }
@@ -231,8 +238,7 @@ std::shared_ptr<const FailoverMonitor::Snapshot> FailoverMonitor::snapshot()
 }
 
 std::chrono::milliseconds FailoverMonitor::max_wait() const {
-  return 2 * (options_.check_interval +
-              std::chrono::milliseconds{options_.check_timeout});
+  return max_wait_of(options_);
 }
 
 std::shared_ptr<const FailoverMonitor::Snapshot> FailoverMonitor::wait_for(
