@@ -29,13 +29,15 @@ time, then a summary, and compares the answers with the table:
            second execution shows as a 400 "Duplicate" answer
 """
 import json
+import os
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
 
-URL = "http://127.0.0.1:18443/svc/app/note"
+# RESTD_URL: another daemon, as that of tests/replication
+URL = os.environ.get("RESTD_URL", "http://127.0.0.1:18443/svc/app/note")
 T0 = time.time()
 lock = threading.Lock()
 answers = {}  # (client, seq) -> status

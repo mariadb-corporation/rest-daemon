@@ -146,10 +146,12 @@ mrs::Configuration::FailoverMode parse_failover_mode(const std::string &value) {
   if (mode.empty() || mode == "none")
     return mrs::Configuration::FailoverMode::kNone;
   if (mode == "galera") return mrs::Configuration::FailoverMode::kGalera;
+  if (mode == "replication")
+    return mrs::Configuration::FailoverMode::kReplication;
 
   throw std::invalid_argument("invalid value '" + value +
                               "' for option `failover_mode`, expected one of "
-                              "none, galera");
+                              "none, galera, replication");
 }
 
 std::shared_ptr<collector::DestinationProvider> create_destination(
@@ -279,6 +281,16 @@ PluginConfig::PluginConfig(const ConfigSection *section,
       get_option(section, k_option_failover_sync_reads, mysql_harness::BoolOption{});
   failover_discover_nodes_ = get_option(
       section, k_option_failover_discover_nodes, mysql_harness::BoolOption{});
+  // Galera's: a replica has no member list, and nothing to make a read wait
+  // for but the GTID of `$asof`
+  if (failover_mode_ == FailoverMode::kReplication) {
+    for (const auto &option :
+         {k_option_failover_sync_reads, k_option_failover_discover_nodes}) {
+      if (section->has(option))
+        throw std::invalid_argument("option `" + option +
+                                    "` needs `failover_mode=galera`");
+    }
+  }
 
   wait_for_metadata_schema_access_ =
       get_option(section, "wait_for_metadata_schema_access", SecondsOption{});
@@ -288,12 +300,15 @@ PluginConfig::PluginConfig(const ConfigSection *section,
       get_option(section, "developer_debug_port", StringOption{});
 }
 
-void PluginConfig::init_galera_failover() {
+void PluginConfig::init_failover() {
   using collector::DestinationFailover;
   using collector::FailoverMonitor;
+  const auto mode = failover_mode_ == FailoverMode::kReplication
+                        ? FailoverMonitor::Mode::kReplication
+                        : FailoverMonitor::Mode::kGalera;
   const FailoverMonitor::Options options{
       failover_check_interval_, failover_check_timeout_,
-      failover_failback_delay_, failover_discover_nodes_};
+      failover_failback_delay_, failover_discover_nodes_, mode};
   const auto read_only =
       parse_destinations("read_only_destinations", destinations_ro_);
 
@@ -303,7 +318,7 @@ void PluginConfig::init_galera_failover() {
       read_only, options,
       FailoverMonitor::session_probes(
           {mysql_user_, mysql_user_password_, destination_ssl_},
-          options.check_timeout));
+          options.check_timeout, mode));
   provider_rw_ = std::make_shared<DestinationFailover>(
       failover_monitor_, DestinationFailover::Role::kReadWrite,
       destination_ssl_);
@@ -315,8 +330,8 @@ void PluginConfig::init_galera_failover() {
 }
 
 bool PluginConfig::init_runtime_configuration() {
-  if (failover_mode_ == FailoverMode::kGalera) {
-    init_galera_failover();
+  if (failover_mode_ != FailoverMode::kNone) {
+    init_failover();
   } else {
     provider_rw_ = create_destination("read_write_destinations",
                                       destinations_rw_, destination_ssl_);

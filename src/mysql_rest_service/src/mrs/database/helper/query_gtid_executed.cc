@@ -26,7 +26,6 @@
 #include "mrs/database/helper/query_gtid_executed.h"
 
 #include "helper/string/from.h"
-#include "mysql/harness/string_utils.h"
 #include "mysql/harness/logging/logging.h"
 
 IMPORT_LOG_FUNCTIONS()
@@ -37,26 +36,12 @@ namespace database {
 // restd: MariaDB's side of upstream's helpers (gtid_executed, GTID_SUBSET,
 // WAIT_FOR_EXECUTED_GTID_SET on MySQL).
 
-namespace {
-
-GtidSets parse_position(const char *position) {
-  GtidSets result;
-  if (!position) return result;
-  for (const auto &gtid : mysql_harness::split_string(position, ',', false)) {
-    GtidSet set;
-    if (set.parse(gtid)) result.push_back(set);
-  }
-  return result;
-}
-
-}  // namespace
-
 // What the server has: a GTID per domain. @@gtid_current_pos is right on a
 // primary and on a replica; @@gtid_slave_pos is not on a primary.
 GtidSets get_gtid_executed(mysqlrouter::MySQLSession *session) {
   auto row = session->query_one("SELECT @@gtid_current_pos");
   if (!row || !row->size()) return {};
-  return parse_position((*row)[0]);
+  return (*row)[0] ? to_position((*row)[0]) : GtidSets{};
 }
 
 bool has_gtid(collector::CountedMySQLSession *session, GtidManager *cache,
@@ -76,9 +61,10 @@ bool has_gtid(collector::CountedMySQLSession *session, GtidManager *cache,
 
 // MASTER_GTID_WAIT() waits for the replication to reach the GTID: on a
 // primary it only times out, also for the primary's own writes. So only a
-// server that replicates waits, and the caller has compared the position
-// first. Not by the kind of the connection: a connection for reads may well
-// be one to the primary.
+// server whose replication runs waits (Slave_running: not a primary, nor a
+// replica that is stopped or has lost its primary), and the caller has
+// compared the position first. Not by the kind of the connection: a
+// connection for reads may well be one to the primary.
 bool wait_gtid_executed(mysqlrouter::MySQLSession *session, const Gtid &gtid,
                         uint64_t timeout) {
   // the answer has to come before the connection's read timeout: a longer
@@ -91,7 +77,7 @@ bool wait_gtid_executed(mysqlrouter::MySQLSession *session, const Gtid &gtid,
 
   mysqlrouter::sqlstring wait{
       "SELECT IF((SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS "
-      "WHERE VARIABLE_NAME = 'SLAVES_RUNNING') > 0, MASTER_GTID_WAIT(?, ?), "
+      "WHERE VARIABLE_NAME = 'SLAVE_RUNNING') = 'ON', MASTER_GTID_WAIT(?, ?), "
       "-1)"};
   wait << gtid.to_string() << timeout;
   log_debug("query: %s", wait.str().c_str());

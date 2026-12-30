@@ -22,76 +22,12 @@
 #include <optional>
 #include <utility>
 
-#ifdef RAPIDJSON_NO_SIZETYPEDEFINE
-#include "my_rapidjson_size_t.h"
-#endif
-
-#include <rapidjson/stringbuffer.h>
-#include <rapidjson/writer.h>
-
 #include "collector/destination_provider.h"
 #include "mysql/harness/logging/logging.h"
 
 IMPORT_LOG_FUNCTIONS()
 
 namespace collector {
-
-bool GaleraSelector::Snapshot::takes_reads(const Node &node) const {
-  if (readers.empty()) return writer == node;
-  return std::find(readers.begin(), readers.end(), node) != readers.end();
-}
-
-std::string GaleraSelector::Snapshot::to_json() const {
-  rapidjson::StringBuffer buffer;
-  rapidjson::Writer<rapidjson::StringBuffer> json{buffer};
-  const auto string = [&json](const char *key, const std::string &value) {
-    json.Key(key);
-    json.String(value.c_str(), value.size());
-  };
-
-  json.StartObject();
-  string("mode", "galera");
-  json.Key("writer");
-  if (writer)
-    json.String(writer->str().c_str());
-  else
-    json.Null();
-  json.Key("nodes");
-  json.StartArray();
-  for (const auto &n : nodes) {
-    const bool usable = n.status && n.reason.empty();
-    json.StartObject();
-    string("address", n.node.str());
-    // what the configuration lets the node do
-    json.Key("readWrite");
-    json.Bool(n.for_writes);
-    json.Key("readOnly");
-    json.Bool(n.for_reads);
-    // not configured: from the cluster's member list
-    if (n.discovered) {
-      json.Key("discovered");
-      json.Bool(true);
-    }
-    string("state", !n.status             ? "unknown"
-                    : !usable             ? "unusable"
-                    : !n.status->synced() ? "desynced"
-                                          : "synced");
-    if (!n.reason.empty()) string("reason", n.reason);
-    if (usable) {
-      json.Key("serverReadOnly");
-      json.Bool(n.status->read_only);
-    }
-    // what the daemon sends to the node now
-    json.Key("writes");
-    json.Bool(writer == n.node);
-    json.Key("reads");
-    json.Bool(takes_reads(n.node));
-    json.EndObject();
-  }
-  json.EndArray();
-  json.EndObject();
-  return buffer.GetString();
-}
 
 GaleraSelector::GaleraSelector(const std::vector<Node> &read_write,
                                const std::vector<Node> &read_only,

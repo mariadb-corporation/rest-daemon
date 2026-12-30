@@ -21,8 +21,10 @@
 #                     ../galera/service.sql on the primary, server <n>, and
 #                     a deployment in .restd that writes there and reads
 #                     from the other two servers
-#   restd.sh start [--mariadb_rest_service.OPTION=VALUE ...]
-#                     start the daemon (HTTP on 127.0.0.1:18444, no TLS)
+#   restd.sh start [failover] [--mariadb_rest_service.OPTION=VALUE ...]
+#                     start the daemon (HTTP on 127.0.0.1:18444, no TLS);
+#                     failover: with failover_mode=replication over the
+#                     three servers, whichever is the primary
 #   restd.sh stop
 #   restd.sh log      print its log
 #
@@ -61,8 +63,16 @@ case "${1:-}" in
     echo "$readers" > "$DEPLOY/readers"
     ;;
   start)
-    "$BIN/mariadb-restd" -c "$DEPLOY/mariadb-restd.conf" \
-      --mariadb_rest_service.read_only_destinations="$(cat "$DEPLOY/readers")" \
+    options=(--mariadb_rest_service.read_only_destinations="$(cat "$DEPLOY/readers")")
+    if [ "${2:-}" = failover ]; then
+      # every server may become the primary: all of them in both lists
+      all=127.0.0.1:13311,127.0.0.1:13312,127.0.0.1:13313
+      options=(--mariadb_rest_service.failover_mode=replication
+        --mariadb_rest_service.read_write_destinations=$all
+        --mariadb_rest_service.read_only_destinations=$all)
+      shift
+    fi
+    "$BIN/mariadb-restd" -c "$DEPLOY/mariadb-restd.conf" "${options[@]}" \
       "${@:2}" \
       > "$DEPLOY/stdout.log" 2>&1 &
     echo $! > "$DEPLOY/pid"

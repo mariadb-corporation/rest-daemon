@@ -27,7 +27,7 @@
 #include <thread>
 #include <vector>
 
-#include "collector/galera_selector.h"
+#include "collector/failover_selector.h"
 #include "mrs/interface/ssl_configuration.h"
 #include "secure_string.h"  // NOLINT(build/include_subdir)
 
@@ -41,19 +41,20 @@ class FailoverNodeProbe {
   virtual ~FailoverNodeProbe() = default;
 
   /// Never throws: a node that can't be asked is reported as not reachable.
-  virtual GaleraNodeStatus check() = 0;
+  virtual FailoverNodeStatus check() = 0;
 };
 
 /**
- * Follows the state of the configured Galera nodes (Galera failover,
- * PLAN.md Milestone 6): one thread per node polls it and feeds a
- * GaleraSelector. Readers take the selector's last snapshot, they never wait
- * for a poll.
+ * Follows the state of the configured nodes (PLAN.md Milestones 6 and 7):
+ * one thread per node polls it and feeds the selector of the mode. Readers
+ * take the selector's last snapshot, they never wait for a poll.
  */
 class FailoverMonitor {
  public:
-  using Node = GaleraSelector::Node;
-  using Snapshot = GaleraSelector::Snapshot;
+  using Node = FailoverSelector::Node;
+  using Snapshot = FailoverSnapshot;
+  /// what the nodes are: a Galera Cluster, or a primary with replicas
+  enum class Mode { kGalera, kReplication };
   using ProbeFactory =
       std::function<std::unique_ptr<FailoverNodeProbe>(const Node &)>;
 
@@ -66,6 +67,7 @@ class FailoverMonitor {
     std::chrono::milliseconds failback_delay;
     /// also use the members of the cluster that aren't configured
     bool discover_nodes{false};
+    Mode mode{Mode::kGalera};
   };
 
   /// The account and TLS settings the polls connect with.
@@ -82,7 +84,16 @@ class FailoverMonitor {
 
   /// The probes of the daemon: a connection to the node, kept between polls.
   static ProbeFactory session_probes(const Account &account,
-                                     std::chrono::seconds check_timeout);
+                                     std::chrono::seconds check_timeout,
+                                     Mode mode = Mode::kGalera);
+
+  using PositionObserver =
+      std::function<void(const Node &, const std::string &position)>;
+  /// Who is told each position a poll returns (Mode::kReplication), from
+  /// the node's poll thread. To set before start().
+  void set_position_observer(PositionObserver observer) {
+    position_observer_ = std::move(observer);
+  }
 
   /// Starts the polls, unless stop() came first.
   void start();
@@ -129,10 +140,11 @@ class FailoverMonitor {
 
   const Options options_;
   const ProbeFactory probe_factory_;
+  PositionObserver position_observer_;
   mutable std::mutex mutex_;
   mutable std::condition_variable changed_;  // a new snapshot, or stopped
   std::condition_variable wake_;             // check_now(), or stopped
-  GaleraSelector selector_;
+  const std::unique_ptr<FailoverSelector> selector_;
   /// unique_ptr: the threads keep a pointer to their watch
   std::vector<std::unique_ptr<Watch>> watches_;
   /// kStopped: start() does nothing until reset()

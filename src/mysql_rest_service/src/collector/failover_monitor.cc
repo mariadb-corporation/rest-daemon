@@ -25,6 +25,8 @@
 #endif
 
 #include "mysql/harness/logging/logging.h"
+#include "collector/galera_selector.h"
+#include "collector/replication_selector.h"
 #include "mysqld_error.h"
 #include "mysqlrouter/mysql_session.h"
 
@@ -42,24 +44,28 @@ class SessionProbe : public FailoverNodeProbe {
  public:
   SessionProbe(const FailoverMonitor::Node &node,
                const FailoverMonitor::Account &account,
-               std::chrono::seconds check_timeout)
-      : node_{node}, account_{account}, timeout_{check_timeout} {}
+               std::chrono::seconds check_timeout, FailoverMonitor::Mode mode)
+      : node_{node}, account_{account}, timeout_{check_timeout}, mode_{mode} {}
 
-  GaleraNodeStatus check() override {
+  FailoverNodeStatus check() override {
+    const bool galera = mode_ == FailoverMonitor::Mode::kGalera;
     try {
       if (!session_ || !session_->is_connected()) connect();
-      return GaleraNodeStatus::query(session_.get());
+      if (galera) return GaleraNodeStatus::query(session_.get());
+      return ReplicationNodeStatus::query(session_.get());
     } catch (const std::exception &e) {
       session_.reset();
-      GaleraNodeStatus status;
-      status.error = e.what();
+      std::string text = e.what();
       // the server's or the client library's text, without the statement
       // (a failed connect has no message of its own: what() ends in the
       // code already)
       const auto *error = dynamic_cast<const MySQLSession::Error *>(&e);
       if (error && error->message() != "<not set>")
-        status.error =
-            error->message() + " (" + std::to_string(error->code()) + ")";
+        text = error->message() + " (" + std::to_string(error->code()) + ")";
+      // not reachable
+      FailoverNodeStatus status;
+      if (!galera) status = ReplicationNodeStatus{};
+      std::visit([&text](auto &s) { s.error = std::move(text); }, status);
       return status;
     }
   }
@@ -86,15 +92,26 @@ class SessionProbe : public FailoverNodeProbe {
   const FailoverMonitor::Node node_;
   const FailoverMonitor::Account account_;
   const std::chrono::seconds timeout_;
+  const FailoverMonitor::Mode mode_;
   std::unique_ptr<MySQLSession> session_;
 };
+
+std::unique_ptr<FailoverSelector> make_selector(
+    const std::vector<FailoverMonitor::Node> &read_write,
+    const std::vector<FailoverMonitor::Node> &read_only,
+    const FailoverMonitor::Options &options) {
+  if (options.mode == FailoverMonitor::Mode::kReplication)
+    return std::make_unique<ReplicationSelector>(read_write, read_only);
+  return std::make_unique<GaleraSelector>(
+      read_write, read_only, options.failback_delay, options.discover_nodes);
+}
 
 }  // namespace
 
 FailoverMonitor::ProbeFactory FailoverMonitor::session_probes(
-    const Account &account, std::chrono::seconds check_timeout) {
-  return [account, check_timeout](const Node &node) {
-    return std::make_unique<SessionProbe>(node, account, check_timeout);
+    const Account &account, std::chrono::seconds check_timeout, Mode mode) {
+  return [account, check_timeout, mode](const Node &node) {
+    return std::make_unique<SessionProbe>(node, account, check_timeout, mode);
   };
 }
 
@@ -104,15 +121,14 @@ FailoverMonitor::FailoverMonitor(const std::vector<Node> &read_write,
                                  ProbeFactory probe_factory)
     : options_{options},
       probe_factory_{std::move(probe_factory)},
-      selector_{read_write, read_only, options.failback_delay,
-                options.discover_nodes} {
+      selector_{make_selector(read_write, read_only, options)} {
   sync_watches();
 }
 
 FailoverMonitor::~FailoverMonitor() { stop(); }
 
 void FailoverMonitor::sync_watches() {
-  const auto nodes = selector_.nodes();
+  const auto nodes = selector_->nodes();
   const auto listed = [&nodes](const Node &node) {
     return std::find(nodes.begin(), nodes.end(), node) != nodes.end();
   };
@@ -180,15 +196,20 @@ void FailoverMonitor::run(Watch *watch) {
     watch->check_requested = false;
     lock.unlock();
     const auto status = watch->probe->check();  // up to the check timeout
+    if (position_observer_) {
+      if (const auto *replication = std::get_if<ReplicationNodeStatus>(&status);
+          replication && replication->reachable)
+        position_observer_(watch->node, replication->position);
+    }
     lock.lock();
     if (leaving(*watch)) break;
 
     const int intervals =
-        selector_.update(watch->node, status, GaleraSelector::Clock::now());
+        selector_->update(watch->node, status, FailoverSelector::Clock::now());
     if (options_.discover_nodes) sync_watches();
     // members whose status is too old to be used: polled now
     bool recheck = false;
-    for (const auto &node : selector_.take_rechecks()) {
+    for (const auto &node : selector_->take_rechecks()) {
       for (auto &other : watches_) {
         if (other->node == node) other->check_requested = recheck = true;
       }
@@ -206,7 +227,7 @@ void FailoverMonitor::run(Watch *watch) {
 std::shared_ptr<const FailoverMonitor::Snapshot> FailoverMonitor::snapshot()
     const {
   std::lock_guard lock{mutex_};
-  return selector_.snapshot();
+  return selector_->snapshot();
 }
 
 std::chrono::milliseconds FailoverMonitor::max_wait() const {
@@ -219,9 +240,9 @@ std::shared_ptr<const FailoverMonitor::Snapshot> FailoverMonitor::wait_for(
   std::unique_lock lock{mutex_};
   changed_.wait_for(lock, max_wait(), [this, &wanted] {
     // not running: no poll will change the snapshot
-    return state_ != State::kRunning || wanted(*selector_.snapshot());
+    return state_ != State::kRunning || wanted(*selector_->snapshot());
   });
-  return selector_.snapshot();
+  return selector_->snapshot();
 }
 
 void FailoverMonitor::check_now(const Node &node) {

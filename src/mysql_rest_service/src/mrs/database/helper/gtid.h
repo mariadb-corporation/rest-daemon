@@ -130,6 +130,9 @@ class GtidSet {
     return true;
   }
 
+  /// the newest transaction of the domain
+  const Gtid &last() const { return last_; }
+
   std::string to_string() const { return last_.to_string(); }
 
  private:
@@ -142,6 +145,26 @@ using GtidSets = std::vector<GtidSet>;
 inline bool contains(const GtidSets &position, const Gtid &gtid) {
   for (const auto &set : position)
     if (set.contains(gtid)) return true;
+  return false;
+}
+
+/// A position as the server writes it: its GTIDs with ',' between.
+inline GtidSets to_position(std::string_view text) {
+  GtidSets result;
+  while (!text.empty()) {
+    const auto end = text.find(',');
+    GtidSet set;
+    if (set.parse(text.substr(0, end))) result.push_back(set);
+    if (end == std::string_view::npos) break;
+    text.remove_prefix(end + 1);
+  }
+  return result;
+}
+
+/// Whether `position` has a transaction that `other` hasn't.
+inline bool is_ahead(const GtidSets &position, const GtidSets &other) {
+  for (const auto &set : position)
+    if (!contains(other, set.last())) return true;
   return false;
 }
 

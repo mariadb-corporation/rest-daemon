@@ -15,7 +15,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
 */
 
-#include "collector/galera_selector.h"
+#include "collector/failover_selector.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -95,6 +95,45 @@ GaleraNodeStatus GaleraNodeStatus::query(MySQLSession *session) {
     // answered, and is reported as "not a Galera node"
     if (e.code() != ER_UNKNOWN_SYSTEM_VARIABLE) throw;
   }
+  return status;
+}
+
+namespace {
+
+// One statement for all a poll needs, and nothing that takes a privilege:
+// SHOW REPLICA STATUS would (REPLICA MONITOR).
+const char kReplicationStatusQuery[] =
+    "SELECT VARIABLE_NAME, VARIABLE_VALUE"
+    " FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME IN"
+    " ('Slave_running', 'Slaves_running', 'Slaves_connected')"
+    " UNION ALL SELECT 'read_only', @@GLOBAL.read_only"
+    " UNION ALL SELECT 'gtid_current_pos', @@GLOBAL.gtid_current_pos";
+
+void set(ReplicationNodeStatus *status, const char *name, const char *value) {
+  if (strcasecmp(name, "Slave_running") == 0) {
+    status->replicating = is_on(value);
+  } else if (strcasecmp(name, "Slaves_running") == 0) {
+    status->replications = atoi(value);
+  } else if (strcasecmp(name, "Slaves_connected") == 0) {
+    status->replicas = atoi(value);
+  } else if (strcasecmp(name, "read_only") == 0) {
+    status->read_only = !is_off(value);
+  } else if (strcasecmp(name, "gtid_current_pos") == 0) {
+    status->position = value;
+  }
+}
+
+}  // namespace
+
+ReplicationNodeStatus ReplicationNodeStatus::query(MySQLSession *session) {
+  ReplicationNodeStatus status;
+  status.reachable = true;
+  session->query(kReplicationStatusQuery,
+                 [&status](const MySQLSession::Row &row) {
+                   if (row.size() == 2 && row[0] && row[1])
+                     set(&status, row[0], row[1]);
+                   return true;
+                 });
   return status;
 }
 

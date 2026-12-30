@@ -289,8 +289,20 @@ class MrsModule {
     // restd: the connections need to know the nodes to go to: wait for the
     // first answers, but not for a node that doesn't answer
     if (auto &failover = configuration.failover_monitor_) {
-      log_system("Failover: following the Galera Cluster of %s",
-                 configuration.destinations_rw_.c_str());
+      if (configuration.failover_mode_ ==
+          mrs::Configuration::FailoverMode::kReplication) {
+        log_system("Failover: following the primary and its replicas of %s",
+                   configuration.destinations_rw_.c_str());
+        // what a node has is polled anyway: a read with `$asof` needn't
+        // ask, and a node that lost transactions isn't trusted for long
+        failover->set_position_observer([this](const auto &node,
+                                               const std::string &position) {
+          gtid_manager.reinitialize(node, mrs::database::to_position(position));
+        });
+      } else {
+        log_system("Failover: following the Galera Cluster of %s",
+                   configuration.destinations_rw_.c_str());
+      }
       failover->start();
       failover->wait_for(
           [](const auto &s) { return s.writer.has_value() || s.complete; });

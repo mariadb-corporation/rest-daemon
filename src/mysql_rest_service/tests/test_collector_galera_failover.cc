@@ -357,7 +357,9 @@ class FakeCluster {
        public:
         Probe(FakeCluster *cluster, const Node &node)
             : cluster_{cluster}, node_{node} {}
-        GaleraNodeStatus check() override { return cluster_->get(node_); }
+        collector::FailoverNodeStatus check() override {
+          return cluster_->get(node_);
+        }
 
        private:
         FakeCluster *cluster_;

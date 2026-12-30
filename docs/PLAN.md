@@ -805,13 +805,37 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
     primary).
   - Unit tests: `Gtid*`, `GtidSet*`, `GtidManagerTest*`. The MTR tests of upstream for
     this need an InnoDB Cluster and stay disabled.
-- **M7.1 monitor:** `failover_mode=replication`, the selector's rules above. The
-  monitor polls each node's position anyway: it resets the `$asof` position
-  cache from it (a node that lost history is otherwise trusted for
-  `gtid.cache.refreshRate`), and a reader the monitor knows not to replicate
-  skips the wait.
+- **M7.1 monitor (done):** `failover_mode=replication`.
+  - `FailoverMonitor` and `DestinationFailover` (renamed: no longer Galera's alone)
+    drive a `FailoverSelector`: `GaleraSelector` as it was, `ReplicationSelector` new.
+    A poll is one statement that needs no privilege (`ReplicationNodeStatus`).
+  - The selector's rules as designed, and two more that the tests asked for:
+    - The first writer is chosen once every node has answered or failed to: the first
+      primary to answer may be an old one.
+    - A primary that no node replicates from and that lacks transactions another node
+      has takes no writes: an old primary that is back while the primary is away.
+      (Sequence numbers decide, as everywhere: an old primary with unreplicated writes
+      of its own can look newer. Then the one with replicas wins, or nobody.)
+  - The monitor hands each polled position to the `$asof` cache (`GtidManager`), so a
+    node that lost transactions isn't trusted for `gtid.cache.refreshRate`. The wait
+    for a GTID now asks `Slave_running`, not `Slaves_running`: a replica that is
+    stopped or has lost its primary moves the read on at once.
+  - `failover_sync_reads` and `failover_discover_nodes` are refused with `replication`.
+  - A write refused by `read_only` (1290) is a 503, in every mode: it was a 500.
+  - Unit tests: `ReplicationSelectorTest*`, `ReplicationMonitorTest*`.
+  - Live (`tests/replication`, `restd.sh start failover`, load of 4 writers and 2
+    readers): a promotion under load lost no write, 76 writes got a 503 in the 60 ms
+    between "old primary read-only" and "new primary writable"; primary killed, replica
+    promoted 8 s later, old primary back, made a second primary, then a replica: no
+    write lost, 503 for writes while there was no primary, reads went on, the second
+    primary was named as an error and not used.
+  - Seen there, not the failover's: when the metadata refresh fails (no primary) and
+    works again, the metadata monitor starts over and removes and adds every URL
+    handler; a request in that millisecond is a 404 (two in that run). Open.
 - **M7.2 lag, visibility, setup, docs:** `failover_max_replica_lag`, the status
   endpoint's fields, `--setup`, README; load tests with a promotion.
+  Also: a write waits for the new primary for a moment after the writer is lost,
+  instead of the 503s of M7.1's promotion.
 
 ### Not in the daemon
 The SDKs' and the shell's `readOwnWrites` on MariaDB (their repositories); promoting

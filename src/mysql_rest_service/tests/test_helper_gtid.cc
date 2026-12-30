@@ -34,6 +34,8 @@ using Gtid = mrs::database::Gtid;
 using GtidSet = mrs::database::GtidSet;
 using GtidSets = mrs::database::GtidSets;
 using mrs::database::contains;
+using mrs::database::is_ahead;
+using mrs::database::to_position;
 
 TEST(Gtid, parses_domain_server_sequence) {
   Gtid gtid{"3-12-4500"};
@@ -124,4 +126,23 @@ TEST(GtidSet, an_empty_set_takes_the_first_gtid) {
   EXPECT_TRUE(set.merge(Gtid{"7-1-5"}));
   EXPECT_EQ(7u, set.get_uid());
   EXPECT_TRUE(set.contains(Gtid{"7-1-5"}));
+}
+
+TEST(GtidSet, a_position_from_the_servers_text) {
+  const auto position = to_position("0-1-100,1-5-7");
+  ASSERT_EQ(2u, position.size());
+  EXPECT_EQ("0-1-100", position[0].to_string());
+  EXPECT_EQ("1-5-7", position[1].to_string());
+  EXPECT_TRUE(to_position("").empty());
+  EXPECT_EQ(1u, to_position("0-1-100,nonsense").size());
+}
+
+TEST(GtidSet, a_position_is_ahead_by_a_transaction_the_other_lacks) {
+  EXPECT_TRUE(is_ahead(to_position("0-2-8"), to_position("0-1-7")));
+  EXPECT_FALSE(is_ahead(to_position("0-1-7"), to_position("0-2-8")));
+  EXPECT_FALSE(is_ahead(to_position("0-1-7"), to_position("0-1-7")));
+  // a domain the other doesn't have
+  EXPECT_TRUE(is_ahead(to_position("0-1-7,1-1-1"), to_position("0-1-9")));
+  EXPECT_FALSE(is_ahead(to_position(""), to_position("0-1-9")));
+  EXPECT_TRUE(is_ahead(to_position("0-1-9"), to_position("")));
 }

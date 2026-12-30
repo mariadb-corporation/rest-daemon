@@ -40,6 +40,7 @@ ADD_TEST_FILE(test_plugin.cc
     ./test_helper_json.cc
     ./test_helper_response_json_template.cc
     ./test_collector_galera_failover.cc
+    ./test_collector_replication_failover.cc
     ./test_collector_mysql_cache_manager.cc
     ./test_database_rest_table.cc
     ./test_database_rest_sp.cc
