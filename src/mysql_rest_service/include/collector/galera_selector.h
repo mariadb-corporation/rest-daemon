@@ -136,13 +136,21 @@ class GaleraSelector {
   /// adds, then the discovered ones. The last part changes with update().
   std::vector<Node> nodes() const;
 
-  /// Records a poll of the node and chooses again. A node that is not (or no
-  /// longer) one of nodes() is ignored.
-  void update(const Node &node, const GaleraNodeStatus &status,
-              Clock::time_point now);
-  /// the same for nodes()[index]
-  void update(size_t index, const GaleraNodeStatus &status,
-              Clock::time_point now);
+  /// how many check intervals lie between two polls of a discovered node
+  /// that isn't usable
+  static constexpr int kUnusableMemberIntervals = 30;
+
+  /**
+   * Records a poll of the node and chooses again. A node that is not (or no
+   * longer) one of nodes() is ignored.
+   *
+   * Returns after how many check intervals the node is to be polled again:
+   * 1, but more for a discovered node that isn't usable. It is often one
+   * that never is: an address the daemon doesn't reach, or a second one of
+   * a node it knows.
+   */
+  int update(const Node &node, const GaleraNodeStatus &status,
+             Clock::time_point now);
 
   std::shared_ptr<const Snapshot> snapshot() const { return snapshot_; }
 
@@ -150,8 +158,10 @@ class GaleraSelector {
   struct Entry : NodeState {
     /// why the node can't take statements, by its own status; empty: it can
     std::string own_reason;
-    /// what the log last said about the node; empty: usable
-    std::string logged_reason;
+    /// what the log last said about the node; empty: usable, unset: nothing
+    /// yet. A configured node is expected to be usable, a discovered one is
+    /// reported with what its first poll finds.
+    std::optional<std::string> logged_reason{std::string{}};
     /// since when the node can take writes; unset: it can't
     std::optional<Clock::time_point> writable_since;
   };
@@ -160,16 +170,20 @@ class GaleraSelector {
   /// adds and drops the discovered nodes, by the members the nodes report
   void discover(const std::string &cluster_uuid);
   std::string cluster_uuid() const;
+  /// where the node is in entries_
+  std::optional<size_t> index_of(const Node &node) const;
   std::optional<size_t> choose_writer(Clock::time_point now) const;
   void log_node_change(Entry *entry);
-  void log_writer_change(std::optional<size_t> writer, bool complete) const;
+  void log_writer_change(const std::optional<Node> &writer,
+                         bool complete) const;
 
   std::vector<Entry> entries_;
   Clock::duration failback_delay_;
   const bool discover_nodes_;
   /// the configuration has nodes for reads
   bool has_readers_{false};
-  std::optional<size_t> writer_;
+  /// by its address: the discovered nodes come and go in entries_
+  std::optional<Node> writer_;
   std::shared_ptr<const Snapshot> snapshot_{std::make_shared<Snapshot>()};
 };
 

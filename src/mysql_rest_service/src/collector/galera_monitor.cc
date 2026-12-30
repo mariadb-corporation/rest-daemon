@@ -98,9 +98,6 @@ GaleraMonitor::ProbeFactory GaleraMonitor::session_probes(
   };
 }
 
-// how many check intervals between two polls of a member that isn't usable
-constexpr int kUnusableMemberIntervals = 30;
-
 GaleraMonitor::GaleraMonitor(const std::vector<Node> &read_write,
                              const std::vector<Node> &read_only,
                              const Options &options, ProbeFactory probe_factory)
@@ -185,20 +182,12 @@ void GaleraMonitor::run(Watch *watch) {
     lock.lock();
     if (stopped_ || watch->removed) break;
 
-    selector_.update(watch->node, status, GaleraSelector::Clock::now());
+    const int intervals =
+        selector_.update(watch->node, status, GaleraSelector::Clock::now());
     if (options_.discover_nodes) sync_watches();
     changed_.notify_all();
 
-    // A member that can't be used is often one that never can: an address
-    // the daemon doesn't reach, or a second one of a node it knows. Looked
-    // at again, but not every time.
-    auto interval = options_.check_interval;
-    for (const auto &state : selector_.snapshot()->nodes) {
-      if (state.node == watch->node && state.discovered &&
-          !state.reason.empty())
-        interval *= kUnusableMemberIntervals;
-    }
-    wake_.wait_for(lock, interval, [this, watch] {
+    wake_.wait_for(lock, options_.check_interval * intervals, [this, watch] {
       return stopped_ || watch->removed || watch->check_requested;
     });
   }

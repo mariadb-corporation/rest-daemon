@@ -99,9 +99,7 @@ GaleraSelector::GaleraSelector(const std::vector<Node> &read_write,
       discover_nodes_{discover_nodes},
       has_readers_{!read_only.empty()} {
   const auto entry_of = [this](const Node &node) -> Entry & {
-    auto it = std::find_if(entries_.begin(), entries_.end(),
-                           [&](const Entry &e) { return e.node == node; });
-    if (it != entries_.end()) return *it;
+    if (const auto index = index_of(node)) return entries_[*index];
     return entries_.emplace_back(Entry{NodeState{node}});
   };
   for (const auto &node : read_write) entry_of(node).for_writes = true;
@@ -114,24 +112,28 @@ std::vector<GaleraSelector::Node> GaleraSelector::nodes() const {
   return result;
 }
 
-void GaleraSelector::update(size_t index, const GaleraNodeStatus &status,
-                            Clock::time_point now) {
-  update(entries_.at(index).node, status, now);
+std::optional<size_t> GaleraSelector::index_of(const Node &node) const {
+  for (size_t i = 0; i < entries_.size(); ++i)
+    if (entries_[i].node == node) return i;
+  return {};
 }
 
-void GaleraSelector::update(const Node &node, const GaleraNodeStatus &status,
-                            Clock::time_point now) {
-  const auto it = std::find_if(entries_.begin(), entries_.end(),
-                               [&](const Entry &e) { return e.node == node; });
-  if (it == entries_.end()) return;
-  it->status = status;
-  it->own_reason = status.unusable_reason();
+int GaleraSelector::update(const Node &node, const GaleraNodeStatus &status,
+                           Clock::time_point now) {
+  auto index = index_of(node);
+  if (!index) return 1;
+  entries_[*index].status = status;
+  entries_[*index].own_reason = status.unusable_reason();
   choose(now);
+
+  // the discovered nodes may have changed
+  index = index_of(node);
+  const bool unusable_member =
+      index && entries_[*index].discovered && !entries_[*index].reason.empty();
+  return unusable_member ? kUnusableMemberIntervals : 1;
 }
 
 namespace {
-
-const char kNewNode[] = "new";
 
 // A member as the node `reporter` lists it. A node that doesn't know its
 // port lists 0: the cluster's nodes usually share one, so the reporter's.
@@ -163,9 +165,6 @@ void GaleraSelector::discover(const std::string &cluster_uuid) {
   // no usable node, no list: what is known stays
   if (!listed) return;
 
-  const auto writer =
-      writer_ ? std::optional<Node>{entries_[*writer_].node} : std::nullopt;
-
   std::erase_if(entries_, [&members](const Entry &e) {
     if (!e.discovered || members.contains(e.node.str())) return false;
     log_info("Failover: node %s left the cluster's member list",
@@ -180,8 +179,7 @@ void GaleraSelector::discover(const std::string &cluster_uuid) {
     entry.discovered = true;
     entry.for_writes = true;
     entry.for_reads = has_readers_;
-    // the log says what its first poll finds, also that it is usable
-    entry.logged_reason = kNewNode;
+    entry.logged_reason.reset();
     // after the configured nodes, sorted among the discovered ones
     const auto before = std::find_if(
         entries_.begin(), entries_.end(), [&address](const Entry &e) {
@@ -189,10 +187,6 @@ void GaleraSelector::discover(const std::string &cluster_uuid) {
         });
     entries_.insert(before, std::move(entry));
   }
-
-  writer_.reset();
-  for (size_t i = 0; writer && i < entries_.size(); ++i)
-    if (entries_[i].node == *writer) writer_ = i;
 }
 
 // The cluster the usable nodes belong to: the one most of them name; the
@@ -217,16 +211,17 @@ std::string GaleraSelector::cluster_uuid() const {
 
 std::optional<size_t> GaleraSelector::choose_writer(
     Clock::time_point now) const {
-  if (writer_ && entries_[*writer_].writable_since) {
+  const auto current = writer_ ? index_of(*writer_) : std::nullopt;
+  if (current && entries_[*current].writable_since) {
     // the writer is fine: only a node before it that has been back for long
     // enough takes over, so that a flapping node doesn't move the writes
-    for (size_t i = 0; i < *writer_; ++i) {
+    for (size_t i = 0; i < *current; ++i) {
       const auto &e = entries_[i];
       if (e.for_writes && e.writable_since &&
           now - *e.writable_since >= failback_delay_)
         return i;
     }
-    return writer_;
+    return current;
   }
 
   // the first writable node, but none behind a node that wasn't polled yet:
@@ -249,7 +244,7 @@ void GaleraSelector::log_node_change(Entry *entry) {
 
   if (entry->reason.empty()) {
     log_info("Failover: node %s is usable%s", entry->node.str().c_str(),
-             entry->logged_reason == kNewNode ? "" : " again");
+             entry->logged_reason ? " again" : "");
   } else if (entry->discovered) {
     // nothing to act on: a member's address may not be one the daemon can
     // reach, or be a second one of a node it already knows
@@ -262,19 +257,17 @@ void GaleraSelector::log_node_change(Entry *entry) {
   entry->logged_reason = logged;
 }
 
-void GaleraSelector::log_writer_change(std::optional<size_t> writer,
+void GaleraSelector::log_writer_change(const std::optional<Node> &writer,
                                        bool complete) const {
   if (!writer) {
     // once, when the writer is lost or the first round of polls found none
     if (complete && (snapshot_->writer || !snapshot_->complete))
       log_error("Failover: no node can take writes");
   } else if (!writer_) {
-    log_system("Failover: writes go to %s",
-               entries_[*writer].node.str().c_str());
+    log_system("Failover: writes go to %s", writer->str().c_str());
   } else if (writer != writer_) {
-    log_system("Failover: writes move from %s to %s",
-               entries_[*writer_].node.str().c_str(),
-               entries_[*writer].node.str().c_str());
+    log_system("Failover: writes move from %s to %s", writer_->str().c_str(),
+               writer->str().c_str());
   }
 }
 
@@ -321,15 +314,15 @@ void GaleraSelector::choose(Clock::time_point now) {
   }
 
   const auto writer = choose_writer(now);
-  log_writer_change(writer, snapshot->complete);
-  writer_ = writer;
-  if (writer_) snapshot->writer = entries_[*writer_].node;
+  if (writer) snapshot->writer = entries_[*writer].node;
+  log_writer_change(snapshot->writer, snapshot->complete);
+  writer_ = snapshot->writer;
 
   // A node that isn't Synced can be far behind, and a read that waits for
   // it to catch up (failover_sync_reads) can wait long: only when nothing
   // else is left. A Synced writer is something else: without readers the
   // reads go there.
-  const bool synced_writer = writer_ && entries_[*writer_].status->synced();
+  const bool synced_writer = writer && entries_[*writer].status->synced();
   if (!synced_readers.empty())
     snapshot->readers = std::move(synced_readers);
   else if (!synced_writer)

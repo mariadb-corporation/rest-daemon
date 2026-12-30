@@ -35,20 +35,45 @@
 // mysql_read_write_route/mysql_read_only_route) are named without upstream's
 // mysql_ prefix. The old names are still accepted (deprecated).
 static constexpr std::array mysql_rest_service_supported_options{
-    "metadata_user", "data_user", "read_write_destinations",
-    "read_only_destinations", "ssl_mode", "ssl_ca", "ssl_capath", "ssl_crl",
-    "ssl_crlpath", "ssl_curves", "ssl_cipher", "tls_version",
+    "metadata_user",
+    "data_user",
+    "read_write_destinations",
+    "read_only_destinations",
+    "ssl_mode",
+    "ssl_ca",
+    "ssl_capath",
+    "ssl_crl",
+    "ssl_crlpath",
+    "ssl_curves",
+    "ssl_cipher",
+    "tls_version",
     // restd: failover of the daemon's own connections
-    "failover_mode", "failover_check_interval", "failover_check_timeout",
-    "failover_failback_delay", "failover_sync_reads", "failover_discover_nodes",
+    "failover_mode",
+    "failover_check_interval",
+    "failover_check_timeout",
+    "failover_failback_delay",
+    "failover_sync_reads",
+    "failover_discover_nodes",
     // deprecated names, accepted until the next major release
-    "mysql_user", "mysql_user_data_access", "mysql_read_write_destinations",
-    "mysql_read_only_destinations", "mysql_ssl_mode", "mysql_ssl_ca",
-    "mysql_ssl_capath", "mysql_ssl_crl", "mysql_ssl_crlpath",
-    "mysql_ssl_curves", "mysql_ssl_cipher", "mysql_tls_version",
+    "mysql_user",
+    "mysql_user_data_access",
+    "mysql_read_write_destinations",
+    "mysql_read_only_destinations",
+    "mysql_ssl_mode",
+    "mysql_ssl_ca",
+    "mysql_ssl_capath",
+    "mysql_ssl_crl",
+    "mysql_ssl_crlpath",
+    "mysql_ssl_curves",
+    "mysql_ssl_cipher",
+    "mysql_tls_version",
     "rest_daemon_id",
     // restd: the REST metadata schema (<prefix>mariadb_rest_service<postfix>)
-    "metadata_schema", "metadata_refresh_interval", "developer",
-    "developer_debug_port", "wait_for_metadata_schema_access", "level"};
+    "metadata_schema",
+    "metadata_refresh_interval",
+    "developer",
+    "developer_debug_port",
+    "wait_for_metadata_schema_access",
+    "level"};
 
 #endif /* MYSQL_REST_SERVICE_SUPPORTED_OPTIONS_INCLUDED */

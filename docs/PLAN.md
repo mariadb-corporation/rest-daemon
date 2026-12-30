@@ -634,7 +634,8 @@ Done, in `src/mysql_rest_service` (`collector/`):
 - A member listed with port 0 is tried on the port of the node that lists it (M6.0).
 - The same node under two addresses (configured by one, advertising another) is told by
   `wsrep_gcomm_uuid` and used once. It and a member that can't be reached are named once
-  in the log, at info level, not used, and polled only every 30th interval.
+  in the log, at info level, not used, and polled only every 30th interval (the selector
+  says so with each poll it records).
 - The list isn't stored. The status endpoint marks the members (`"discovered": true`).
 - Seen on the test cluster: with the container names advertised (the default there) no
   member is reachable from the host and the requests are not affected. With

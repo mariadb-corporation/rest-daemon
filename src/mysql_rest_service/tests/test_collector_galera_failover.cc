@@ -82,7 +82,7 @@ GaleraNodeStatus read_only() {
 class GaleraSelectorTest : public Test {
  public:
   void poll(size_t index, const GaleraNodeStatus &status) {
-    sut_.update(index, status, now_);
+    sut_.update(sut_.nodes().at(index), status, now_);
   }
   std::optional<Node> writer() const { return sut_.snapshot()->writer; }
   std::vector<Node> readers() const { return sut_.snapshot()->readers; }
@@ -239,13 +239,13 @@ TEST_F(GaleraSelectorTest, reads_prefer_synced_nodes) {
 // the provider gives out the writer), not to a desynced node
 TEST(GaleraSelectorLists, reads_prefer_a_synced_writer_to_a_desynced_node) {
   GaleraSelector sut{{kNode1}, {kNode2}, 30s};
-  sut.update(0, synced(), {});
-  sut.update(1, donor(), {});
+  sut.update(sut.nodes().at(0), synced(), {});
+  sut.update(sut.nodes().at(1), donor(), {});
   EXPECT_EQ(kNode1, sut.snapshot()->writer);
   EXPECT_THAT(sut.snapshot()->readers, IsEmpty());
 
   // the writer is desynced as well: the node that is for reads
-  sut.update(0, donor(), {});
+  sut.update(sut.nodes().at(0), donor(), {});
   EXPECT_THAT(sut.snapshot()->readers, ElementsAre(kNode2));
 }
 
@@ -280,13 +280,13 @@ TEST(GaleraSelectorLists, nodes_are_polled_once) {
   EXPECT_THAT(sut.nodes(), ElementsAre(kNode1, kNode2, kNode3));
 
   // node3 is for reads only, node1 for writes only
-  sut.update(0, down(), {});
-  sut.update(1, down(), {});
-  sut.update(2, synced(), {});
+  sut.update(sut.nodes().at(0), down(), {});
+  sut.update(sut.nodes().at(1), down(), {});
+  sut.update(sut.nodes().at(2), synced(), {});
   EXPECT_FALSE(sut.snapshot()->writer);
   EXPECT_THAT(sut.snapshot()->readers, ElementsAre(kNode3));
 
-  sut.update(0, synced(), {});
+  sut.update(sut.nodes().at(0), synced(), {});
   EXPECT_EQ(kNode1, sut.snapshot()->writer);
   EXPECT_THAT(sut.snapshot()->readers, ElementsAre(kNode3));
 }
@@ -647,8 +647,8 @@ TEST(GaleraFailoverStatus, the_state_of_every_node) {
   EXPECT_EQ(R"({"mode":"galera","writer":null,"nodes":[]})",
             sut.snapshot()->to_json());
 
-  sut.update(0, synced(), {});
-  sut.update(1, down(), {});
+  sut.update(sut.nodes().at(0), synced(), {});
+  sut.update(sut.nodes().at(1), down(), {});
   EXPECT_EQ(
       R"({"mode":"galera","writer":"node1:3306","nodes":[)"
       R"({"address":"node1:3306","readWrite":true,"readOnly":false,)"
@@ -660,7 +660,7 @@ TEST(GaleraFailoverStatus, the_state_of_every_node) {
       R"("state":"unknown","writes":false,"reads":false}]})",
       sut.snapshot()->to_json());
 
-  sut.update(2, donor(), {});
+  sut.update(sut.nodes().at(2), donor(), {});
   const auto json = sut.snapshot()->to_json();
   EXPECT_THAT(json, HasSubstr(R"("address":"node3:3306","readWrite":false,)"
                               R"("readOnly":true,"state":"desynced")"));
@@ -697,6 +697,15 @@ class GaleraDiscoveryTest : public Test {
   // node1 and node2 are configured, for writes and reads
   GaleraSelector sut_{{kNode1, kNode2}, {kNode1, kNode2}, 30s, true};
 };
+
+TEST_F(GaleraDiscoveryTest, a_member_that_is_not_usable_is_polled_rarely) {
+  EXPECT_EQ(1, sut_.update(kNode1, member("n1", kFiveMembers), {}));
+  EXPECT_EQ(1, sut_.update(kNode2, down(), {}));
+  EXPECT_EQ(1, sut_.update(kNode4, member("n4", kFiveMembers), {}));
+  EXPECT_EQ(int{GaleraSelector::kUnusableMemberIntervals},
+            sut_.update(kNode5, down(), {}));
+  EXPECT_EQ(1, sut_.update(kNode5, member("n5", kFiveMembers), {}));
+}
 
 TEST(GaleraDiscoveryOff, the_member_list_is_ignored) {
   GaleraSelector sut{{kNode1}, {kNode1}, 30s};
