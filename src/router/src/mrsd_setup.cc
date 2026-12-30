@@ -673,21 +673,24 @@ std::runtime_error refused_node(const std::string &node,
 
 void MrsdSetup::check_failover_nodes() {
   // as the daemon will see the nodes: the same statements and the same rules
-  // wsrep_on, not the wsrep status: a server built with Galera has that
-  // status without being a node of a cluster
-  bool galera = false;
-  try {
-    const auto row = mysql_->query_one("SELECT @@GLOBAL.wsrep_on");
-    galera = row && row->size() && (*row)[0] && std::string{(*row)[0]} == "1";
-  } catch (const MySQLSession::Error &) {
-    // a server without Galera
-  }
-  if (galera) {
-    failover_mode_ = "galera";
+  const bool galera = collector::is_wsrep_on(mysql_.get());
+  failover_mode_ = galera ? "galera" : "replication";
+  out_stream_ << "  " << mysql_destination()
+              << (galera ? " is a node of a Galera Cluster"
+                         : " is not a Galera node: a primary with replicas")
+              << " (failover_mode=" << failover_mode_ << ")\n";
+  if (galera)
     check_galera_nodes();
-  } else {
-    failover_mode_ = "replication";
+  else
     check_replication_nodes();
+}
+
+template <class Status>
+Status MrsdSetup::status_of(const mysql_harness::TcpDestination &node) {
+  try {
+    return Status::query(open_session(node.hostname(), node.port(), "").get());
+  } catch (const MySQLSession::Error &e) {
+    throw refused_node(node.str(), e.what());
   }
 }
 
@@ -698,13 +701,7 @@ void MrsdSetup::check_galera_nodes() {
     throw refused_node(mysql_destination(), reason);
 
   for (const auto &node : failover_nodes_) {
-    GaleraNodeStatus status;
-    try {
-      status = GaleraNodeStatus::query(
-          open_session(node.hostname(), node.port(), "").get());
-    } catch (const MySQLSession::Error &e) {
-      throw refused_node(node.str(), e.what());
-    }
+    const auto status = status_of<GaleraNodeStatus>(node);
     if (const auto reason = status.unusable_reason(); !reason.empty())
       throw refused_node(node.str(), reason);
     if (status.cluster_uuid != server.cluster_uuid) {
@@ -725,13 +722,7 @@ void MrsdSetup::check_replication_nodes() {
                            : "it is read-only");
 
   for (const auto &node : failover_nodes_) {
-    ReplicationNodeStatus status;
-    try {
-      status = ReplicationNodeStatus::query(
-          open_session(node.hostname(), node.port(), "").get());
-    } catch (const MySQLSession::Error &e) {
-      throw refused_node(node.str(), e.what());
-    }
+    const auto status = status_of<ReplicationNodeStatus>(node);
     // which server it replicates from takes a privilege to ask; that it is
     // none at all shows
     if (status.is_primary())

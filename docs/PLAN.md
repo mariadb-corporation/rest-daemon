@@ -764,8 +764,8 @@ planned.
     than `failover_max_replica_lag`; when there is none, every replica that answers
     (their primary is gone: old data is what there is), then the primary.
   - lag: the daemon's accounts can't read `Seconds_Behind_Master`. The monitor polls
-    the writer's position anyway: a replica is behind by the age of the newest of
-    those positions it has reached, to the poll interval's precision.
+    the writer's position anyway: a replica is behind by the age of the oldest of
+    those positions it has not reached, to the poll interval's precision (M7.2).
   - The daemon follows a promotion, it doesn't make one: that is the job of whoever
     runs the servers (MaxScale, a script, a person).
 - **Reads after writes:** `$asof` (Milestone 4). Without it a read from a replica may
@@ -861,9 +861,24 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
     answered 503 (those running on the old primary as it became read-only, error
     1290; 76 and 117 before the wait), none lost. A replica delayed by 30 s: named as
     behind after 10 s and out of the readers, back 4 s after the delay was removed.
-  - Open: the two writes that fail with 1290 changed nothing and could be sent again
-    by the daemon; a promotion logs "no node can take writes" as an error for its
-    second.
+  - Simplify pass: a replica that lacks even the oldest position known of the writer
+    (after the daemon's start, after a promotion) keeps the verdict it had, and so
+    does every replica while there is no writer: a promotion doesn't bring a replica
+    that is far behind back into the readers. The positions are kept at most 128 to
+    the limit. One `is_wsrep_on()` for the setup and the metadata monitor; the setup
+    says which mode it found.
+  - Open:
+    - The two writes that fail with 1290 changed nothing and could be sent again by
+      the daemon; a promotion logs "no node can take writes" as an error for its
+      second.
+    - `--setup` has no option to name the mode: a Galera node with `wsrep_on=OFF`, or
+      a Galera Cluster whose asynchronous replicas are to be followed, can't be set up
+      with `--failover-nodes` (the configuration can be written by hand).
+    - With a lag limit a replica that is within it provably replicates, whatever
+      `Slave_running` says: that could take the requirement of the default replication
+      connection away. And `@@gtid_strict_mode`, `@@log_bin` and `@@wsrep_on` could be
+      polled and a server that doesn't fit named in the log, where the README now
+      only asks for them.
 
 ### Not in the daemon
 The SDKs' and the shell's `readOwnWrites` on MariaDB (their repositories); promoting

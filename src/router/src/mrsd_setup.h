@@ -109,6 +109,10 @@ class MrsdSetup {
   /// a replica of the server. Sets failover_mode_.
   void check_failover_nodes();
   void check_galera_nodes();
+  /// What the node answers to the poll of the mode; a node that can't be
+  /// asked is refused.
+  template <class Status>
+  Status status_of(const mysql_harness::TcpDestination &node);
   void check_replication_nodes();
   uint16_t http_port() const;
   bool http_ssl() const;

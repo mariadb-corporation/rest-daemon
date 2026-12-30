@@ -52,6 +52,10 @@ namespace collector {
  * writer's positions are kept with the time each was first seen, and a
  * replica is behind by the age of the oldest of them it hasn't reached. To
  * the check interval's precision, and never more than max_lag is known.
+ * The positions are those of the current writer since it took the writes:
+ * after the daemon's start or a promotion a replica that lacks even the
+ * first of them is behind by an unknown time. It keeps the verdict it had,
+ * which at the daemon's start is "not behind", until max_lag has passed.
  *
  * What the rules take for granted:
  * - A replica is read-only. One that is not, and whose replication is
@@ -100,18 +104,23 @@ class ReplicationSelector : public FailoverSelector {
     mrs::database::GtidSets gtids;
     /// what the log last said about the node; empty: usable
     std::string logged_reason;
-    /// the log said that it is behind
-    bool logged_behind{false};
+    /// behind the writer by more than max_lag, as far as is known
+    bool behind{false};
 
     bool is_primary() const { return status && status->is_primary(); }
   };
 
   void choose(Clock::time_point now);
+  /// Keeps or drops the writer, chooses a new one, and notes a promotion
+  /// that has begun.
+  void update_writer(Clock::time_point now, bool complete);
   /// keeps the writer's positions of the last max_lag
   void record_writer_position(Clock::time_point now);
-  /// By how long the replica is behind the writer; unset: no writer.
-  std::optional<Clock::duration> lag_of(const Entry &replica,
-                                        Clock::time_point now) const;
+  /// Why the node isn't used; empty: it is usable.
+  std::string unusable_reason(const Entry &entry) const;
+  /// Sets the replica's lag and whether it is behind, and says a change of
+  /// that in the log.
+  void update_lag(Entry *replica, Clock::time_point now);
   Entry *find(const Node &node);
   /// The primary to send the writes to when there is no writer; nullptr:
   /// none.
@@ -135,8 +144,8 @@ class ReplicationSelector : public FailoverSelector {
   /// The writer's positions, oldest first: those of the last max_lag_ and
   /// one before. Empty without a writer or a limit.
   std::deque<Seen> writer_positions_;
-  /// when the writer was made read-only, while there is no new one
-  std::optional<Clock::time_point> promotion_since_;
+  /// until when a new writer is waited for: the writer was made read-only
+  std::optional<Clock::time_point> promotion_until_;
   std::shared_ptr<const Snapshot> snapshot_;
 };
 

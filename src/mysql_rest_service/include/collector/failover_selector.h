@@ -78,6 +78,11 @@ struct GaleraNodeStatus {
   static constexpr int kStateSynced = 4;
 };
 
+/// Whether the server is a node of a Galera Cluster: @@wsrep_on. Not the
+/// wsrep status: a server built with Galera has that without a cluster. A
+/// server without Galera has no such variable; other errors are thrown.
+bool is_wsrep_on(mysqlrouter::MySQLSession *session);
+
 /**
  * What one poll of a node returned, for a primary with replicas
  * (failover_mode=replication, PLAN.md Milestone 7). All of it is what an

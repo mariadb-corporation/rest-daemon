@@ -365,6 +365,34 @@ TEST_F(ReplicationLagTest, an_idle_writer_does_not_hide_an_old_replica) {
   EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
 }
 
+// the new writer's positions say nothing of how far behind a replica was
+TEST_F(ReplicationLagTest, a_promotion_does_not_clear_who_is_behind) {
+  poll(0, "0-1-10", "0-1-10", "0-1-5");
+  poll(20, "0-1-10", "0-1-10", "0-1-5");
+  ASSERT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
+
+  // node 2 is made the primary
+  const auto now = start_ + 21s;
+  sut_.update(kNode1, replica("0-1-10"), now);
+  sut_.update(kNode2, primary("0-2-11", 2), now);
+  sut_.update(kNode3, replica("0-1-5"), now + 1s);
+  EXPECT_EQ(kNode2, sut_.snapshot()->writer);
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode1));
+
+  // until it has what the new writer had
+  sut_.update(kNode3, replica("0-2-11"), now + 2s);
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode1, kNode3));
+}
+
+// the writer is gone for a moment: what was known of the replicas stays
+TEST_F(ReplicationLagTest, without_a_writer_the_verdict_stays) {
+  poll(0, "0-1-10", "0-1-10", "0-1-5");
+  poll(20, "0-1-10", "0-1-10", "0-1-5");
+  sut_.update(kNode1, down(), start_ + 21s);
+  sut_.update(kNode3, replica("0-1-5"), start_ + 22s);
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
+}
+
 TEST_F(ReplicationLagTest, replicas_that_are_all_behind_still_take_reads) {
   poll(0, "0-1-10", "0-1-5", "0-1-5");
   poll(20, "0-1-10", "0-1-5", "0-1-5");

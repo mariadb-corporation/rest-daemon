@@ -82,6 +82,16 @@ void set(GaleraNodeStatus *status, const char *name, const char *value) {
 
 }  // namespace
 
+bool is_wsrep_on(MySQLSession *session) {
+  try {
+    const auto row = session->query_one("SELECT @@GLOBAL.wsrep_on");
+    return row && row->size() && (*row)[0] && is_on((*row)[0]);
+  } catch (const MySQLSession::Error &e) {
+    if (e.code() != ER_UNKNOWN_SYSTEM_VARIABLE) throw;
+    return false;
+  }
+}
+
 GaleraNodeStatus GaleraNodeStatus::query(MySQLSession *session) {
   GaleraNodeStatus status;
   status.reachable = true;

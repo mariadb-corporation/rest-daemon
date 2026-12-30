@@ -522,7 +522,8 @@ of a Galera Cluster the same command writes `failover_mode=galera`.
   takes reads, then the primary.
 - **A planned promotion** (the primary is made read-only, then a replica is
   made the primary): requests that arrive in between wait for the new primary,
-  for up to twice the check interval plus the check timeout (6 s by default).
+  for up to twice the check interval plus the check timeout (6 s by default);
+  reads too, if no replica can take them.
   The writes that were running on the old primary at that moment are answered
   `503`; nothing was changed by them.
 - **A primary that fails**: writes are answered `503` until a replica is made
@@ -551,6 +552,8 @@ much:
   precision of `failover_check_interval`, not from `Seconds_Behind_Master`.
   After the primary is cut off the network a replica still counts as
   replicating until the server notices (`slave_net_timeout`, 60 s by default).
+  When restd starts, and after a promotion, it takes up to the limit to find
+  that a replica is behind.
 
 | Option | |
 |---|---|
@@ -558,7 +561,9 @@ much:
 
 `failover_check_interval` and `failover_check_timeout` apply as for a Galera
 Cluster, and so do the log and `/api/20190715/daemon/failover`, which also
-returns each server's GTID position and, for a replica, `lagSeconds`.
+returns each server's GTID position and, for a replica, `lagSeconds`: how far
+it is behind as far as restd knows, which is never more than the limit (and
+nothing with `failover_max_replica_lag=0`).
 `failover_failback_delay`, `failover_sync_reads` and `failover_discover_nodes`
 are for a Galera Cluster only.
 
