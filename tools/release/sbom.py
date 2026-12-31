@@ -386,7 +386,8 @@ def _vendored_components(source_dir):
                     ("note", "no releases: identified by its commit; "
                              "with changes of MySQL Router's and the "
                              "daemon's (core.c: frames for ended HTTP/2 "
-                             "streams)")])
+                             "streams, an unsigned shift; hpack.c: the "
+                             "integer's shift)")])
     comp["components"] = [pico]
     comps.append(comp)
 
