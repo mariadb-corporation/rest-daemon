@@ -74,7 +74,7 @@ New targets, in the order an unauthenticated client can reach the code:
 
 | # | Target | Input | Property beyond "no crash" |
 |---|---|---|---|
-| 1 | HTTP parsing | raw bytes into a libcno connection: request line, headers, chunked bodies; HTTP/2 is not reachable (the server refuses the prior-knowledge preface, and libcno's default refusal of `Upgrade: h2c` is never changed); the `Content-Length` and `Transfer-Encoding` checks | the body limit holds |
+| 1 | HTTP parsing | raw bytes into a libcno connection: request line, headers, chunked bodies; HTTP/2 is reachable since 2026-12-31 (an input that starts with the preface; `http2=1` is the default), so this target now covers libcno's HTTP/2 frames and HPACK too. Before that: HTTP/2 is not reachable (the server refuses the prior-knowledge preface, and libcno's default refusal of `Upgrade: h2c` is never changed); the `Content-Length` and `Transfer-Encoding` checks | the body limit holds |
 | 2 | URI and routing | `http::base::Uri`, percent-decoding, the static-file path, the request router's matchers, the `Accept` and cookie parsers | a parsed URI written and parsed again is the same; a static-file path never leaves its folder |
 | 3 | Authentication | SCRAM client-first and client-final messages, JWT decode and verify, credential parsing (JSON and Basic), the auth options parser, the identity provider's JSON for OAuth2 and OIDC | no input is accepted without the key or password |
 | 4 | Filter object (`?q=`) | JSON into `filter_object_generator.cc` | the WHERE clause is one expression with balanced quoting; every value from the input is a literal or a bound parameter |

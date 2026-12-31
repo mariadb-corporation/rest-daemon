@@ -41,6 +41,7 @@
 
 #include "http/base/uri_path_matcher.h"
 #include "http/server/bind.h"
+#include "http/server/request_thread_pool.h"
 #include "http/server/server.h"
 #include "http_request_router.h"
 #include "mysqlrouter/http_server_lib_export.h"
@@ -63,6 +64,21 @@ class HTTP_SERVER_LIB_EXPORT HttpServerContext {
                     uint64_t max_http_connections,
                     uint64_t max_request_body_size,
                     uint64_t max_response_body_size);
+
+  /**
+   * restd: HTTP/2 and where the request handlers run. To be called before
+   * start().
+   *
+   * @param http2 whether clients may speak HTTP/2
+   * @param http2_max_concurrent_streams requests a client may have open on
+   *        an HTTP/2 connection
+   * @param request_threads threads that run the request handlers; 0: the
+   *        I/O threads run them, one request of a thread's connections at a
+   *        time
+   */
+  void configure_requests(bool http2, uint32_t http2_max_concurrent_streams,
+                          size_t request_threads);
+  size_t request_threads() const;
 
   void start();
   void stop();
@@ -95,6 +111,8 @@ class HTTP_SERVER_LIB_EXPORT HttpServerContext {
   bool ssl_{false};
   server::Bind bind_{context_, host_, port_};
   HttpRequestRouter request_router_;
+  // before http_: the connections' requests refer to it
+  std::unique_ptr<server::RequestThreadPool> request_threads_;
   server::Server http_;
 };
 

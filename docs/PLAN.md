@@ -970,6 +970,69 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
 The SDKs' and the shell's `readOwnWrites` on MariaDB (their repositories); promoting
 a replica.
 
+## Milestone 8: HTTP/2 streams (done, 2026-12-31)
+
+Asked for by the user: a long-running request should occupy only its own
+stream of an HTTP/2 connection, not the connection.
+
+### What was there
+
+- libcno speaks HTTP/2, but the server never let a client choose it: no ALPN,
+  and the prior-knowledge preface was refused.
+- A request ran to its end on the I/O thread of its connection, inside
+  libcno's callback. Streams would have been served one after the other, and
+  a slow request held up every connection of that thread.
+
+### What was built (`wip/http2-multiplexing`)
+
+- **Choosing HTTP/2:** ALPN `h2` over TLS, the preface without TLS
+  (`ServerConnection::consume()` looks at the first bytes; libcno starts once
+  the version is known). `Upgrade: h2c` stays off, as libcno advises.
+- **Request threads:** `RequestThreadPool` runs the handlers
+  (`request_threads`, default twice the I/O threads, at least 8). Only the
+  I/O thread uses libcno: a response from another thread is queued and
+  written by a function posted to the I/O thread.
+- **Lifetime:** a request is shared between its connection and its handler's
+  thread, and reaches the connection through a `ConnectionLink` that the
+  connection leaves when it goes. A response for a connection or a stream
+  that is gone is dropped; a request whose stream ended before its handler
+  started isn't run.
+- **HTTP/1.1** keeps one request at a time: nothing is read while a request
+  is with its handler (libcno's stream limit is 1, it stops at a pipelined
+  request), and reading goes on after the response.
+- **Flow control:** what the client's window doesn't take of a response body
+  is kept with the stream and written on `on_flow_increase`.
+- **Limits:** `http2_max_concurrent_streams` (100) is announced, and it also
+  bounds the requests of a connection that are with their handlers: a client
+  that resets its streams at once gets 503 beyond it.
+- **A request refused on an HTTP/2 connection** (body too large, bad headers,
+  unknown method) loses its stream, not the connection.
+- **libcno, changed:** a WINDOW_UPDATE or RST_STREAM for a stream that has
+  ended is ignored, as RFC 9113 5.1 says; libcno closed the connection with a
+  protocol error unless the stream was one of the last ten it had reset.
+
+### Measured (macOS, the Docker Galera cluster of `tests/galera`)
+
+- One HTTP/2 connection over TLS, a function that sleeps 3 s and five reads:
+  the reads were answered after 6 ms, the function after 3.0 s. With
+  `request_threads=0` the reads waited 3.0 s too.
+- Twenty parallel downloads of 3 MB on one connection: all complete.
+- A static file of 6 bytes over HTTP/1.1 keep-alive, 16 clients: 39,000
+  requests a second with the request threads, 53,000 with
+  `request_threads=0`. The hand-over to another thread costs about a quarter
+  of the peak for requests that do nothing; a request that asks the database
+  takes a millisecond or more.
+
+### Not done
+
+- `Upgrade: h2c`, server push, priorities, trailers of a response.
+- The TLS requirements of RFC 9113 9.2 (TLS 1.2 cipher block list) are not
+  checked for an HTTP/2 connection.
+- A handler that runs can't be stopped when its client goes; its response is
+  dropped.
+- GOAWAY at shutdown: the connections are closed.
+- Linux and Windows builds were only run by CI.
+
 ## Open point: ids and names shared with the shell and plugins (review later)
 
 Collected in M3.5 (2026-10-13) from the shell's and plugins' `main`; each needs a decision or
@@ -1257,3 +1320,6 @@ mrsd/
   client-facing proxy code isn't ported.
 - 2026-12-30: finding the cluster's nodes automatically is the last phase of Milestone 6
   (M6.5), opt-in (user). Failover for asynchronous replicas stays out.
+- 2026-12-31: HTTP/2 on by default (`http2=1`): only a client that asks for it gets
+  it. Requests run on request threads by default (`request_threads`), HTTP/1.1
+  included, so that no request holds up an I/O thread; `0` gives the old behaviour.

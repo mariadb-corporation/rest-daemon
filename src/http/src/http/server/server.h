@@ -60,6 +60,8 @@ constexpr uint64_t kDefaultMaxRequestBodySize{uint64_t{16} * 1024 * 1024};
 constexpr uint64_t kDefaultMaxResponseBodySize{uint64_t{16} * 1024 * 1024};
 constexpr uint64_t kMaxHttpConnectionsUpperBound{100000};
 constexpr uint64_t kMaxBodySizeUpperBound{2147483648ULL};
+constexpr uint32_t kHttp2MaxConcurrentStreamsUpperBound{1000};
+constexpr uint32_t kRequestThreadsUpperBound{1024};
 
 using Socket = net::ip::tcp::socket;
 using TlsSocket = net::tls::TlsStream<Socket>;
@@ -93,6 +95,18 @@ class HTTP_SERVER_LIB_EXPORT Server : public ConnectionStatusCallbacksRaw,
   void set_allowed_methods(const Methods &methods);
   void set_request_handler(RequestHandlerInterface *handler);
 
+  // restd: the three below are set before start() and not changed after.
+  /**
+   * Whether clients may speak HTTP/2, and how many requests one of them may
+   * have open on a connection.
+   */
+  void set_http2(bool enabled, uint32_t max_concurrent_streams);
+  /**
+   * Where the request handlers run; nullptr (the default): on the I/O
+   * threads. It must outlive the connections.
+   */
+  void set_request_executor(RequestExecutor *executor);
+
   // Runtime overrides are policy-free. Callers that expose user/config input
   // must validate their own bounds before setting an override.
   void set_max_http_connections(std::optional<uint64_t> value);
@@ -124,6 +138,11 @@ class HTTP_SERVER_LIB_EXPORT Server : public ConnectionStatusCallbacksRaw,
       std::string_view reason) override;
   void log_max_response_body_size_rejection(
       uint64_t max_response_body_size, uint64_t response_body_size) override;
+  bool http2_enabled() const override { return http2_enabled_; }
+  uint32_t http2_max_concurrent_streams() const override {
+    return http2_max_concurrent_streams_;
+  }
+  RequestExecutor *request_executor() override { return request_executor_; }
   void on_connection_close(ConnectionTls *connection) override;
   void on_connection_io_error(ConnectionTls *connection,
                               const std::error_code &ec) override;
@@ -154,6 +173,10 @@ class HTTP_SERVER_LIB_EXPORT Server : public ConnectionStatusCallbacksRaw,
   void flush_all_suppressed_log_summaries();
   void cancel_all_suppressed_log_summaries();
 
+  static int select_alpn(SSL *ssl, const unsigned char **out,
+                         unsigned char *outlen, const unsigned char *in,
+                         unsigned int inlen, void *arg);
+
   void start_accepting();
   socket socket_move_to_io_thread(socket socket);
   IoThread *return_next_thread();
@@ -165,6 +188,9 @@ class HTTP_SERVER_LIB_EXPORT Server : public ConnectionStatusCallbacksRaw,
   net::io_context *log_flush_context_;
   base::method::Bitset allowed_methods_;
   RequestHandlerInterface *handler_ = nullptr;
+  bool http2_enabled_{true};
+  uint32_t http2_max_concurrent_streams_{kDefaultHttp2MaxConcurrentStreams};
+  RequestExecutor *request_executor_{nullptr};
 
   std::mutex mutex_connection_;
   std::vector<std::shared_ptr<ServerConnectionRaw>> connections_;

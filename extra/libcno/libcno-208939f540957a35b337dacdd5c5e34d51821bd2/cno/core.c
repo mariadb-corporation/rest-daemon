@@ -370,6 +370,14 @@ static int cno_h2_on_invalid_stream(struct cno_connection_t *c,
                                  // closed
       return CNO_OK;
     }
+    // restd: a WINDOW_UPDATE or RST_STREAM for a stream that has ended may
+    // still have been on its way when the peer got the end of the stream,
+    // and must be ignored (RFC 9113, 5.1, "closed"). Only the streams that
+    // ended by a frame we sent last are in the history above, and only the
+    // latest of them; without this, a client that acknowledges the data of a
+    // response which is already complete lost its connection.
+    if (f->type == CNO_FRAME_WINDOW_UPDATE || f->type == CNO_FRAME_RST_STREAM)
+      return CNO_OK;
   }
   return cno_h2_fatal(c, CNO_RST_PROTOCOL_ERROR, "invalid stream");
 }

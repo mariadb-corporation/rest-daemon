@@ -37,6 +37,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -117,7 +118,8 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
  public:
   Connection(IOLayer s, base::method::Bitset *allowed_method,
              ConnectionStatusCallbacks *connection_handler,
-             CNO_CONNECTION_KIND kind, CNO_HTTP_VERSION version)
+             CNO_CONNECTION_KIND kind, CNO_HTTP_VERSION version,
+             bool begin = true)
       : socket_(std::move(s)),
         allowed_method_(allowed_method),
         connection_handler_{connection_handler} {
@@ -130,7 +132,9 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
     cno_.disallow_h2_prior_knowledge = 1;
     cno::callback_init(&cno_, this);
     output_buffers_.emplace_back(4096);
-    cno_begin(&cno_, version);
+    // restd: a server connection begins once it knows which HTTP version the
+    // client speaks (ServerConnection::consume()).
+    if (begin) cno_begin(&cno_, version);
   }
 
   ~Connection() override {
@@ -146,50 +150,18 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
   bool send(const uint32_t *stream_id_ptr, const int status_code,
             const std::string &method, const std::string &path,
             const Headers &headers, const IOBuffer &data) override {
-    cno_message_t message;
-    std::vector<cno_header_t> cno_header(headers.size(), cno_header_t());
-    std::vector<std::string> http2_headers_names;
     const bool only_header = 0 == data.length();
-
-    if (CNO_HTTP2 == cno_.mode) {
-      http2_headers_names.reserve(headers.size());
-    }
-
-    auto output = cno_header.data();
-
-    for (const auto &entry : headers) {
-      if (CNO_HTTP2 == cno_.mode) {
-        auto &header_name = http2_headers_names.emplace_back(
-            ::mysql_harness::make_lower(entry.first));
-        output->name.size = header_name.length();
-        output->name.data = header_name.c_str();
-      } else {
-        output->name.size = entry.first.length();
-        output->name.data = entry.first.c_str();
-      }
-
-      output->value.size = entry.second.length();
-      output->value.data = entry.second.c_str();
-      ++output;
-    }
-
-    message.code = status_code;
-    message.headers = cno_header.data();
-    message.headers_len = cno_header.size();
-    message.path.data = path.c_str();
-    message.path.size = path.length();
-    message.method.data = method.c_str();
-    message.method.size = method.length();
-
     uint32_t stream_id =
         stream_id_ptr ? *stream_id_ptr : cno_next_stream(&cno_);
-    if (CNO_OK != cno_write_head(&cno_, stream_id, &message, only_header)) {
+    if (!write_head(stream_id, status_code, method, path, headers,
+                    only_header)) {
       return false;
     }
 
     if (!only_header) {
-      return CNO_OK == cno_write_data(&cno_, stream_id, data.get().c_str(),
-                                      data.length(), true);
+      // restd: cno_write_data() returns what it wrote, not CNO_OK.
+      return cno_write_data(&cno_, stream_id, data.get().c_str(), data.length(),
+                            true) >= 0;
     }
 
     return true;
@@ -217,7 +189,117 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
 
   void start() override { do_net_recv(); }
 
+  /**
+   * restd: close the connection once what it is writing is out. Must run on
+   * the connection's I/O thread.
+   *
+   * Cancelling the socket alone isn't enough: a server connection that waits
+   * for a request handler has no read to cancel and would read again after
+   * the response.
+   */
+  void stop() {
+    stop_running();
+    socket_.cancel();
+  }
+
  protected:
+  /**
+   * restd: write the head of a message. In HTTP/2 the names are lower-case
+   * and the headers that describe an HTTP/1 connection are left out
+   * (RFC 9113, 8.2.2).
+   */
+  bool write_head(const uint32_t stream_id, const int status_code,
+                  const std::string &method, const std::string &path,
+                  const Headers &headers, const bool final) {
+    const bool is_http2 = CNO_HTTP2 == cno_.mode;
+    cno_message_t message{};
+    std::vector<cno_header_t> cno_header;
+    std::vector<std::string> http2_headers_names;
+
+    cno_header.reserve(headers.size());
+    if (is_http2) http2_headers_names.reserve(headers.size());
+
+    for (const auto &entry : headers) {
+      cno_header_t output{};
+      if (is_http2) {
+        auto name = ::mysql_harness::make_lower(entry.first);
+        if (is_http1_connection_header(name)) continue;
+        // reserve() above keeps the names where they are.
+        const auto &header_name =
+            http2_headers_names.emplace_back(std::move(name));
+        output.name.size = header_name.length();
+        output.name.data = header_name.c_str();
+      } else {
+        output.name.size = entry.first.length();
+        output.name.data = entry.first.c_str();
+      }
+
+      output.value.size = entry.second.length();
+      output.value.data = entry.second.c_str();
+      cno_header.push_back(output);
+    }
+
+    message.code = status_code;
+    message.headers = cno_header.data();
+    message.headers_len = cno_header.size();
+    message.path.data = path.c_str();
+    message.path.size = path.length();
+    message.method.data = method.c_str();
+    message.method.size = method.length();
+
+    return CNO_OK == cno_write_head(&cno_, stream_id, &message, final);
+  }
+
+  static bool is_http1_connection_header(std::string_view lower_case_name) {
+    using namespace std::literals;
+    return lower_case_name == "connection"sv ||
+           lower_case_name == "keep-alive"sv ||
+           lower_case_name == "proxy-connection"sv ||
+           lower_case_name == "transfer-encoding"sv ||
+           lower_case_name == "upgrade"sv;
+  }
+
+  /**
+   * restd: whether the caller runs on the thread that does this connection's
+   * I/O. Only that thread may use `cno_`.
+   */
+  bool on_io_thread() const {
+    return io_thread_id_.load() == std::this_thread::get_id();
+  }
+
+  /**
+   * restd: hand input to libcno. A server connection first finds out which
+   * HTTP version it is.
+   */
+  virtual int consume(const char *data, size_t size) {
+    return cno_consume(&cno_, data, size);
+  }
+
+  /**
+   * restd: go on with the input after a response that was written outside
+   * of a read: the requests the client sent meanwhile, the next read, or the
+   * close. May delete the connection, so it must be the caller's last step.
+   */
+  void continue_input() {
+    if (reading_pending_) return;
+
+    const auto pending =
+        running_ ? process_input(nullptr, 0)
+                 : (stop_running() ? k_pending_writing : k_pending_closing);
+    switch (pending) {
+      case k_pending_reading:
+        do_net_recv();
+        break;
+      case k_pending_closing:
+        // A send that is under way closes the connection when it is done.
+        if (!output_pending_ && connection_handler_)
+          connection_handler_->on_connection_close(this);
+        break;
+      default:
+        break;
+    }
+  }
+
   void do_net_send() {
     socket_.async_send(ref_buffers(output_buffers_),
                        [this](std::error_code error, auto size) {
@@ -265,6 +347,7 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
 
   Pending on_net_receive(const std::error_code &ec,
                          std::size_t bytes_transferred) {
+    io_thread_id_ = std::this_thread::get_id();
     if (!running_) {
       return stop_running() ? k_pending_writing : k_pending_closing;
     }
@@ -274,11 +357,24 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
       return stop_running() ? k_pending_writing : k_pending_closing;
     }
 
-    const int result = cno_consume(
-        &cno_, reinterpret_cast<char *>(input_buffer_), bytes_transferred);
+    return process_input(reinterpret_cast<char *>(input_buffer_),
+                         bytes_transferred);
+  }
+
+  Pending process_input(const char *data, std::size_t size) {
+    in_consume_ = true;
+    const int result = consume(data, size);
+    in_consume_ = false;
 
     if (result < 0) {
       const cno_error_t *cno_ec = cno_error();
+      // restd: an HTTP/1 client sent its next request before the response to
+      // the last one. libcno keeps what it got; consume() takes it up again
+      // after the response (continue_input()).
+      if (!cno_.client && cno_ec->code == CNO_ERRNO_WOULD_BLOCK && suspend_) {
+        return k_pending_none;
+      }
+
       if (!cno_.client) {
         if (const auto reason =
                 invalid_request_body_headers_rejection_reason(cno_ec)) {
@@ -308,6 +404,7 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
   }
 
   Pending on_net_send(const std::error_code &ec, size_t size) {
+    io_thread_id_ = std::this_thread::get_id();
     bool has_more = true;
     bool should_close = false;
     {
@@ -401,8 +498,12 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
 
     auto stream_id = cno_.last_stream[CNO_REMOTE];
     prepare_h1_error_response_stream(stream_id);
-    send(&stream_id, status_code::BadRequest,
-         status_code::to_string(status_code::BadRequest), "", headers, k_empty);
+    // restd: this class's send(), which writes at once: the connection
+    // closes when this is out, and a server connection's send() would queue
+    // the response here, outside of a libcno callback.
+    Connection::send(&stream_id, status_code::BadRequest,
+                     status_code::to_string(status_code::BadRequest), "",
+                     headers, k_empty);
     keep_alive_ = false;
   }
 
@@ -489,6 +590,9 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
   std::atomic<bool> reading_pending_{false};
   std::atomic<bool> running_{true};
   std::atomic<bool> suspend_{false};
+  // restd: inside consume(), where libcno's callbacks run
+  bool in_consume_{false};
+  std::atomic<std::thread::id> io_thread_id_{};
 
   ConnectionStatusCallbacks *connection_handler_;
 };

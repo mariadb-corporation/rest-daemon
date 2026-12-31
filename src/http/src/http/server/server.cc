@@ -53,8 +53,12 @@ void disconnect(Connection &c) {
   auto &socket = c->get_socket();
   auto &io_ctx = socket.get_executor().context();
 
-  // queue the cancel in the connections io-ctx to make it thread-safe.
-  net::dispatch(io_ctx, [c]() { c->get_socket().cancel(); });
+  // queue the stop in the connections io-ctx to make it thread-safe.
+  //
+  // restd: stop(), not only a cancel of the socket: a connection that waits
+  // for a request handler has nothing to cancel, and would go on reading
+  // after the response.
+  net::dispatch(io_ctx, [c]() { c->stop(); });
 }
 
 constexpr auto kRejectLogGracePeriod = std::chrono::seconds(5);
@@ -106,7 +110,56 @@ Server::Server(TlsServerContext *tls_context, IoThreads *threads,
       has_max_response_body_size_override_{false},
       max_http_connections_override_{0},
       max_request_body_size_override_{0},
-      max_response_body_size_override_{0} {}
+      max_response_body_size_override_{0} {
+  // restd: a TLS client that offers HTTP/2 gets it, if it is enabled; that is
+  // looked up at each handshake, so that set_http2() may come later.
+  if (tls_context_ && tls_context_->get()) {
+    SSL_CTX_set_alpn_select_cb(tls_context_->get(), &Server::select_alpn, this);
+  }
+}
+
+int Server::select_alpn(SSL *, const unsigned char **out, unsigned char *outlen,
+                        const unsigned char *in, unsigned int inlen,
+                        void *arg) {
+  using namespace std::literals;
+  const auto *server = static_cast<const Server *>(arg);
+
+  // `in` is a list of names, each after a byte with its length.
+  const auto offered = [in,
+                        inlen](std::string_view name) -> const unsigned char * {
+    for (unsigned int pos = 0; pos < inlen;) {
+      const unsigned int length = in[pos];
+      if (pos + 1 + length > inlen) break;
+      if (std::string_view{reinterpret_cast<const char *>(in + pos + 1),
+                           length} == name) {
+        return in + pos + 1;
+      }
+      pos += 1 + length;
+    }
+    return nullptr;
+  };
+
+  for (const auto name : {"h2"sv, "http/1.1"sv}) {
+    if (name == "h2"sv && !server->http2_enabled_) continue;
+    if (const auto *found = offered(name)) {
+      *out = found;
+      *outlen = static_cast<unsigned char>(name.size());
+      return SSL_TLSEXT_ERR_OK;
+    }
+  }
+  // None of ours: go on without one, as before; the client then speaks
+  // HTTP/1.1 or gives up.
+  return SSL_TLSEXT_ERR_NOACK;
+}
+
+void Server::set_http2(bool enabled, uint32_t max_concurrent_streams) {
+  http2_enabled_ = enabled;
+  http2_max_concurrent_streams_ = max_concurrent_streams;
+}
+
+void Server::set_request_executor(RequestExecutor *executor) {
+  request_executor_ = executor;
+}
 
 void Server::set_max_http_connections(std::optional<uint64_t> value) {
   set_limit_override(has_max_http_connections_override_,

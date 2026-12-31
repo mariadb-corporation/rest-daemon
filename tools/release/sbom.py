@@ -383,7 +383,10 @@ def _vendored_components(source_dir):
                     "daemon's HTTP libraries",
         refs=[{"type": "vcs", "url": "https://github.com/pyos/libcno"}],
         properties=[("path", f"extra/libcno/{cno[0]}"), ("commit", commit),
-                    ("note", "no releases: identified by its commit")])
+                    ("note", "no releases: identified by its commit; "
+                             "with changes of MySQL Router's and the "
+                             "daemon's (core.c: frames for ended HTTP/2 "
+                             "streams)")])
     comp["components"] = [pico]
     comps.append(comp)
 

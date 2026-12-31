@@ -390,6 +390,33 @@ Start it with `mariadb-restd -c <config file>`. Without `-c`, it reads
 `mariadb-restd.conf` from its configuration folder (`mariadb-restd --help` lists
 the locations). It logs to `mariadb-restd.log` in `logging_folder`.
 
+### The `[http_server]` section: HTTP/2 and request threads
+
+restd speaks HTTP/1.1 and HTTP/2. A client chooses HTTP/2 in the TLS
+handshake (ALPN `h2`, what browsers and `curl` do by themselves) or, without
+TLS, by starting with the HTTP/2 preface (`curl --http2-prior-knowledge`).
+`Upgrade: h2c` is not supported; such a request is served as HTTP/1.1.
+
+An HTTP/2 connection carries many requests at once, each on a stream of its
+own. A request that takes long holds up only its stream: the others on the
+connection are answered as they finish, in any order. An HTTP/1.1 connection
+still handles one request at a time.
+
+The requests are handled by request threads, not by the threads that read and
+write the connections. With `request_threads=0` the I/O threads handle them,
+as before: that is faster for requests that take microseconds, and a request
+that takes long then holds up every connection of its I/O thread.
+
+| Option | |
+|---|---|
+| `http2` | `1` (default) or `0`: whether clients may use HTTP/2 |
+| `http2_max_concurrent_streams` | requests a client may have open on one HTTP/2 connection (default 100, 1 to 1000); a client that has that many requests being handled gets `503` for the next |
+| `request_threads` | threads that handle the requests (default: twice the I/O threads, at least 8; at most 1024); `0`: the I/O threads handle them |
+
+At most `request_threads` requests are handled at a time; more wait their
+turn. Each needs a database connection, and restd keeps that many (plus
+three) open per kind by default.
+
 ### The `[mariadb_rest_service]` section
 
 | Option | |

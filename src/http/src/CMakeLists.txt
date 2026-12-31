@@ -132,6 +132,7 @@ TARGET_INCLUDE_DIRECTORIES(http_auth_realm PRIVATE
 ROUTER_ADD_SHARED_LIBRARY(http_server_lib
   http/server/bind.cc
   http/server/request.cc
+  http/server/request_thread_pool.cc
   http/server/server.cc
   http/http_server_context.cc
   http_auth.cc

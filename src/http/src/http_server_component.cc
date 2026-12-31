@@ -53,6 +53,7 @@ class HTTP_SERVER_LIB_EXPORT HttpServerComponentImpl
   void remove_route(const void *handler) override;
 
   bool is_ssl_configured() override;
+  size_t request_threads() override;
   void set_max_http_connections(std::optional<uint64_t> value) override;
   uint64_t get_effective_max_http_connections() override;
   void set_max_request_body_size(std::optional<uint64_t> value) override;
@@ -179,6 +180,15 @@ bool HttpServerComponentImpl::is_ssl_configured() {
   }
 
   return false;
+}
+
+size_t HttpServerComponentImpl::request_threads() {
+  std::lock_guard<std::mutex> lock(rh_mu);
+  if (auto srv = srv_.lock()) {
+    return srv->request_threads();
+  }
+
+  return 0;
 }
 
 void HttpServerComponentImpl::set_max_http_connections(

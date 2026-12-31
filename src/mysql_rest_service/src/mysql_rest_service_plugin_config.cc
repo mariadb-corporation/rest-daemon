@@ -357,8 +357,14 @@ bool PluginConfig::init_runtime_configuration() {
   if (!provider_ro_) provider_ro_ = provider_rw_;
 
   is_https_ = HttpServerComponent::get_instance().is_ssl_configured();
-  auto num_of_io_threads = IoComponent::get_instance().io_threads().size();
-  default_mysql_cache_instances_ = num_of_io_threads + 3;
+  // restd: a cached connection for each thread that may run a request: the
+  // HTTP server's request threads, or without them the I/O threads.
+  const auto num_of_io_threads =
+      IoComponent::get_instance().io_threads().size();
+  const auto num_of_request_threads =
+      HttpServerComponent::get_instance().request_threads();
+  default_mysql_cache_instances_ =
+      std::max(num_of_io_threads, num_of_request_threads) + 3;
   return true;
 }
 
