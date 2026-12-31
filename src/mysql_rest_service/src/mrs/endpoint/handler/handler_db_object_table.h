@@ -79,6 +79,8 @@ class HandlerDbObjectTable : public mrs::rest::Handler {
 
   void authorization(rest::RequestContext *ctxt) override;
 
+  // one statement, or one transaction (transactional tables)
+  bool writes_in_one_transaction() const override { return true; }
   HttpResult handle_get(rest::RequestContext *ctxt) override;
   HttpResult handle_post(rest::RequestContext *ctxt,
                          const std::vector<uint8_t> &document) override;

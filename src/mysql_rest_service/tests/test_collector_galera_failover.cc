@@ -296,6 +296,86 @@ TEST_F(GaleraSelectorTest, a_read_only_node_takes_reads_but_no_writes) {
   EXPECT_THAT(readers(), ElementsAre(kNode1, kNode2, kNode3));
 }
 
+// A cluster that is run with one writable node: the others are read-only,
+// and who moves the writes makes the old writer read-only first.
+class GaleraWriterSwitchTest : public Test {
+ public:
+  void SetUp() override {
+    sut_.update(kNode1, synced(), start_);
+    sut_.update(kNode2, read_only(), start_);
+    sut_.update(kNode3, read_only(), start_);
+  }
+
+  const GaleraSelector::Clock::time_point start_{};
+  // a new writer is waited for for 5 s
+  GaleraSelector sut_{
+      {kNode1, kNode2, kNode3}, {kNode1, kNode2, kNode3}, 30s, false, 5s};
+};
+
+TEST_F(GaleraWriterSwitchTest, a_new_writer_is_waited_for) {
+  EXPECT_EQ(kNode1, sut_.snapshot()->writer);
+  EXPECT_FALSE(sut_.snapshot()->awaiting_writer);
+
+  sut_.update(kNode1, read_only(), start_ + 1s);
+  EXPECT_FALSE(sut_.snapshot()->writer);
+  EXPECT_TRUE(sut_.snapshot()->awaiting_writer);
+  // the old writer still takes reads
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode1, kNode2, kNode3));
+
+  sut_.update(kNode3, synced(), start_ + 2s);
+  EXPECT_EQ(kNode3, sut_.snapshot()->writer);
+  EXPECT_FALSE(sut_.snapshot()->awaiting_writer);
+}
+
+TEST_F(GaleraWriterSwitchTest, a_writer_that_does_not_come_is_given_up) {
+  sut_.update(kNode1, read_only(), start_ + 1s);
+  sut_.update(kNode1, read_only(), start_ + 5s);
+  EXPECT_TRUE(sut_.snapshot()->awaiting_writer);
+  sut_.update(kNode1, read_only(), start_ + 6s);
+  EXPECT_FALSE(sut_.snapshot()->awaiting_writer);
+}
+
+// nobody makes another node writable the moment the writer dies
+TEST_F(GaleraWriterSwitchTest, a_writer_that_died_is_not_waited_for) {
+  sut_.update(kNode1, down(), start_ + 1s);
+  EXPECT_FALSE(sut_.snapshot()->writer);
+  EXPECT_FALSE(sut_.snapshot()->awaiting_writer);
+}
+
+// the cluster lost its quorum while the writes were moved: no writer comes
+TEST_F(GaleraWriterSwitchTest, a_wait_ends_when_no_node_is_usable) {
+  sut_.update(kNode1, read_only(), start_ + 1s);
+  ASSERT_TRUE(sut_.snapshot()->awaiting_writer);
+  sut_.update(kNode1, down(), start_ + 2s);
+  EXPECT_TRUE(sut_.snapshot()->awaiting_writer);
+  sut_.update(kNode2, down(), start_ + 2s);
+  sut_.update(kNode3, down(), start_ + 2s);
+  EXPECT_FALSE(sut_.snapshot()->awaiting_writer);
+}
+
+// the only node that is configured for writes: no other one can take them
+TEST(GaleraWriterSwitch, the_only_node_for_writes_is_not_waited_for) {
+  const GaleraSelector::Clock::time_point start{};
+  GaleraSelector sut{{kNode1}, {kNode1, kNode2, kNode3}, 30s, false, 5s};
+  sut.update(kNode1, synced(), start);
+  sut.update(kNode2, synced(), start);
+  sut.update(kNode3, synced(), start);
+  ASSERT_EQ(kNode1, sut.snapshot()->writer);
+
+  sut.update(kNode1, read_only(), start + 1s);
+  EXPECT_FALSE(sut.snapshot()->writer);
+  EXPECT_FALSE(sut.snapshot()->awaiting_writer);
+}
+
+TEST_F(GaleraSelectorTest, a_writer_made_read_only_gives_way_at_once) {
+  poll(0, synced());
+  poll(1, synced());
+  poll(2, synced());
+  poll(0, read_only());
+  EXPECT_EQ(kNode2, writer());
+  EXPECT_FALSE(sut_.snapshot()->awaiting_writer);
+}
+
 // a node of another cluster (a wrong address, a restored copy) is refused
 TEST_F(GaleraSelectorTest, the_node_of_another_cluster_is_refused) {
   poll(0, synced("cluster-b"));

@@ -47,6 +47,7 @@ class DestinationFailover : public DestinationProvider {
   const SslConfiguration &get_ssl_configuration() override { return ssl_; }
   bool is_dynamic() const override { return true; }
   void report_failure(const Node &node) override { monitor_->check_now(node); }
+  void wait_for_reported() override { monitor_->wait_for_checks(); }
 
  private:
   /// The nodes of this role: the readers; without one, and for writes, the

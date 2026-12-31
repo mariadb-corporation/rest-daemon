@@ -35,6 +35,12 @@ class MockRestHandler : public mrs::interface::RestHandler {
   using RequestContext = mrs::rest::RequestContext;
   using Parameters = std::map<std::string, std::string>;
 
+  MOCK_METHOD(void, initialize, (const Configuration &configuration),
+              (override));
+  MOCK_METHOD(const std::string &, get_protocol, (), (const, override));
+  MOCK_METHOD(const std::string &, get_service_path, (), (const, override));
+  MOCK_METHOD(const std::string &, get_schema_path, (), (const, override));
+  MOCK_METHOD(const std::string &, get_db_object_path, (), (const, override));
   MOCK_METHOD(bool, may_check_access, (), (const, override));
   MOCK_METHOD(Authorization, requires_authentication, (), (const, override));
   MOCK_METHOD(const std::string &, get_url_host, (), (const, override));

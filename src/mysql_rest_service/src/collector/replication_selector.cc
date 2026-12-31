@@ -48,8 +48,8 @@ ReplicationSelector::ReplicationSelector(const std::vector<Node> &read_write,
                                          const std::vector<Node> &read_only,
                                          Clock::duration max_lag,
                                          Clock::duration promotion_wait)
-    : max_lag_{max_lag},
-      promotion_wait_{promotion_wait},
+    : FailoverSelector{promotion_wait},
+      max_lag_{max_lag},
       snapshot_{new_snapshot()} {
   const auto entry_of = [this](const Node &node) -> Entry & {
     if (auto *entry = find(node)) return *entry;
@@ -83,9 +83,22 @@ int ReplicationSelector::update(const Node &node,
     entry->polled_at = now;
     entry->state = state_of(status);
     entry->server_read_only = status.read_only;
+    log_settings(entry);
     choose(now);
   }
   return 1;
+}
+
+void ReplicationSelector::log_settings(Entry *entry) {
+  const auto &status = *entry->status;
+  // nothing is known: what was said stays said
+  if (!status.reachable) return;
+  auto settings = status.settings_warning(entry->for_writes);
+  if (settings == entry->logged_settings) return;
+  if (!settings.empty())
+    log_warning("Failover: node %s: %s", entry->node.str().c_str(),
+                settings.c_str());
+  entry->logged_settings = std::move(settings);
 }
 
 const ReplicationSelector::Entry *
@@ -153,12 +166,18 @@ void ReplicationSelector::record_writer_position(Clock::time_point now) {
 
 void ReplicationSelector::update_lag(Entry *replica) {
   const bool was_behind = replica->behind;
-  const bool replicates =
-      replica->reason.empty() && replica->status->replicating;
+  // Every replica, not only one whose Slave_running is ON: that is the
+  // default replication connection's, and a replica over a named one shows
+  // that it replicates by having the writer's positions.
+  const bool measurable =
+      replica->reason.empty() && replica->status->is_replica();
   replica->lag.reset();
+  // it answers and replicates from nobody: what was measured is of the past
+  if (replica->status->reachable && !replica->status->is_replica())
+    replica->measured = false;
   if (replica->is_primary()) {
     replica->behind = false;
-  } else if (!replicates) {
+  } else if (!measurable) {
     // it doesn't answer, or its replication is stopped for now: nothing is
     // known, the verdict stays
   } else if (!writer_positions_.empty()) {
@@ -179,6 +198,7 @@ void ReplicationSelector::update_lag(Entry *replica) {
                          : std::max(Clock::duration::zero(),
                                     replica->polled_at - lacks->since);
     replica->lag = std::chrono::duration_cast<std::chrono::milliseconds>(lag);
+    replica->measured = true;
     // One that lacks even the oldest position known may be behind by much
     // more: it stays behind if it was.
     const bool at_least = lacks == writer_positions_.begin();
@@ -195,7 +215,7 @@ void ReplicationSelector::update_lag(Entry *replica) {
         static_cast<long long>(
             std::chrono::duration_cast<std::chrono::seconds>(max_lag_)
                 .count()));
-  } else if (replicates) {
+  } else if (measurable) {
     log_info("Failover: node %s has caught up with the writer",
              replica->node.str().c_str());
   }
@@ -215,8 +235,7 @@ void ReplicationSelector::update_writer(Clock::time_point now, bool complete) {
     if (!writer.is_primary() || has_rival) {
       // It answers and takes no writes any more: a promotion has begun,
       // the new primary comes in a moment.
-      if (!has_rival && writer.status->reachable)
-        promotion_until_ = now + promotion_wait_;
+      if (!has_rival && writer.status->reachable) writer_stepped_down(now);
       writer_.reset();
       writer_positions_.clear();
     }
@@ -226,7 +245,6 @@ void ReplicationSelector::update_writer(Clock::time_point now, bool complete) {
   if (!writer_ && complete) {
     if (const auto *writer = choose_writer()) writer_ = writer->node;
   }
-  if (writer_) promotion_until_.reset();
   record_writer_position(now);
 }
 
@@ -251,7 +269,7 @@ void ReplicationSelector::choose(Clock::time_point now) {
                                    [](const Entry &e) { return e.polled; });
   update_writer(now, snapshot->complete);
   snapshot->writer = writer_;
-  snapshot->awaiting_writer = promotion_until_ && now < *promotion_until_;
+  snapshot->awaiting_writer = awaiting_writer(writer_.has_value(), now);
 
   std::vector<Node> replicating;
   std::vector<Node> answering;
@@ -269,10 +287,14 @@ void ReplicationSelector::choose(Clock::time_point now) {
       if (!e.for_writes) replicating.push_back(e.node);
       continue;
     }
-    (e.status->replicating && !e.behind ? replicating : answering)
-        .push_back(e.node);
+    // known to replicate: by the default connection's state, or (a named
+    // connection, whose state the server doesn't tell restd's account) by a
+    // lag that was measured. That stays known while there is no writer to
+    // measure against: a replica that is behind takes no reads then either.
+    const bool replicates = e.status->replicating || e.measured;
+    (replicates && !e.behind ? replicating : answering).push_back(e.node);
   }
-  log_writer_change(*snapshot_, snapshot->writer, snapshot->complete);
+  log_writer_change(*snapshot_, *snapshot);
 
   snapshot->readers = std::move(replicating.empty() ? answering : replicating);
   snapshot->nodes.assign(entries_.begin(), entries_.end());

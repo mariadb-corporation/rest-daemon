@@ -104,8 +104,14 @@ class ReplicationSelector : public FailoverSelector {
     mrs::database::GtidSets gtids;
     /// what the log last said about the node; empty: usable
     std::string logged_reason;
+    /// what the log last said of the server's settings; empty: they fit
+    std::string logged_settings;
     /// behind the writer by more than max_lag, as far as is known
     bool behind{false};
+    /// its lag was measured, and it is a replica since: it replicates,
+    /// whatever Slave_running says (a named connection). Kept, like `behind`,
+    /// while the lag isn't known (no writer).
+    bool measured{false};
     /// when the last poll was taken in
     Clock::time_point polled_at;
 
@@ -113,6 +119,9 @@ class ReplicationSelector : public FailoverSelector {
   };
 
   void choose(Clock::time_point now);
+  /// Names in the log, once, a setting of the server that the failover
+  /// counts on and can't require: the node is used all the same.
+  static void log_settings(Entry *entry);
   /// Keeps or drops the writer, chooses a new one, and notes a promotion
   /// that has begun.
   void update_writer(Clock::time_point now, bool complete);
@@ -141,13 +150,10 @@ class ReplicationSelector : public FailoverSelector {
 
   std::vector<Entry> entries_;
   const Clock::duration max_lag_;
-  const Clock::duration promotion_wait_;
   std::optional<Node> writer_;
   /// The writer's positions, oldest first: those of the last max_lag_ and
   /// one before. Empty without a writer or a limit.
   std::deque<Seen> writer_positions_;
-  /// until when a new writer is waited for: the writer was made read-only
-  std::optional<Clock::time_point> promotion_until_;
   std::shared_ptr<const Snapshot> snapshot_;
 };
 

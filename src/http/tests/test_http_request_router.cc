@@ -295,6 +295,53 @@ TEST_F(HttpRequestRouterDirectMatchTest, multiple_handlers_and_wildcard) {
   EXPECT_EQ(1, handler_wildcard_used);
 }
 
+// restd: an endpoint whose metadata changed registers its new handlers
+// before it removes the old ones; a request finds one of them at every
+// moment.
+TEST_F(HttpRequestRouterDirectMatchTest, a_successor_on_the_same_path) {
+  HttpRequestRouter rtr;
+  size_t old_used{0}, new_used{0}, not_found{0};
+  rtr.set_default_route(std::make_unique<MockRequestHandler>(
+      [&](http::base::Request &) { not_found++; }));
+
+  const std::vector<::http::base::UriPathMatcher> paths{
+      {"/svc/db/ob/_metadata", false, false}, {"/svc/db/ob", true, false}};
+  const auto add = [&](size_t *used) {
+    std::vector<const void *> ids;
+    for (const auto &path : paths) {
+      auto handler = std::make_unique<MockRequestHandler>(
+          [used](http::base::Request &) { ++*used; });
+      ids.push_back(handler.get());
+      rtr.register_direct_match_handler("", path, std::move(handler));
+    }
+    return ids;
+  };
+  const auto request_both = [&]() {
+    for (const char *path : {"/svc/db/ob/_metadata", "/svc/db/ob/1"}) {
+      http::server::ServerRequest req{
+          nullptr, 0, http::base::method::Get, path, {}};
+      rtr.route(req);
+    }
+  };
+
+  const auto old_ids = add(&old_used);
+  request_both();
+  EXPECT_EQ(2, old_used);
+
+  const auto new_ids = add(&new_used);
+  request_both();
+  EXPECT_EQ(4, old_used + new_used);
+
+  for (const auto *id : old_ids) rtr.unregister_handler(id);
+  new_used = 0;
+  request_both();
+  EXPECT_EQ(2, new_used);
+
+  for (const auto *id : new_ids) rtr.unregister_handler(id);
+  request_both();
+  EXPECT_EQ(2, not_found);
+}
+
 namespace {
 void RegexMatchICUFind(size_t iter) {
   UErrorCode status = U_ZERO_ERROR;

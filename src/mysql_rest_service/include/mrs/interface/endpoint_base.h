@@ -238,6 +238,13 @@ class EndpointBase : public std::enable_shared_from_this<EndpointBase> {
 
   virtual std::string get_extra_update_data() { return {}; }
 
+  /*
+   * The handlers that update() drops and that only the updates of the
+   * children create anew: changed() holds what this returns until the
+   * children are updated, so their paths are never without a handler.
+   */
+  virtual std::shared_ptr<void> keep_through_update() { return {}; }
+
   virtual void update() {
     log_update();
     switch (get_enabled_level()) {
@@ -269,6 +276,9 @@ class EndpointBase : public std::enable_shared_from_this<EndpointBase> {
    * is responsible to call `changed` in right moment.
    */
   void changed() {
+    // what the update drops and the children's updates bring back stays
+    // registered until they have
+    const auto kept = keep_through_update();
     update();
     // Make a copy of shared-pointers that hold our children.
     // This way we can operate in thread safe way.

@@ -28,6 +28,7 @@
 #include "mrs/endpoint/db_service_endpoint.h"
 
 #include <rapidjson/document.h>
+#include <utility>
 #include <mutex>
 #include <set>
 #include <string>
@@ -200,7 +201,10 @@ void DbServiceEndpoint::update() {
 }
 
 void DbServiceEndpoint::activate_public() {
-  url_handlers_.clear();
+  // The handlers in use stay until their successors are registered: the HTTP
+  // server takes two handlers on one path and removes a handler by itself,
+  // not by its path, so no request finds the path without one (404).
+  const auto previous = std::exchange(url_handlers_, {});
   auto this_ep = shared_from_this();
 
   url_handlers_.push_back(

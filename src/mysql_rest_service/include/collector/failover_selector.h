@@ -103,11 +103,22 @@ struct ReplicationNodeStatus {
   int replicas{0};
   /// @@gtid_current_pos
   std::string position;
+  /// @@log_bin: without the binary log no server replicates from it and
+  /// its writes have no GTID
+  bool binary_log{true};
+  /// @@gtid_strict_mode: what keeps the sequence numbers of a domain in
+  /// order, by which positions are compared
+  bool gtid_strict_mode{true};
 
   /// It replicates from another server: a replica, whatever read_only says.
   bool is_replica() const { return replications > 0; }
   /// It takes writes and replicates from nobody.
   bool is_primary() const { return reachable && !read_only && !is_replica(); }
+
+  /// What of the server's settings the failover counts on and doesn't
+  /// find; empty: they fit. `may_take_writes`: it may become the primary (a
+  /// replica that never does needs no binary log).
+  std::string settings_warning(bool may_take_writes) const;
 
   /// Asks a server for its status, in one statement. Throws when the
   /// statement fails.
@@ -187,11 +198,33 @@ class FailoverSelector {
   virtual std::vector<Node> take_rechecks() { return {}; }
 
  protected:
-  /// Says in the log that the writes go elsewhere, or nowhere: `writer` and
-  /// `complete` are what follows `previous`.
+  /// writer_wait: for how long after the writer stepped down the snapshot
+  /// says that another one is about to come (awaiting_writer)
+  explicit FailoverSelector(Clock::duration writer_wait = {})
+      : writer_wait_{writer_wait} {}
+
+  /// The writer is in service and takes no writes any more: who moves the
+  /// writes made it read-only, the new writer comes in a moment.
+  void writer_stepped_down(Clock::time_point now) {
+    awaiting_until_ = now + writer_wait_;
+  }
+  /// No node is left that could take the writes: nothing to wait for.
+  void writer_not_expected() { awaiting_until_.reset(); }
+  /// Whether a new writer is still waited for, for the snapshot.
+  bool awaiting_writer(bool has_writer, Clock::time_point now) {
+    if (has_writer) awaiting_until_.reset();
+    return awaiting_until_ && now < *awaiting_until_;
+  }
+
+  /// Says in the log that the writes go elsewhere, or nowhere, or that the
+  /// requests wait for where they will go: from `previous` to `next`, of
+  /// which the writer and what is said about it are needed.
   static void log_writer_change(const FailoverSnapshot &previous,
-                                const std::optional<Node> &writer,
-                                bool complete);
+                                const FailoverSnapshot &next);
+
+ private:
+  const Clock::duration writer_wait_;
+  std::optional<Clock::time_point> awaiting_until_;
 };
 
 }  // namespace collector

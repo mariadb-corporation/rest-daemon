@@ -19,11 +19,14 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <condition_variable>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "collector/destination_failover.h"
@@ -365,6 +368,63 @@ TEST_F(ReplicationLagTest, an_idle_writer_does_not_hide_an_old_replica) {
   EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
 }
 
+// Slave_running is the default connection's: a replica over a named one
+// has it OFF. With a limit, that it keeps up with the writer shows that it
+// replicates.
+TEST_F(ReplicationLagTest, a_replica_over_a_named_connection_takes_reads) {
+  const auto round = [this](int seconds, const std::string &writer_position,
+                            const std::string &named) {
+    const auto now = start_ + std::chrono::seconds{seconds};
+    sut_.update(kNode1, primary(writer_position), now);
+    sut_.update(kNode2, replica(writer_position), now);
+    // as orphan(): Slaves_running 1, Slave_running OFF
+    sut_.update(kNode3, orphan(named), now);
+  };
+  round(0, "0-1-10", "0-1-10");
+  round(1, "0-1-20", "0-1-20");
+  EXPECT_EQ(0ms, lag_of(sut_, kNode3));
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2, kNode3));
+
+  // and when it doesn't keep up, it is behind like any other
+  round(12, "0-1-30", "0-1-20");
+  round(24, "0-1-40", "0-1-20");
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
+}
+
+// Without a writer no lag is measured: what was found of a replica over a
+// named connection stays, as it does for the others. One that was behind
+// takes no reads while the one that kept up does.
+TEST_F(ReplicationLagTest, a_named_replica_keeps_its_verdict_without_writer) {
+  const auto round = [this](int seconds, const ReplicationNodeStatus &writer,
+                            const std::string &in_step) {
+    const auto now = start_ + std::chrono::seconds{seconds};
+    sut_.update(kNode1, writer, now);
+    sut_.update(kNode2, orphan(in_step), now);
+    sut_.update(kNode3, orphan("0-1-10"), now);
+  };
+  round(0, primary("0-1-10"), "0-1-10");
+  round(1, primary("0-1-20"), "0-1-20");
+  round(12, primary("0-1-30"), "0-1-30");
+  round(24, primary("0-1-40"), "0-1-40");
+  ASSERT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
+
+  // the primary dies
+  round(25, down(), "0-1-40");
+  ASSERT_FALSE(sut_.snapshot()->writer);
+  EXPECT_FALSE(lag_of(sut_, kNode2));
+  EXPECT_THAT(sut_.snapshot()->readers, ElementsAre(kNode2));
+}
+
+// without a limit nothing is measured, and Slave_running is all there is
+TEST_F(ReplicationSelectorTest, without_a_limit_a_named_connection_comes_last) {
+  ReplicationSelector sut{kAll, kAll};
+  const auto now = Clock::now();
+  sut.update(kNode1, primary(), now);
+  sut.update(kNode2, replica(), now);
+  sut.update(kNode3, orphan(), now);
+  EXPECT_THAT(sut.snapshot()->readers, ElementsAre(kNode2));
+}
+
 // the new writer's positions say nothing of how far behind a replica was
 TEST_F(ReplicationLagTest, a_promotion_does_not_clear_who_is_behind) {
   poll(0, "0-1-10", "0-1-10", "0-1-5");
@@ -572,6 +632,93 @@ TEST_F(ReplicationMonitorTest, a_write_waits_through_a_promotion) {
   }};
   EXPECT_EQ(kNode2, rw_->get_node(DestinationProvider::kNoWait));
   promotion.join();
+}
+
+// A write was refused by the primary, which was made read-only a moment
+// ago: the request that runs again must not get the same server.
+TEST_F(ReplicationMonitorTest, a_reported_writer_is_looked_at_first) {
+  // polls so far apart that only the report brings the next one
+  FailoverMonitor::Options options;
+  options.check_interval = 1h;
+  options.check_timeout = 1s;
+  options.mode = FailoverMonitor::Mode::kReplication;
+  sut_ =
+      std::make_shared<FailoverMonitor>(kAll, kAll, options, servers_.probes());
+  rw_ = std::make_unique<DestinationFailover>(
+      sut_, DestinationFailover::Role::kReadWrite, mrs::SslConfiguration{});
+  sut_->start();
+  ASSERT_EQ(kNode1, rw_->get_node(DestinationProvider::kNoWait));
+
+  servers_.set(kNode1, stopped());
+  // nothing was polled since
+  ASSERT_EQ(kNode1, sut_->snapshot()->writer);
+
+  rw_->report_failure(kNode1);
+  rw_->wait_for_reported();
+  EXPECT_FALSE(sut_->snapshot()->writer);
+  EXPECT_TRUE(sut_->snapshot()->awaiting_writer);
+}
+
+// A replica that died is reported too, and its poll takes the check
+// timeout: the write that runs again waits for the writer's poll only.
+TEST_F(ReplicationMonitorTest, a_reported_replica_is_not_waited_for) {
+  // the poll of node 3 doesn't return while `held` is set
+  struct Hold {
+    std::mutex mutex;
+    std::condition_variable released;
+    bool held{false};
+  } hold;
+  class HeldProbe : public collector::FailoverNodeProbe {
+   public:
+    HeldProbe(std::unique_ptr<collector::FailoverNodeProbe> probe, Hold *hold)
+        : probe_{std::move(probe)}, hold_{hold} {}
+    collector::FailoverNodeStatus check() override {
+      std::unique_lock lock{hold_->mutex};
+      hold_->released.wait(lock, [this] { return !hold_->held; });
+      return probe_->check();
+    }
+
+   private:
+    std::unique_ptr<collector::FailoverNodeProbe> probe_;
+    Hold *hold_;
+  };
+  const auto release = [&hold] {
+    {
+      std::lock_guard lock{hold.mutex};
+      hold.held = false;
+    }
+    hold.released.notify_all();
+  };
+
+  FailoverMonitor::Options options;
+  options.check_interval = 1h;
+  options.check_timeout = 1s;
+  options.mode = FailoverMonitor::Mode::kReplication;
+  sut_ = std::make_shared<FailoverMonitor>(
+      kAll, kAll, options,
+      [&hold, probes = servers_.probes()](
+          const Node &node) -> std::unique_ptr<collector::FailoverNodeProbe> {
+        if (node == kNode3)
+          return std::make_unique<HeldProbe>(probes(node), &hold);
+        return probes(node);
+      });
+  rw_ = std::make_unique<DestinationFailover>(
+      sut_, DestinationFailover::Role::kReadWrite, mrs::SslConfiguration{});
+  sut_->start();
+  ASSERT_EQ(kNode1, rw_->get_node(DestinationProvider::kNoWait));
+
+  {
+    std::lock_guard lock{hold.mutex};
+    hold.held = true;
+  }
+  rw_->report_failure(kNode3);
+  servers_.set(kNode1, stopped());
+  rw_->report_failure(kNode1);
+  rw_->wait_for_reported();
+  EXPECT_FALSE(sut_->snapshot()->writer);
+
+  release();
+  sut_->stop();
 }
 
 TEST_F(ReplicationMonitorTest, the_observer_gets_the_positions) {

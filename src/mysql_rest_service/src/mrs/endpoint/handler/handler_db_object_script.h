@@ -42,6 +42,8 @@ class HandlerDbObjectScript : public HandlerDbObjectTable {
                         collector::MysqlCacheManager *cache = nullptr,
                         mrs::ResponseCache *response_cache = nullptr);
 
+  // what the routine runs commits statement by statement
+  bool writes_in_one_transaction() const override { return false; }
   HttpResult handle_get(rest::RequestContext *ctxt) override;
   HttpResult handle_delete(rest::RequestContext *ctxt) override;
   HttpResult handle_put(rest::RequestContext *ctxt) override;

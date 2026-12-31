@@ -250,6 +250,20 @@ void MrsdSetup::prepare_command_options() {
         }
       });
   arg_handler_.add_option(
+      OptionNames({"--failover-mode"}),
+      "With --failover-nodes: what the MariaDB server and the nodes are, "
+      "'galera' or 'replication'. Default: found by asking the server; a "
+      "node of a Galera Cluster is taken for one. Needed to follow the "
+      "asynchronous replicas of a Galera node.",
+      CmdOptionValueReq::required, "mode", [this](const std::string &value) {
+        // any case, as failover_mode in the configuration
+        failover_mode_ = mysql_harness::make_lower(value);
+        if (failover_mode_ != "galera" && failover_mode_ != "replication") {
+          throw std::runtime_error("--failover-mode: '" + value +
+                                   "' is not 'galera' or 'replication'");
+        }
+      });
+  arg_handler_.add_option(
       OptionNames({"--connect-timeout"}),
       "Timeout in seconds for connecting to the MariaDB server (default: " +
           std::to_string(MySQLSession::kDefaultConnectTimeout) + ").",
@@ -483,6 +497,9 @@ void MrsdSetup::init(const std::string &program_name,
   if (!developer_debug_port_.empty() && developer_.empty()) {
     throw std::runtime_error("--developer-debug-port needs --developer");
   }
+  if (!failover_mode_.empty() && failover_nodes_.empty()) {
+    throw std::runtime_error("--failover-mode needs --failover-nodes");
+  }
   if (keyring_info_.get_master_key_reader().empty() !=
       keyring_info_.get_master_key_writer().empty()) {
     throw std::runtime_error(
@@ -673,12 +690,19 @@ std::runtime_error refused_node(const std::string &node,
 
 void MrsdSetup::check_failover_nodes() {
   // as the daemon will see the nodes: the same statements and the same rules
-  const bool galera = collector::is_wsrep_on(mysql_.get());
-  failover_mode_ = galera ? "galera" : "replication";
-  out_stream_ << "  " << mysql_destination()
-              << (galera ? " is a node of a Galera Cluster"
-                         : " is not a Galera node: a primary with replicas")
-              << " (failover_mode=" << failover_mode_ << ")\n";
+  const bool wsrep_on = collector::is_wsrep_on(mysql_.get());
+  if (failover_mode_.empty()) {
+    failover_mode_ = wsrep_on ? "galera" : "replication";
+    out_stream_ << "  " << mysql_destination()
+                << (wsrep_on ? " is a node of a Galera Cluster"
+                             : " is not a Galera node: a primary with replicas")
+                << " (failover_mode=" << failover_mode_ << ")\n";
+  }
+  const bool galera = failover_mode_ == "galera";
+  if (galera && !wsrep_on)
+    throw refused_node(mysql_destination(),
+                       "--failover-mode=galera, and it is not a node of a "
+                       "Galera Cluster (wsrep_on is OFF)");
   if (galera)
     check_galera_nodes();
   else
@@ -720,6 +744,14 @@ void MrsdSetup::check_replication_nodes() {
                        server.is_replica()
                            ? "it is a replica: give the primary as the server"
                            : "it is read-only");
+  // what the daemon will say in its log; the nodes are used all the same
+  const auto warn = [this](const std::string &node,
+                           const ReplicationNodeStatus &status) {
+    // every server named here may become the primary
+    if (const auto warning = status.settings_warning(true); !warning.empty())
+      out_stream_ << "  Warning: " << node << ": " << warning << "\n";
+  };
+  warn(mysql_destination(), server);
 
   for (const auto &node : failover_nodes_) {
     const auto status = status_of<ReplicationNodeStatus>(node);
@@ -732,6 +764,7 @@ void MrsdSetup::check_replication_nodes() {
                              mysql_destination() + "'");
     if (!status.is_replica())
       throw refused_node(node.str(), "its replication is not running");
+    warn(node.str(), status);
   }
 }
 

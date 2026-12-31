@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #ifndef _WIN32
 #include <strings.h>
 #endif
@@ -110,7 +111,8 @@ std::unique_ptr<FailoverSelector> make_selector(
     return std::make_unique<ReplicationSelector>(
         read_write, read_only, options.max_replica_lag, max_wait_of(options));
   return std::make_unique<GaleraSelector>(
-      read_write, read_only, options.failback_delay, options.discover_nodes);
+      read_write, read_only, options.failback_delay, options.discover_nodes,
+      max_wait_of(options));
 }
 
 }  // namespace
@@ -200,6 +202,9 @@ void FailoverMonitor::run(Watch *watch) {
   my_thread_self_setname("Failover check");
   std::unique_lock lock{mutex_};
   while (!leaving(*watch)) {
+    // this poll begins after what asked for it; what asks while it runs
+    // waits for the next one
+    watch->check_answering = std::exchange(watch->check_awaited, false);
     watch->check_requested = false;
     lock.unlock();
     const auto status = watch->probe->check();  // up to the check timeout
@@ -213,6 +218,7 @@ void FailoverMonitor::run(Watch *watch) {
 
     const int intervals =
         selector_->update(watch->node, status, FailoverSelector::Clock::now());
+    watch->check_answering = false;
     if (options_.discover_nodes) sync_watches();
     // members whose status is too old to be used: polled now
     bool recheck = false;
@@ -255,9 +261,28 @@ void FailoverMonitor::check_now(const Node &node) {
   {
     std::lock_guard lock{mutex_};
     for (auto &watch : watches_)
-      if (watch->node == node) watch->check_requested = true;
+      if (watch->node == node)
+        watch->check_requested = watch->check_awaited = true;
   }
   wake_.notify_all();
+}
+
+void FailoverMonitor::wait_for_checks() const {
+  std::unique_lock lock{mutex_};
+  changed_.wait_for(lock, max_wait(), [this] {
+    if (state_ != State::kRunning) return true;
+    // Only the node the writes go to: once they go elsewhere, or nowhere,
+    // the next connection for writes isn't one to the node that refused.
+    // The poll of another node that was reported (one that died takes the
+    // check timeout) is not waited for.
+    const auto &writer = selector_->snapshot()->writer;
+    return !writer ||
+           std::none_of(
+               watches_.begin(), watches_.end(), [&writer](const auto &watch) {
+                 return (watch->check_awaited || watch->check_answering) &&
+                        !watch->removed && watch->node == *writer;
+               });
+  });
 }
 
 }  // namespace collector

@@ -27,6 +27,7 @@
 
 #include "mrs/endpoint/db_schema_endpoint.h"
 
+#include <utility>
 #include <mutex>
 
 #include "mrs/endpoint/db_service_endpoint.h"
@@ -50,7 +51,10 @@ DbSchemaEndpoint::DbSchemaEndpoint(const DbSchema &entry,
 }
 
 void DbSchemaEndpoint::activate_public() {
-  url_handlers_.clear();
+  // The handlers in use stay until their successors are registered: the HTTP
+  // server takes two handlers on one path and removes a handler by itself,
+  // not by its path, so no request finds the path without one (404).
+  const auto previous = std::exchange(url_handlers_, {});
 
   url_handlers_.push_back(
       factory_->create_db_schema_metadata_catalog_handler(shared_from_this()));

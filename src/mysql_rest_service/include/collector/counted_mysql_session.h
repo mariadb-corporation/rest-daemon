@@ -50,6 +50,18 @@ bool is_node_failure(unsigned int code);
 /// cluster committed before the statement.
 inline constexpr char kSetGaleraSyncWait[] = "SET SESSION wsrep_sync_wait = 1";
 
+/**
+ * A read-only server refused a write (ER_OPTION_PREVENTS_STATEMENT), on a
+ * connection whose provider follows a failover, and no statement had changed
+ * rows on the connection since it was taken from its pool: the request left
+ * nothing behind, whatever the tables' engine, and the writes go to another
+ * server now or in a moment. The same error for everybody who doesn't ask.
+ */
+class WriteRefused : public mysqlrouter::MySQLSession::Error {
+ public:
+  explicit WriteRefused(const Error &e) : Error(e) {}
+};
+
 class CountedMySQLSession : public mysqlrouter::MySQLSession {
  public:
   using Sqls = std::vector<std::string>;
@@ -160,9 +172,14 @@ class CountedMySQLSession : public mysqlrouter::MySQLSession {
   bool reconnected_after(const Error &e);
   void report_node_failure(const Error &e, const ConnectionParameters &params);
 
+  /// Throws WriteRefused in place of `e` when it is one.
+  void throw_if_write_refused(const Error &e) const;
+
   DestinationProvider *provider_{nullptr};
   ConnectionParameters connection_params_;
   bool reconnect_at_next_query_{false};
+  /// a statement changed rows since the connection was taken from its pool
+  bool changed_rows_{false};
   Sqls initial_sqls_;
   bool track_own_gtids_{false};
 };

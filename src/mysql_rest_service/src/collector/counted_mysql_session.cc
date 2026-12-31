@@ -78,6 +78,7 @@ class GuardBoolSetFalse {
       return X;                                        \
     } catch (const CountedMySQLSession::Error &e) {    \
       if (reconnected_after(e)) return X;              \
+      throw_if_write_refused(e);                       \
       throw;                                           \
     }                                                  \
   }
@@ -88,7 +89,10 @@ class GuardBoolSetFalse {
     try {                                              \
       X;                                               \
     } catch (const CountedMySQLSession::Error &e) {    \
-      if (!reconnected_after(e)) throw;                \
+      if (!reconnected_after(e)) {                     \
+        throw_if_write_refused(e);                     \
+        throw;                                         \
+      }                                                \
       X;                                               \
       return; /* restd: the retry succeeded */         \
     }                                                  \
@@ -106,7 +110,16 @@ CountedMySQLSession::~CountedMySQLSession() {
 }
 
 void CountedMySQLSession::allow_failure_at_next_query() {
+  // called as the connection leaves its pool: what it does from here on is
+  // one request's
   reconnect_at_next_query_ = true;
+  changed_rows_ = false;
+}
+
+void CountedMySQLSession::throw_if_write_refused(const Error &e) const {
+  if (e.code() == ER_OPTION_PREVENTS_STATEMENT && !changed_rows_ && provider_ &&
+      provider_->is_dynamic())
+    throw WriteRefused(e);
 }
 
 CountedMySQLSession::ConnectionParameters
@@ -321,6 +334,8 @@ void CountedMySQLSession::prepare_execute_with_bind_parameters(
     const ResultRowProcessor &processor, const FieldValidator &validator,
     const OnResultSetEnd &on_resultset_end) {
   mrs::Counter<kEntityCounterMySQLPrepareExecute>::increment();
+  // what it ran isn't known here (a routine, as a rule): as if it wrote
+  changed_rows_ = true;
   CHECK_DISCONNECTION_VOID(MySQLSession::prepare_execute_with_bind_parameters(
       ps_id, bind_parameters, processor, validator, on_resultset_end));
 }
@@ -332,14 +347,29 @@ void CountedMySQLSession::prepare_remove(uint64_t ps_id) {
 
 void CountedMySQLSession::execute(const std::string &query) {
   mrs::Counter<kEntityCounterMySQLQueries>::increment();
-  CHECK_DISCONNECTION_VOID(MySQLSession::execute(query));
+  const auto run = [&] {
+    MySQLSession::execute(query);
+    if (affected_rows() > 0) changed_rows_ = true;
+  };
+  CHECK_DISCONNECTION_VOID(run());
 }
 
 void CountedMySQLSession::query(const std::string &query,
                                 const ResultRowProcessor &processor,
                                 const FieldValidator &validator) {
   mrs::Counter<kEntityCounterMySQLQueries>::increment();
-  CHECK_DISCONNECTION_VOID(MySQLSession::query(query, processor, validator));
+  const auto run = [&] {
+    // a statement without a result set that changed rows wrote; with one,
+    // the count is of the rows it returned
+    bool has_result = false;
+    MySQLSession::query(query, processor,
+                        [&](unsigned number, MYSQL_FIELD *fields) {
+                          has_result = true;
+                          validator(number, fields);
+                        });
+    if (!has_result && affected_rows() > 0) changed_rows_ = true;
+  };
+  CHECK_DISCONNECTION_VOID(run());
 }
 
 std::unique_ptr<MySQLSession::ResultRow> CountedMySQLSession::query_one(

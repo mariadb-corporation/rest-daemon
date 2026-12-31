@@ -244,6 +244,21 @@ class MysqlCacheManager {
     if (object.parent_) object.parent_->return_instance(object);
   }
 
+  /// Whether the server that takes the writes can change while the daemon
+  /// runs (a failover): a write refused by the one that took them a moment
+  /// ago has another server to go to.
+  virtual bool writer_can_change() const {
+    const auto *provider = writer_provider();
+    return provider && provider->is_dynamic();
+  }
+
+  /// After a write was refused: returns when the failover has looked at the
+  /// server that refused it, so the next connection for writes is one to the
+  /// server that takes them now (getting it waits through a promotion).
+  virtual void wait_for_writer_check() {
+    if (auto *provider = writer_provider()) provider->wait_for_reported();
+  }
+
   virtual void change_cache_object_limit(uint32_t limit) {
     cache_manager_metadata_ro_.change_cache_object_limit(limit);
     cache_manager_userdata_ro_.change_cache_object_limit(limit);
@@ -265,6 +280,10 @@ class MysqlCacheManager {
             cb->get_connection_configuration().mysql_password_, "");
       }
     }
+  }
+
+  DestinationProvider *writer_provider() const {
+    return callbacks_userdata_rw_.get_connection_configuration().provider_;
   }
 
   uint32_t default_mysql_cache_instances_;
