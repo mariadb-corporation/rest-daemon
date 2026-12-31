@@ -887,6 +887,12 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
     the node, nothing lost; three switches with gaps of 20 ms, 3.2 s and 17 ms:
     3 writes answered 503, each a COMMIT the old writer refused (not run again:
     the request had changed rows), nothing lost.
+  - Discovery there: one node configured, `failover_discover_nodes=1`: the
+    other two were found by the addresses they advertise and used, the writes
+    went to a discovered node (the writable one); 1149 writes, none lost.
+  - Review: no wait when no other usable node may take the writes (one
+    configured write node, no discovery), and a running wait ends when no
+    usable node for writes is left (quorum lost meanwhile).
   - Simplify: the wait (how long, until when, over once there is a writer)
     is the selector base's, for both modes; each mode keeps only its rule for
     when the writer stepped down. One wording in the log for both: "waiting
