@@ -1,0 +1,82 @@
+# Copyright (c) 2026, MariaDB plc.
+#
+# This program is free software; you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation; version 2 of the License.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1335 USA
+
+# A three-node Galera Cluster for the failover tests (PLAN.md, Milestone 6),
+# driven by cluster.sh. The nodes listen on 127.0.0.1:13301..13303; inside the
+# network they are galera1..galera3. `client` is a container on the same
+# network to probe the nodes from (probe.sh).
+#
+# The nodes advertise their container names to clients (galera1:0), which a
+# daemon on the host can't reach. With ADVERTISE_PUBLISHED=1 in the
+# environment of `cluster.sh up` they advertise the published addresses, for
+# the tests of failover_discover_nodes.
+name: restd-galera
+
+x-node: &node
+  image: ${GALERA_IMAGE:-mariadb:11.8}
+  env_file: .env
+  networks: [galera]
+  # The node started with BOOTSTRAP=1 and without a state file forms the
+  # cluster (`cluster.sh up` sets it for galera1); every other start joins.
+  entrypoint:
+    - bash
+    - -c
+    - |
+      new_cluster=
+      if [ "$$BOOTSTRAP" = 1 ] && [ ! -f /var/lib/mysql/grastate.dat ]; then
+        new_cluster=--wsrep-new-cluster
+      fi
+      exec docker-entrypoint.sh mariadbd \
+        --wsrep_on=ON --wsrep_provider=/usr/lib/galera/libgalera_smm.so \
+        --wsrep_cluster_name=restd_failover_test \
+        --wsrep_cluster_address=gcomm://galera1,galera2,galera3 \
+        --wsrep_node_name="$$HOSTNAME" --wsrep_node_address="$$HOSTNAME" \
+        $${INCOMING:+--wsrep_node_incoming_address=$$INCOMING} \
+        --wsrep_sst_method=rsync --binlog_format=ROW \
+        --innodb_autoinc_lock_mode=2 --innodb_buffer_pool_size=128M \
+        $$new_cluster
+
+services:
+  galera1:
+    <<: *node
+    hostname: galera1
+    environment:
+      BOOTSTRAP: "${BOOTSTRAP:-}"
+      INCOMING: "${ADVERTISE_PUBLISHED:+127.0.0.1:13301}"
+    ports: ["127.0.0.1:13301:3306"]
+    volumes: [data1:/var/lib/mysql]
+  galera2:
+    <<: *node
+    hostname: galera2
+    environment: {INCOMING: "${ADVERTISE_PUBLISHED:+127.0.0.1:13302}"}
+    ports: ["127.0.0.1:13302:3306"]
+    volumes: [data2:/var/lib/mysql]
+  galera3:
+    <<: *node
+    hostname: galera3
+    environment: {INCOMING: "${ADVERTISE_PUBLISHED:+127.0.0.1:13303}"}
+    ports: ["127.0.0.1:13303:3306"]
+    volumes: [data3:/var/lib/mysql]
+  client:
+    <<: *node
+    entrypoint: [sleep, infinity]
+    init: true # reaps the probe's finished clients
+
+networks:
+  galera: {name: restd-galera}
+volumes:
+  data1: {name: restd-galera-data1}
+  data2: {name: restd-galera-data2}
+  data3: {name: restd-galera-data3}

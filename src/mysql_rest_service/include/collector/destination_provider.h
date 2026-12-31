@@ -29,6 +29,7 @@
 #define ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_PROVIDER_H_
 
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 #include "mrs/interface/ssl_configuration.h"
@@ -36,20 +37,41 @@
 
 namespace collector {
 
+/// No node can take the connection right now (answered with a 503).
+class NoDestinationError : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
+/// the port of a MariaDB server whose address names none
+inline constexpr uint16_t kDefaultServerPort{3306};
+
 class DestinationProvider {
  public:
   using Node = mysql_harness::Destination;
   using SslConfiguration = mrs::SslConfiguration;
 
+  /// kNoWait: the node to use by what is known. A provider that follows a
+  /// cluster still waits for what it is about to know (DestinationGalera).
+  /// kWaitUntilAvaiable: waits for a node to be usable, for a limited time.
   enum WaitingOp { kNoWait, kWaitUntilAvaiable, kWaitUntilTimeout };
 
  public:
   virtual ~DestinationProvider() = default;
 
   virtual std::optional<Node> get_node(const WaitingOp) = 0;
+  /// get_node(), or NoDestinationError when there is none.
+  Node require_node(const WaitingOp wait) {
+    auto node = get_node(wait);
+    if (!node) throw NoDestinationError("No MariaDB node is available.");
+    return *node;
+  }
   virtual bool is_node_supported(const Node &node) = 0;
   virtual const SslConfiguration &get_ssl_configuration() = 0;
   virtual bool is_dynamic() const = 0;
+  /// A connection to the node failed in a way that puts the node in doubt
+  /// (is_node_failure()); a provider that follows the nodes looks at it now.
+  virtual void report_failure(const Node &) {}
 };
 
 }  // namespace collector

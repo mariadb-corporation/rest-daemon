@@ -51,6 +51,7 @@
 #include "mysqlrouter/mysql_rest_service_export.h"
 #include "mysqlrouter/server_compatibility.h"
 
+#include "collector/galera_monitor.h"
 #include "collector/mysql_cache_manager.h"
 #include "helper/plugin_monitor.h"
 #include "helper/task_control.h"
@@ -69,6 +70,8 @@
 #include "mysql/harness/logging/logger_plugin.h"
 #include "mysql_rest_service_plugin_config.h"
 #include "mysqlrouter/http_constants.h"
+#include "mysqlrouter/rest_api_component.h"
+#include "mysqlrouter/rest_api_utils.h"
 #include "mysqlrouter/router_config_utils.h"
 
 #include "supported_mysql_rest_service_options.h"
@@ -109,6 +112,82 @@ std::optional<std::string> find_existing_routers(
 }
 
 }  // namespace
+
+// restd: the failover state, next to the [rest_daemon] plugin's
+// /daemon/status and behind the same realm
+class RestFailoverStatus : public RestApiHandler {
+ public:
+  static constexpr const char path_regex[] = "^/daemon/failover$";
+
+  RestFailoverStatus(const std::string &require_realm,
+                     std::shared_ptr<collector::GaleraMonitor> monitor)
+      : RestApiHandler(require_realm, HttpMethod::Get),
+        monitor_{std::move(monitor)} {}
+
+  bool on_handle_request(http::base::Request &req, const std::string &,
+                         const std::vector<std::string> &) override {
+    if (!ensure_no_params(req)) return true;
+
+    req.get_output_headers().add("Content-Type", "application/json");
+    req.send_reply(HttpStatusCode::Ok, "Ok", monitor_->snapshot()->to_json());
+    return true;
+  }
+
+ private:
+  const std::shared_ptr<collector::GaleraMonitor> monitor_;
+};
+
+// restd: the endpoint in the OpenAPI document the REST API serves
+void failover_spec_adder(RestApiComponent::JsonDocument &spec_doc) {
+  static const char kPath[] = R"({
+    "get": {
+      "tags": ["app"],
+      "description": "Get the state of the Galera Cluster failover",
+      "responses": {
+        "200": {
+          "description": "the nodes and what the daemon sends to them",
+          "schema": {"$ref": "#/definitions/FailoverStatus"}
+        }
+      }
+    }
+  })";
+  static const char kDefinition[] = R"({
+    "type": "object",
+    "properties": {
+      "mode": {"type": "string"},
+      "writer": {"type": "string", "x-nullable": true},
+      "nodes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "address": {"type": "string"},
+            "readWrite": {"type": "boolean"},
+            "readOnly": {"type": "boolean"},
+            "discovered": {"type": "boolean"},
+            "state": {
+              "type": "string",
+              "enum": ["synced", "desynced", "unusable", "unknown"]
+            },
+            "reason": {"type": "string"},
+            "serverReadOnly": {"type": "boolean"},
+            "writes": {"type": "boolean"},
+            "reads": {"type": "boolean"}
+          }
+        }
+      }
+    }
+  })";
+
+  auto &allocator = spec_doc.GetAllocator();
+  const auto set = [&](const char *pointer, const char *json) {
+    RestApiComponent::JsonDocument value{&allocator};
+    value.Parse(json);
+    RestApiComponent::JsonPointer{pointer}.Set(spec_doc, value, allocator);
+  };
+  set("/paths/~1daemon~1failover", kPath);
+  set("/definitions/FailoverStatus", kDefinition);
+}
 
 class MrsModule {
  public:
@@ -207,6 +286,23 @@ class MrsModule {
   }
 
   virtual void start() {
+    // restd: the connections need to know the nodes to go to: wait for the
+    // first answers, but not for a node that doesn't answer
+    if (auto &failover = configuration.failover_monitor_) {
+      log_system("Failover: following the Galera Cluster of %s",
+                 configuration.destinations_rw_.c_str());
+      failover->start();
+      failover->wait_for(
+          [](const auto &s) { return s.writer.has_value() || s.complete; });
+      if (const auto &realm = configuration.status_realm_) {
+        auto &rest_api = RestApiComponent::get_instance();
+        failover_status.emplace(
+            rest_api, RestFailoverStatus::path_regex,
+            std::make_unique<RestFailoverStatus>(*realm, failover));
+        // run now, or when the REST API starts
+        rest_api.try_process_spec(failover_spec_adder);
+      }
+    }
     init();
     slow_monitor.start();
     metadata_logger.start(&configuration, &mysql_connection_cache);
@@ -215,6 +311,13 @@ class MrsModule {
   }
 
   virtual void stop() {
+    // restd: first, so that nothing keeps waiting for a usable node
+    if (failover_status) {
+      // nothing to remove if it ran
+      RestApiComponent::get_instance().remove_process_spec(failover_spec_adder);
+      failover_status.reset();
+    }
+    if (auto &failover = configuration.failover_monitor_) failover->stop();
     slow_monitor.stop();
     mrs_monitor.stop();
     // metadata_logger has to be stopped after mrs_monitor
@@ -222,6 +325,7 @@ class MrsModule {
   }
 
   void reset() {
+    if (auto &failover = configuration.failover_monitor_) failover->reset();
     slow_monitor.reset();
     mrs_monitor.reset();
   }
@@ -230,6 +334,7 @@ class MrsModule {
   using AuthorizeManager = mrs::authentication::AuthorizeManager;
 
   const ::mrs::Configuration &configuration;
+  std::optional<RestApiComponentPath> failover_status;
   std::shared_ptr<mrs::interface::EndpointConfiguration> endpoint_configuration{
       std::make_shared<mrs::EndpointConfiguration>(configuration)};
   const std::string jwt_secret;
@@ -350,6 +455,13 @@ static void init(mysql_harness::PluginFuncEnv *env) {
         sections.front(),
         get_configured_router_name(*info->config, kDefaultHttpPort),
         get_configured_http_port(*info->config, kDefaultHttpPort)));
+    // Only behind a realm: the answer names the nodes and carries their
+    // error texts, which are not for everyone who reaches the HTTP port.
+    for (const auto *section : info->config->sections()) {
+      if (section->name == "rest_daemon" && section->has("require_realm") &&
+          !section->get("require_realm").empty())
+        g_mrs_configuration->status_realm_ = section->get("require_realm");
+    }
 
   } catch (const std::invalid_argument &exc) {
     set_error(env, mysql_harness::kConfigInvalidArgument, "%s", exc.what());

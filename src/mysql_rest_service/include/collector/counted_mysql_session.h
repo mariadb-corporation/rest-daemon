@@ -37,6 +37,19 @@
 
 namespace collector {
 
+class DestinationProvider;
+
+/**
+ * Whether the error of a statement or connect puts the node in doubt, not
+ * the statement: the connection failed or was lost, or a Galera node is
+ * outside the primary component (1047, and 1180 at COMMIT).
+ */
+bool is_node_failure(unsigned int code);
+
+/// On a Galera node: a read waits until the node has applied what the
+/// cluster committed before the statement.
+inline constexpr char kSetGaleraSyncWait[] = "SET SESSION wsrep_sync_wait = 1";
+
 class CountedMySQLSession : public mysqlrouter::MySQLSession {
  public:
   using Sqls = std::vector<std::string>;
@@ -79,6 +92,29 @@ class CountedMySQLSession : public mysqlrouter::MySQLSession {
   // after every (re)connect). Upstream's MySQL mechanism, parked: the SET is
   // skipped on MariaDB (GTID read-your-writes is Milestone 4, see PLAN.md).
   void set_track_own_gtids(bool track) { track_own_gtids_ = track; }
+  /**
+   * The provider the connection's node came from; it must outlive the
+   * session. It is told about node failures, and a reconnect goes to the
+   * node it names then.
+   */
+  void set_destination_provider(DestinationProvider *provider) {
+    provider_ = provider;
+  }
+  /// Whether the provider still gives out the connection's node.
+  bool on_supported_node() const;
+  /// Whether a pool can hand the connection out again as it is: connected,
+  /// nothing unread on it, no client error left by its last statement.
+  /// Whether its node is still one to use is the pool's to say: its provider
+  /// need not be the connection's.
+  bool is_reusable();
+  /// Replaces the statements that run after every (re)connect.
+  void set_initial_sqls(const Sqls &sqls) { initial_sqls_ = sqls; }
+  /**
+   * Connects again with the session's parameters and initial statements: to
+   * the same node while its provider still gives it out, else to the node
+   * the provider names now. Throws NoDestinationError, Error.
+   */
+  void reconnect();
   // restd: the server's sql_mode without NO_BACKSLASH_ESCAPES, which the
   // quoting of values needs; run on every connect, reset and change of user
   void enable_backslash_escapes();
@@ -119,6 +155,12 @@ class CountedMySQLSession : public mysqlrouter::MySQLSession {
       const std::string &query) override;  // throws Error
 
  private:
+  /// After a failed statement: reports the node and reconnects if the
+  /// statement may run again; whether it did.
+  bool reconnected_after(const Error &e);
+  void report_node_failure(const Error &e, const ConnectionParameters &params);
+
+  DestinationProvider *provider_{nullptr};
   ConnectionParameters connection_params_;
   bool reconnect_at_next_query_{false};
   Sqls initial_sqls_;

@@ -122,10 +122,17 @@ Object MysqlCacheManager::MysqlCacheCallbacks::object_allocate(bool wait) {
   if (!role_.empty()) {
     sqls.push_back("SET ROLE "s + role_);
   }
+  // restd: a read may run on another node than the write before it, also on
+  // the writer when that has just changed; with this the client still sees
+  // what it has just written
+  if (connection_configuration_.sync_reads_) {
+    sqls.push_back(kSetGaleraSyncWait);
+  }
 
   // restd: GTID tracking is parked (Milestone 4); execute_initial_sqls()
   // skips it, a MariaDB server has no session_track_gtids
   obj->set_track_own_gtids(connection_configuration_.is_rw());
+  obj->set_destination_provider(connection_configuration_.provider_);
 
   obj->connect_and_set_opts(new_connection_params(wait), sqls);
   mrs::Counter<kEntityCounterMySQLConnectionsCreated>::increment();
@@ -140,6 +147,9 @@ void MysqlCacheManager::MysqlCacheCallbacks::object_remove(Object obj) {
 
 bool MysqlCacheManager::MysqlCacheCallbacks::object_before_cache(Object obj,
                                                                  bool dirty) {
+  // restd: a reconnect that failed leaves the session closed, without an
+  // error on its handle
+  if (!obj->is_connected()) return false;
   auto last_error = obj->last_errno();
   if (mrsd::is_client_error(last_error)) return false;
   // If we are at other server, then just drop such connection,
@@ -157,7 +167,9 @@ bool MysqlCacheManager::MysqlCacheCallbacks::object_before_cache(Object obj,
 
 bool MysqlCacheManager::MysqlCacheCallbacks::object_retrived_from_cache(
     Object connection) {
-  auto can_be_used = !connection->has_data_on_socket();
+  // restd: also not a connection to a node the provider has left since it
+  // was put here (Galera failover)
+  auto can_be_used = connection->is_reusable() && is_default_server(connection);
 
   if (can_be_used) {
     mrs::Counter<kEntityCounterMySQLConnectionsReused>::increment();
@@ -213,23 +225,26 @@ MysqlCacheManager::ConnectionParameters
 MysqlCacheManager::MysqlCacheCallbacks::new_connection_params(bool wait) {
   using collector::DestinationProvider;
   MysqlCacheManager::ConnectionParameters result;
-  const auto node = connection_configuration_.provider_->get_node(
+  const auto node = connection_configuration_.provider_->require_node(
       wait ? DestinationProvider::kWaitUntilAvaiable
            : DestinationProvider::kNoWait);
 
-  if (!node.has_value())
-    throw std::runtime_error(
-        "Connection to MariaDB is impossible, there are not destinations "
-        "configured.");
   log_debug("MysqlCacheManager::new_connection_params address:%s",
-            node->str().c_str());
+            node.str().c_str());
   //  result.ssl_opts.ssl_mode = SSL_MODE_PREFERRED;
   result.conn_opts.username = connection_configuration_.mysql_user_;
   result.conn_opts.password = connection_configuration_.mysql_password_;
 
-  result.conn_opts.destination = *node;
+  result.conn_opts.destination = node;
 
   result.conn_opts.extra_client_flags = CLIENT_FOUND_ROWS;
+  // restd: a node that can't catch up answers a read with error 1205 after
+  // the provider's repl.causal_read_timeout, 30 s by default and as long as
+  // the default read timeout. Wait a little longer for the answer, or the
+  // client gives up first and the request fails as a lost connection.
+  if (connection_configuration_.sync_reads_) {
+    result.conn_opts.read_timeout = MySQLSession::kDefaultReadTimeout + 5;
+  }
 
   const auto &ssl =
       connection_configuration_.provider_->get_ssl_configuration();

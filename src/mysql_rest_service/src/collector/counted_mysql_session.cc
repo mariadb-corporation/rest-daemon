@@ -27,7 +27,9 @@
 
 #include "collector/counted_mysql_session.h"
 
+#include "collector/destination_provider.h"
 #include "mrs/router_observation_entities.h"
+#include "mrsd/compat_client.h"  // restd: CR_*, ER_*
 #include "mysql/harness/destination.h"
 
 namespace collector {
@@ -42,11 +44,17 @@ static const char kSetSqlModeWithBackslashEscapes[] =
     "SET @@SESSION.sql_mode = TRIM(BOTH ',' FROM REPLACE(CONCAT(',', "
     "@@GLOBAL.sql_mode, ','), ',NO_BACKSLASH_ESCAPES,', ','))";
 
-static bool did_server_disconnect(unsigned int code) {
+bool is_node_failure(unsigned int code) {
   switch (code) {
+    case CR_CONNECTION_ERROR:
+    case CR_CONN_HOST_ERROR:
+    case CR_UNKNOWN_HOST:
     case CR_SERVER_GONE_ERROR:
     case CR_SERVER_LOST:
     case CR_SERVER_LOST_EXTENDED:
+    case CR_SSL_CONNECTION_ERROR:
+    case ER_UNKNOWN_COM_ERROR:    // WSREP has not yet prepared node
+    case ER_ERROR_DURING_COMMIT:  // the node left the cluster at COMMIT
       return true;
     default:
       return false;
@@ -63,41 +71,27 @@ class GuardBoolSetFalse {
 
 // X is a call expression, used as a statement.
 // NOLINTBEGIN(bugprone-macro-parentheses)
-#define CHECK_DISCONNECTION_RETURN(X)                                       \
-  {                                                                         \
-    GuardBoolSetFalse guard{reconnect_at_next_query_};                      \
-    try {                                                                   \
-      return X;                                                             \
-    } catch (const CountedMySQLSession::Error &e) {                         \
-      if (reconnect_at_next_query_ && did_server_disconnect(e.code())) {    \
-        try {                                                               \
-          connect_and_set_opts(get_connection_parameters(), initial_sqls_); \
-        } catch (...) {                                                     \
-          throw e;                                                          \
-        }                                                                   \
-        return X;                                                           \
-      }                                                                     \
-      throw;                                                                \
-    }                                                                       \
+#define CHECK_DISCONNECTION_RETURN(X)                  \
+  {                                                    \
+    GuardBoolSetFalse guard{reconnect_at_next_query_}; \
+    try {                                              \
+      return X;                                        \
+    } catch (const CountedMySQLSession::Error &e) {    \
+      if (reconnected_after(e)) return X;              \
+      throw;                                           \
+    }                                                  \
   }
 
-#define CHECK_DISCONNECTION_VOID(X)                                         \
-  {                                                                         \
-    GuardBoolSetFalse guard{reconnect_at_next_query_};                      \
-    try {                                                                   \
-      X;                                                                    \
-    } catch (const CountedMySQLSession::Error &e) {                         \
-      if (reconnect_at_next_query_ && did_server_disconnect(e.code())) {    \
-        try {                                                               \
-          connect_and_set_opts(get_connection_parameters(), initial_sqls_); \
-        } catch (...) {                                                     \
-          throw e;                                                          \
-        }                                                                   \
-        X;                                                                  \
-        return; /* restd: the retry succeeded */                            \
-      }                                                                     \
-      throw;                                                                \
-    }                                                                       \
+#define CHECK_DISCONNECTION_VOID(X)                    \
+  {                                                    \
+    GuardBoolSetFalse guard{reconnect_at_next_query_}; \
+    try {                                              \
+      X;                                               \
+    } catch (const CountedMySQLSession::Error &e) {    \
+      if (!reconnected_after(e)) throw;                \
+      X;                                               \
+      return; /* restd: the retry succeeded */         \
+    }                                                  \
   }
 // NOLINTEND(bugprone-macro-parentheses)
 
@@ -120,6 +114,69 @@ CountedMySQLSession::get_connection_parameters() const {
   return connection_params_;
 }
 
+void CountedMySQLSession::report_node_failure(
+    const Error &e, const ConnectionParameters &params) {
+  // also a write refused by read_only (1290): the node stays in service, so
+  // the request is not answered as a node failure, but the provider should
+  // see at once that the writes have to move
+  if (provider_ &&
+      (is_node_failure(e.code()) || e.code() == ER_OPTION_PREVENTS_STATEMENT))
+    provider_->report_failure(params.conn_opts.destination);
+}
+
+bool CountedMySQLSession::on_supported_node() const {
+  return !provider_ ||
+         provider_->is_node_supported(connection_params_.conn_opts.destination);
+}
+
+bool CountedMySQLSession::is_reusable() {
+  return is_connected() && !has_data_on_socket() &&
+         !mrsd::is_client_error(last_errno());
+}
+
+bool CountedMySQLSession::reconnected_after(const Error &e) {
+  report_node_failure(e, connection_params_);
+
+  // Only the first statement of a connection taken from a pool runs again,
+  // and only when the server closed the connection while it was idle. With
+  // failover a connection lost while waiting for the answer is not that: the
+  // node may have died after it ran the statement, which another node would
+  // then run a second time. An idle connection the server closed is found
+  // when it is taken from the pool.
+  if (!reconnect_at_next_query_) return false;
+  const bool not_sent = e.code() == CR_SERVER_GONE_ERROR;
+  const bool lost =
+      e.code() == CR_SERVER_LOST || e.code() == CR_SERVER_LOST_EXTENDED;
+  const bool failover = provider_ && provider_->is_dynamic();
+  if (!not_sent && !(lost && !failover)) return false;
+
+  try {
+    reconnect();
+  } catch (...) {
+    return false;
+  }
+  return true;
+}
+
+void CountedMySQLSession::reconnect() {
+  auto params = connection_params_;
+  // the same node while the provider still gives it out: another one of a
+  // fixed list may be down, and is not what closed this connection
+  if (provider_ && !on_supported_node())
+    params.conn_opts.destination =
+        provider_->require_node(DestinationProvider::kNoWait);
+  disconnect();
+  // a copy: connect_and_set_opts() assigns to initial_sqls_
+  try {
+    connect_and_set_opts(params, Sqls{initial_sqls_});
+  } catch (...) {
+    // connected, but a statement that sets the session up failed: not a
+    // connection to use, and one that is_connected() would let a pool reuse
+    if (is_connected()) disconnect();
+    throw;
+  }
+}
+
 void CountedMySQLSession::execute_initial_sqls() {
   for (const auto &sql : initial_sqls_) {
     execute(sql);
@@ -138,7 +195,12 @@ void CountedMySQLSession::connect_and_set_opts(
   connection_params_ = connection_params;
   initial_sqls_ = initial_sqls;
 
-  connect(connection_params);
+  try {
+    connect(connection_params);
+  } catch (const Error &e) {
+    report_node_failure(e, connection_params);
+    throw;
+  }
   reconnect_at_next_query_ = false;
   execute_initial_sqls();
 }

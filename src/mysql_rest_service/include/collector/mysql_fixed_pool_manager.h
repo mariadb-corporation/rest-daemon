@@ -50,8 +50,11 @@ class MysqlFixedPoolManager {
 
   class MysqlCacheCallbacks : public Callbacks {
    public:
-    bool object_before_cache(Object, bool dirty) override;
-    bool object_retrived_from_cache(Object) override;
+    // restd: the pool keeps every connection, usable or not. Upstream
+    // dropped the lost ones, and with the last one gone every request of
+    // the session was answered 429. get_instance() connects them again.
+    bool object_before_cache(Object, bool) override { return true; }
+    bool object_retrived_from_cache(Object) override { return true; }
     void object_remove(Object) override;
     Object object_allocate(bool wait) override;
   };
@@ -64,12 +67,17 @@ class MysqlFixedPoolManager {
 
   virtual ~MysqlFixedPoolManager() = default;
 
-  virtual CachedObject get_instance() {
-    return cache_manager_.get_instance(false);
-  }
+  /**
+   * A connection of the pool. One that was lost, or that is to a node the
+   * provider has left, is connected again first: the pool keeps its size.
+   * Throws db_pool_exhausted, NoDestinationError, MySQLSession::Error.
+   */
+  virtual CachedObject get_instance();
 
+  /// sync_reads: as ConnectionConfiguration::sync_reads_
   void init(DestinationProvider *destination, const std::string &user,
-            const mysql_harness::SecureString &password);
+            const mysql_harness::SecureString &password,
+            bool sync_reads = false);
 
   virtual void return_instance(CachedObject &object) {
     if (object.parent_) object.parent_->return_instance(object);

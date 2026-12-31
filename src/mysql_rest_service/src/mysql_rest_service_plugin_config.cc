@@ -29,6 +29,8 @@
 #include <optional>
 #include <stdexcept>
 
+#include "collector/destination_galera.h"
+#include "collector/galera_monitor.h"
 #include "helper/plugin_monitor.h"
 #include "mrs/database/entry/universal_id.h"
 #include "mrs/database/metadata_schema.h"
@@ -46,7 +48,6 @@ IMPORT_LOG_FUNCTIONS()
 
 namespace {
 
-constexpr uint16_t kDefaultMysqlPort{3306};
 constexpr std::string_view kLocalPrefix{"local:"};
 
 class DestinationStatic : public collector::DestinationProvider {
@@ -116,7 +117,7 @@ std::vector<mysql_harness::Destination> parse_destinations(
                                   "`: " + tcp_res.error().message());
     }
     auto tcp = std::move(*tcp_res);
-    if (tcp.port() == 0) tcp.port(kDefaultMysqlPort);
+    if (tcp.port() == 0) tcp.port(collector::kDefaultServerPort);
 
     result.emplace_back(std::move(tcp));
   }
@@ -137,6 +138,18 @@ mysql_ssl_mode parse_ssl_mode(const std::string &value) {
       "invalid value '" + value +
       "' for option `mysql_ssl_mode`, expected one of DISABLED, PREFERRED, "
       "REQUIRED, VERIFY_CA, VERIFY_IDENTITY");
+}
+
+mrs::Configuration::FailoverMode parse_failover_mode(const std::string &value) {
+  const auto mode = mysql_harness::make_lower(value);
+
+  if (mode.empty() || mode == "none")
+    return mrs::Configuration::FailoverMode::kNone;
+  if (mode == "galera") return mrs::Configuration::FailoverMode::kGalera;
+
+  throw std::invalid_argument("invalid value '" + value +
+                              "' for option `failover_mode`, expected one of "
+                              "none, galera");
 }
 
 std::shared_ptr<collector::DestinationProvider> create_destination(
@@ -253,6 +266,20 @@ PluginConfig::PluginConfig(const ConfigSection *section,
   (void)parse_destinations("read_write_destinations", destinations_rw_);
   (void)parse_destinations("read_only_destinations", destinations_ro_);
 
+  failover_mode_ = parse_failover_mode(
+      get_option(section, k_option_failover_mode, StringOption{}));
+  failover_check_interval_ = get_option(
+      section, k_option_failover_check_interval, MilliSecondsOption{0.01});
+  // whole seconds: the client library's timeouts have no finer unit
+  failover_check_timeout_ = std::chrono::seconds{get_option(
+      section, k_option_failover_check_timeout, IntOption<uint32_t>{1, 3600})};
+  failover_failback_delay_ = get_option(
+      section, k_option_failover_failback_delay, MilliSecondsOption{0});
+  failover_sync_reads_ =
+      get_option(section, k_option_failover_sync_reads, mysql_harness::BoolOption{});
+  failover_discover_nodes_ = get_option(
+      section, k_option_failover_discover_nodes, mysql_harness::BoolOption{});
+
   wait_for_metadata_schema_access_ =
       get_option(section, "wait_for_metadata_schema_access", SecondsOption{});
 
@@ -261,11 +288,41 @@ PluginConfig::PluginConfig(const ConfigSection *section,
       get_option(section, "developer_debug_port", StringOption{});
 }
 
+void PluginConfig::init_galera_failover() {
+  using collector::DestinationGalera;
+  using collector::GaleraMonitor;
+  const GaleraMonitor::Options options{
+      failover_check_interval_, failover_check_timeout_,
+      failover_failback_delay_, failover_discover_nodes_};
+  const auto read_only =
+      parse_destinations("read_only_destinations", destinations_ro_);
+
+  // MrsModule starts and stops it
+  failover_monitor_ = std::make_shared<GaleraMonitor>(
+      parse_destinations("read_write_destinations", destinations_rw_),
+      read_only, options,
+      GaleraMonitor::session_probes(
+          {mysql_user_, mysql_user_password_, destination_ssl_},
+          options.check_timeout));
+  provider_rw_ = std::make_shared<DestinationGalera>(
+      failover_monitor_, DestinationGalera::Role::kReadWrite,
+      destination_ssl_);
+  // without read-only destinations the reads go to the writer as well
+  if (!read_only.empty())
+    provider_ro_ = std::make_shared<DestinationGalera>(
+        failover_monitor_, DestinationGalera::Role::kReadOnly,
+        destination_ssl_);
+}
+
 bool PluginConfig::init_runtime_configuration() {
-  provider_rw_ = create_destination("read_write_destinations",
-                                    destinations_rw_, destination_ssl_);
-  provider_ro_ = create_destination("read_only_destinations",
-                                    destinations_ro_, destination_ssl_);
+  if (failover_mode_ == FailoverMode::kGalera) {
+    init_galera_failover();
+  } else {
+    provider_rw_ = create_destination("read_write_destinations",
+                                      destinations_rw_, destination_ssl_);
+    provider_ro_ = create_destination("read_only_destinations",
+                                      destinations_ro_, destination_ssl_);
+  }
 
   log_debug("destinations_rw_=%s", destinations_rw_.c_str());
   log_debug("destinations_ro_=%s", destinations_ro_.c_str());
@@ -289,6 +346,12 @@ bool PluginConfig::is_required(std::string_view option) const {
 std::string PluginConfig::get_default(std::string_view option) const {
   if (option == k_option_metadata_refresh) return "5";
   if (option == "wait_for_metadata_schema_access") return "0";
+  if (option == k_option_failover_mode) return "none";
+  if (option == k_option_failover_check_interval) return "1";
+  if (option == k_option_failover_check_timeout) return "2";
+  if (option == k_option_failover_failback_delay) return "30";
+  if (option == k_option_failover_sync_reads) return "1";
+  if (option == k_option_failover_discover_nodes) return "0";
   if (option == "metadata_schema")
     return std::string(mrs::database::kMetadataSchemaBaseName);
 

@@ -47,6 +47,13 @@ static constexpr std::array mysql_rest_service_supported_options{
     "ssl_curves",
     "ssl_cipher",
     "tls_version",
+    // restd: failover of the daemon's own connections
+    "failover_mode",
+    "failover_check_interval",
+    "failover_check_timeout",
+    "failover_failback_delay",
+    "failover_sync_reads",
+    "failover_discover_nodes",
     // deprecated names, accepted until the next major release
     "mysql_user",
     "mysql_user_data_access",

@@ -28,6 +28,7 @@
 #ifndef ROUTER_SRC_REST_MRS_SRC_MRS_CONFIG_H_
 #define ROUTER_SRC_REST_MRS_SRC_MRS_CONFIG_H_
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <set>
@@ -41,6 +42,10 @@
 #include "mysql/harness/make_shared_ptr.h"
 
 #include "secure_string.h"  // NOLINT(build/include_subdir)
+
+namespace collector {
+class GaleraMonitor;
+}  // namespace collector
 
 namespace mrs {
 
@@ -66,6 +71,23 @@ class Configuration {
   std::string rest_daemon_id_;
   // restd: the REST metadata schema this instance serves
   std::string metadata_schema_;
+  // restd: failover of the daemon's own connections (PLAN.md Milestone 6)
+  enum class FailoverMode { kNone, kGalera };
+  FailoverMode failover_mode_{FailoverMode::kNone};
+  std::chrono::milliseconds failover_check_interval_;
+  std::chrono::seconds failover_check_timeout_;
+  std::chrono::milliseconds failover_failback_delay_;
+  // reads wait until their node has applied what the cluster committed
+  bool failover_sync_reads_{true};
+  // the connections of the pools are set up for that
+  bool failover_syncs_reads() const {
+    return failover_mode_ == FailoverMode::kGalera && failover_sync_reads_;
+  }
+  // also use the members of the cluster that aren't configured
+  bool failover_discover_nodes_{false};
+  // the realm of the [rest_daemon] section, where the failover status is
+  // served too; unset: no status API configured, or one without a realm
+  std::optional<std::string> status_realm_;
   std::optional<std::string> router_name_;
   uint32_t default_mysql_cache_instances_;
   uint32_t http_port_;
@@ -83,6 +105,8 @@ class Configuration {
 
   std::shared_ptr<collector::DestinationProvider> provider_rw_;
   std::shared_ptr<collector::DestinationProvider> provider_ro_;
+  // restd: set with failover_mode=galera; the providers above read from it
+  std::shared_ptr<collector::GaleraMonitor> failover_monitor_;
   std::string jwt_secret_;
   mysql_harness::MakeSharedPtr<helper::PluginMonitor> service_monitor_;
 };

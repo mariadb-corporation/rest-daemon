@@ -94,8 +94,8 @@ void check_supported_mrs_version(
 }
 
 // restd: on a Galera node, a poll waits until the node has applied what the
-// cluster committed before it (wsrep_sync_wait, reads). Best effort: the
-// audit log's overlap window covers the rest. `is_galera` caches the check
+// cluster committed before it (wsrep_sync_wait, reads), so the node the
+// monitor moves to in a failover is not behind. `is_galera` caches the check
 // (a server without wsrep support has no @@wsrep_on).
 void sync_wait_on_galera(mysqlrouter::MySQLSession *session,
                          std::optional<bool> *is_galera) {
@@ -104,17 +104,15 @@ void sync_wait_on_galera(mysqlrouter::MySQLSession *session,
       auto row = session->query_one("SELECT @@wsrep_on");
       const char *v = row && (*row)[0] ? (*row)[0] : "";
       *is_galera = strcmp(v, "1") == 0 || strcmp(v, "ON") == 0;
-    } catch (const mysqlrouter::MySQLSession::Error &) {
+    } catch (const mysqlrouter::MySQLSession::Error &e) {
+      // only "no such variable" says the server has no wsrep support
+      if (e.code() != ER_UNKNOWN_SYSTEM_VARIABLE) throw;
       *is_galera = false;
     }
   }
   if (!is_galera->value()) return;
 
-  try {
-    session->execute("SET SESSION wsrep_sync_wait = 1");
-  } catch (const mysqlrouter::MySQLSession::Error &e) {
-    log_debug("wsrep_sync_wait not set: %s", e.what());
-  }
+  session->execute(collector::kSetGaleraSyncWait);
 }
 
 bool query_is_node_read_only(mysqlrouter::MySQLSession *session) {
@@ -269,7 +267,9 @@ void SchemaMonitor::run() {
                                  collector::kMySQLConnectionMetadataRW, true)
                            : std::move(*session_check_version);
 
-        sync_wait_on_galera(session.get(), &is_galera);
+        // with failover_sync_reads the pool has set it on the connection
+        if (!configuration_.failover_syncs_reads())
+          sync_wait_on_galera(session.get(), &is_galera);
 
         const auto schema_version = query_schema_version(session.get());
         if (schema_version != current_schema_version) {

@@ -33,6 +33,8 @@
 
 #include "mysqld_error.h"
 
+#include "collector/counted_mysql_session.h"
+#include "collector/destination_provider.h"
 #include "mrs/authentication/www_authentication_handler.h"
 #include "mrs/router_observation_entities.h"
 
@@ -595,6 +597,10 @@ void RestRequestHandler::handle_request(::http::base::Request &req) {
   } catch (const mysqlrouter::MySQLSession::Error &e) {
     if (handler->get_options().debug.log_exceptions) trace_error(e);
     handle_error(handler.get(), &request_ctxt, e);
+  } catch (const collector::NoDestinationError &e) {
+    if (handler->get_options().debug.log_exceptions) trace_error(e);
+    handle_error(handler.get(), &request_ctxt,
+                 http::Error{HttpStatusCode::ServiceUnavailable});
   } catch (const RestError &e) {
     if (handler->get_options().debug.log_exceptions) trace_error(e);
     handle_error(handler.get(), &request_ctxt, e);
@@ -655,7 +661,18 @@ http::Error RestRequestHandler::err_to_http_error(
     // a $match on fields without a FULLTEXT index over them
     case ER_FT_MATCHING_KEY_NOT_FOUND:
       return {HttpStatusCode::BadRequest, "Invalid filter."};
+    // restd: the transaction lost against another one: a deadlock, or on a
+    // Galera Cluster a write another node committed first. Nothing was
+    // changed; the same request may succeed when sent again.
+    case ER_LOCK_DEADLOCK:
+      return {HttpStatusCode::Conflicts,
+              "The request conflicted with another one, send it again."};
   }
+
+  // restd: the database server was not reachable, went away, or is a Galera
+  // node outside the cluster: not this request's fault, and not for good
+  if (collector::is_node_failure(err.code()))
+    return {HttpStatusCode::ServiceUnavailable};
 
   return {HttpStatusCode::InternalError};
 }

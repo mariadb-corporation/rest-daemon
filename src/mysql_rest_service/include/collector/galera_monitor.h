@@ -1,0 +1,145 @@
+/*
+  Copyright (c) 2026, MariaDB plc.
+
+  This program is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License, version 2.0,
+  as published by the Free Software Foundation.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program; if not, write to the Free Software
+  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
+*/
+
+#ifndef ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_GALERA_MONITOR_H_
+#define ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_GALERA_MONITOR_H_
+
+#include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "collector/galera_selector.h"
+#include "mrs/interface/ssl_configuration.h"
+#include "secure_string.h"  // NOLINT(build/include_subdir)
+
+namespace collector {
+
+/**
+ * Polls one node. Each node has its own probe, used by one thread.
+ */
+class GaleraNodeProbe {
+ public:
+  virtual ~GaleraNodeProbe() = default;
+
+  /// Never throws: a node that can't be asked is reported as not reachable.
+  virtual GaleraNodeStatus check() = 0;
+};
+
+/**
+ * Follows the state of the configured Galera nodes (Galera failover,
+ * PLAN.md Milestone 6): one thread per node polls it and feeds a
+ * GaleraSelector. Readers take the selector's last snapshot, they never wait
+ * for a poll.
+ */
+class GaleraMonitor {
+ public:
+  using Node = GaleraSelector::Node;
+  using Snapshot = GaleraSelector::Snapshot;
+  using ProbeFactory =
+      std::function<std::unique_ptr<GaleraNodeProbe>(const Node &)>;
+
+  struct Options {
+    /// time between two polls of a node
+    std::chrono::milliseconds check_interval;
+    /// connect and read timeout of a poll (the client library takes seconds)
+    std::chrono::seconds check_timeout;
+    /// how long a returning node must be usable before it takes the writes
+    std::chrono::milliseconds failback_delay;
+    /// also use the members of the cluster that aren't configured
+    bool discover_nodes{false};
+  };
+
+  /// The account and TLS settings the polls connect with.
+  struct Account {
+    std::string user;
+    mysql_harness::SecureString password;
+    mrs::SslConfiguration ssl;
+  };
+
+  GaleraMonitor(const std::vector<Node> &read_write,
+                const std::vector<Node> &read_only, const Options &options,
+                ProbeFactory probe_factory);
+  ~GaleraMonitor();
+
+  /// The probes of the daemon: a connection to the node, kept between polls.
+  static ProbeFactory session_probes(const Account &account,
+                                     std::chrono::seconds check_timeout);
+
+  /// Starts the polls, unless stop() came first.
+  void start();
+  /// Ends the polls and every wait_for(); the last snapshot stays readable.
+  void stop();
+  /// After stop(): start() works again.
+  void reset();
+
+  std::shared_ptr<const Snapshot> snapshot() const;
+
+  /**
+   * The snapshot, once `wanted` holds for it; the current one if that takes
+   * longer than max_wait() or the monitor is stopped.
+   */
+  std::shared_ptr<const Snapshot> wait_for(
+      const std::function<bool(const Snapshot &)> &wanted) const;
+
+  /// Long enough for a node that died to be left and another one chosen.
+  std::chrono::milliseconds max_wait() const;
+
+  /// Polls the node now instead of at its next turn (a request failed on it).
+  void check_now(const Node &node);
+
+ private:
+  /// A node and the thread that polls it.
+  struct Watch {
+    Node node;
+    std::unique_ptr<GaleraNodeProbe> probe;
+    bool check_requested{false};
+    /// the node left the member list: the thread ends
+    bool removed{false};
+    /// the thread has left its loop
+    bool done{false};
+    std::thread thread;
+  };
+
+  void run(Watch *watch);
+  /// the watch's thread is to end. With mutex_ held.
+  bool leaving(const Watch &watch) const {
+    return state_ != State::kRunning || watch.removed;
+  }
+  /// Brings the watches in line with the selector's nodes. With mutex_ held.
+  void sync_watches();
+
+  const Options options_;
+  const ProbeFactory probe_factory_;
+  mutable std::mutex mutex_;
+  mutable std::condition_variable changed_;  // a new snapshot, or stopped
+  std::condition_variable wake_;             // check_now(), or stopped
+  GaleraSelector selector_;
+  /// unique_ptr: the threads keep a pointer to their watch
+  std::vector<std::unique_ptr<Watch>> watches_;
+  /// kStopped: start() does nothing until reset()
+  enum class State { kIdle, kRunning, kStopped };
+  State state_{State::kIdle};
+};
+
+}  // namespace collector
+
+#endif  // ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_GALERA_MONITOR_H_

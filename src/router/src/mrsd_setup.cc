@@ -30,6 +30,8 @@
 
 #include "bootstrap_mysql_account.h"
 #include "certificate_handler.h"
+#include "collector/destination_provider.h"
+#include "collector/galera_selector.h"
 #include "config_section_printer.h"
 #include "keyring/keyring_manager.h"
 #include "mrs/database/metadata_schema.h"
@@ -221,6 +223,29 @@ void MrsdSetup::prepare_command_options() {
       "must use 'localhost'); also used by the configured instance.",
       CmdOptionValueReq::required, "path",
       [this](const std::string &value) { socket_ = value; });
+  arg_handler_.add_option(
+      OptionNames({"--failover-nodes"}),
+      "The other nodes of the Galera Cluster the MariaDB server belongs to, "
+      "as host[:port],... Turns the failover on (failover_mode=galera): "
+      "writes go to the server, and to these nodes in this order when it "
+      "fails; reads go to all of them.",
+      CmdOptionValueReq::required, "nodes", [this](const std::string &value) {
+        for (auto node : mysql_harness::split_string(value, ',', false)) {
+          mysql_harness::trim(node);
+          // "db2, ": no node without a host, which would be this host
+          if (node.empty()) continue;
+          auto tcp = mysql_harness::make_tcp_destination(node);
+          if (!tcp) {
+            throw std::runtime_error("--failover-nodes: invalid node '" + node +
+                                     "': " + tcp.error().message());
+          }
+          if (tcp->port() == 0) tcp->port(collector::kDefaultServerPort);
+          failover_nodes_.push_back(std::move(*tcp));
+        }
+        if (failover_nodes_.empty()) {
+          throw std::runtime_error("Value for --failover-nodes can't be empty");
+        }
+      });
   arg_handler_.add_option(
       OptionNames({"--connect-timeout"}),
       "Timeout in seconds for connecting to the MariaDB server (default: " +
@@ -489,7 +514,7 @@ void MrsdSetup::parse_server_uri(const std::string &server_uri) {
         target_uri_.host + "'");
   }
   if (target_uri_.username.empty()) target_uri_.username = "root";
-  if (target_uri_.port == 0) target_uri_.port = 3306;
+  if (target_uri_.port == 0) target_uri_.port = collector::kDefaultServerPort;
 }
 
 std::map<std::string, std::string> MrsdSetup::get_config_cmdln_options()
@@ -590,13 +615,15 @@ std::string MrsdSetup::mysql_destination() const {
          std::to_string(target_uri_.port);
 }
 
-void MrsdSetup::connect() {
-  if (target_uri_.password.empty()) {
-    target_uri_.password = mysqlrouter::prompt_password(
-        "Please enter the MariaDB password for " + target_uri_.username);
-  }
+std::string MrsdSetup::mysql_destinations() const {
+  auto result = mysql_destination();
+  for (const auto &node : failover_nodes_) result += "," + node.str();
+  return result;
+}
 
-  mysql_ = std::make_unique<MySQLSession>();
+std::unique_ptr<MySQLSession> MrsdSetup::open_session(
+    const std::string &host, uint16_t port, const std::string &socket) {
+  auto session = std::make_unique<MySQLSession>();
 
   const auto ssl_option = [this](const std::string &name) {
     const auto it = ssl_options_.find(name);
@@ -604,22 +631,60 @@ void MrsdSetup::connect() {
   };
   const std::string ssl_mode = ssl_option("ssl_mode");
 
+  session->set_ssl_options(
+      MySQLSession::parse_ssl_mode(
+          ssl_mode.empty() ? MySQLSession::kSslModePreferred : ssl_mode),
+      ssl_option("tls_version"), ssl_option("ssl_cipher"), ssl_option("ssl_ca"),
+      ssl_option("ssl_capath"), ssl_option("ssl_crl"),
+      ssl_option("ssl_crlpath"));
+  session->connect(host, port, target_uri_.username, target_uri_.password,
+                   socket, "", connect_timeout_, read_timeout_);
+  return session;
+}
+
+void MrsdSetup::connect() {
+  if (target_uri_.password.empty()) {
+    target_uri_.password = mysqlrouter::prompt_password(
+        "Please enter the MariaDB password for " + target_uri_.username);
+  }
+
   try {
-    mysql_->set_ssl_options(
-        MySQLSession::parse_ssl_mode(
-            ssl_mode.empty() ? MySQLSession::kSslModePreferred : ssl_mode),
-        ssl_option("tls_version"), ssl_option("ssl_cipher"),
-        ssl_option("ssl_ca"), ssl_option("ssl_capath"), ssl_option("ssl_crl"),
-        ssl_option("ssl_crlpath"));
-    mysql_->connect(target_uri_.host, target_uri_.port, target_uri_.username,
-                    target_uri_.password, socket_, "", connect_timeout_,
-                    read_timeout_);
+    mysql_ = open_session(target_uri_.host, target_uri_.port, socket_);
   } catch (const MySQLSession::Error &e) {
     throw std::runtime_error("Unable to connect to the MariaDB server at '" +
                              mysql_destination() + "': " + e.what());
   }
 
   accounts_cleaner_.set_session(mysql_.get());
+}
+
+void MrsdSetup::check_failover_nodes() {
+  // as the daemon will see the nodes: the same statement and the same rules
+  using collector::GaleraNodeStatus;
+  const auto refuse = [](const std::string &node, const std::string &why) {
+    return std::runtime_error("--failover-nodes: the node '" + node +
+                              "' can't be used: " + why);
+  };
+
+  const auto server = GaleraNodeStatus::query(mysql_.get());
+  if (const auto reason = server.unusable_reason(); !reason.empty())
+    throw refuse(mysql_destination(), reason);
+
+  for (const auto &node : failover_nodes_) {
+    GaleraNodeStatus status;
+    try {
+      status = GaleraNodeStatus::query(
+          open_session(node.hostname(), node.port(), "").get());
+    } catch (const MySQLSession::Error &e) {
+      throw refuse(node.str(), e.what());
+    }
+    if (const auto reason = status.unusable_reason(); !reason.empty())
+      throw refuse(node.str(), reason);
+    if (status.cluster_uuid != server.cluster_uuid) {
+      throw refuse(node.str(), "it is not in the Galera Cluster of '" +
+                                   mysql_destination() + "'");
+    }
+  }
 }
 
 void MrsdSetup::check_mrs_metadata() {
@@ -1101,7 +1166,11 @@ void MrsdSetup::write_config(const std::string &rest_daemon_id) {
       const std::map<std::string, std::string> no_overrides;
       mysql_harness::ConfigSectionPrinter section(os, no_overrides,
                                                   kConfigMrsSection);
-      section.add_line("read_write_destinations", mysql_destination());
+      section.add_line("read_write_destinations", mysql_destinations());
+      if (!failover_nodes_.empty()) {
+        section.add_line("read_only_destinations", mysql_destinations());
+        section.add_line("failover_mode", "galera");
+      }
       for (const auto &[option, value] : ssl_options_) {
         section.add_line(option, value);
       }
@@ -1239,6 +1308,11 @@ void MrsdSetup::run() {
               << Vt100::render(Vt100::Render::ForegroundDefault) << "\n\n";
 
   connect();
+
+  if (!failover_nodes_.empty()) {
+    out_stream_ << "- Checking the nodes of the Galera Cluster\n";
+    check_failover_nodes();
+  }
 
   out_stream_ << "- Checking the REST metadata\n";
   check_mrs_metadata();

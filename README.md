@@ -327,6 +327,7 @@ anything fails, what was created is removed again.
 | `--metadata-account`, `--data-account` | use these server accounts (passwords prompted for) instead of a generated one |
 | `--jwt-secret` | secret for signing JSON Web Tokens; the same for all instances of the same MRS metadata |
 | `--developer`, `--developer-debug-port` | also serve the services in development by this developer |
+| `--failover-nodes` | the other nodes of the server's Galera Cluster, `host[:port],...`; turns the [failover](#galera-cluster-failover) on |
 | `--socket` | connect through a Unix socket (URI host `localhost`); the deployment uses it too |
 | `--ssl-mode`, `--ssl-ca`, `--ssl-capath`, `--ssl-crl`, `--ssl-crlpath`, `--ssl-cipher`, `--tls-version` | TLS to the MariaDB server, for the setup and the deployment |
 | `--conf-set-option=<section>.<option>=<value>` | set or add an option of the generated configuration, e.g. `http_server.port=8080` |
@@ -413,6 +414,84 @@ the section directly.
 
 The optional `[rest_daemon]` plugin (MySQL Router: `rest_router`) serves the
 instance's status at `/api/20190715/daemon/status`.
+
+### Galera Cluster failover
+
+With `failover_mode=galera` restd follows the nodes of a MariaDB Galera
+Cluster and moves its own connections when one fails. Nothing is opened to the
+outside: this is not a router for other clients.
+
+```ini
+[mariadb_rest_service]
+read_write_destinations=db1:3306,db2:3306,db3:3306
+read_only_destinations=db1:3306,db2:3306,db3:3306
+failover_mode=galera
+```
+
+`mariadb-restd --setup admin@db1:3306 --failover-nodes db2:3306,db3:3306`
+writes this, after checking that the nodes are in the server's cluster.
+
+- **Writes** go to one node: the first usable one of
+  `read_write_destinations`, in that order, so that every instance with the
+  same list writes to the same node. When it fails the writes move to the
+  next one, usually within a second. When it returns they move back after
+  `failover_failback_delay`.
+- **Reads** go in turn to the usable nodes of `read_only_destinations`;
+  without that option, to the writer.
+- A node is usable when it answers, is in the primary component
+  (`wsrep_cluster_status`), is ready (`wsrep_ready`), is Synced or
+  Donor/Desynced and doesn't reject queries (`wsrep_reject_queries`). A node
+  with `read_only=ON` takes reads only. A desynced node takes reads only
+  when no synced one is left.
+- A request that was running on the failed node is answered `503 Service
+  Unavailable`; it is not repeated, as the node may have executed it. So is
+  every request while no node is usable (the cluster lost its quorum). A
+  write that lost against another transaction (deadlock, error 1213) is
+  answered `409 Conflict` and can be sent again.
+- A client sees its own writes: a read waits until its node has applied what
+  the cluster committed before it (`failover_sync_reads`, about a
+  millisecond).
+
+| Option | |
+|---|---|
+| `failover_mode` | `none` (default) or `galera` |
+| `failover_check_interval` | seconds between two checks of a node (default 1, fractions allowed) |
+| `failover_check_timeout` | seconds a node has to answer a check (default 2) |
+| `failover_failback_delay` | seconds a returning node must be usable before it takes the writes back (default 30) |
+| `failover_sync_reads` | `1` (default) or `0`: reads wait for the writes the cluster committed before them |
+| `failover_discover_nodes` | `0` (default) or `1`: also use the members of the cluster that aren't configured |
+
+Each change is logged once (`Failover: writes move from db1:3306 to
+db2:3306`, `Failover: node db1:3306 is not used: ...`). With the
+`[rest_daemon]` plugin configured and a `require_realm` set for it,
+`/api/20190715/daemon/failover` returns the writer and the state of every
+node to the users of that realm.
+
+With `failover_discover_nodes=1` restd also uses the members of the cluster
+that the configuration doesn't name, so that a node added to the cluster needs
+no change of the configuration. It reads the members from the usable nodes
+(`wsrep_incoming_addresses`) and checks them like the configured ones. They
+take reads (if `read_only_destinations` is set), and writes only while no
+configured node can; a member is dropped when it leaves the cluster. The
+members must advertise an address restd can reach (`wsrep_node_incoming_address`;
+a member that advertises port 0 is tried on the port of the node that lists
+it): one it can't reach, or a second address of a node it already knows, is
+named once in the log and not used. The list isn't stored: restd starts from
+the configured nodes, so name at least two.
+
+A node that is listed under two addresses, its name and its IP for example, is
+used once, under the first of them; the log and the status endpoint name the
+second. A second address stays in use for what the first isn't listed for: the
+name in the read-write list and the IP in the read-only one.
+
+While the cluster decides that a member has failed (`evs.suspect_timeout`,
+5 s by default) its other nodes answer neither writes nor, with
+`failover_sync_reads`, reads; a read that waits longer than its time limit is
+answered `504`.
+
+A request that is running on a node that stops answering without closing its
+connections (a frozen host, a network partition) waits for the read timeout
+(30 s) before it is answered 503.
 
 REST services, schemas and objects are defined in the REST metadata schema with
 the MariaDB shell's REST SQL (`CREATE REST SERVICE ...`) or its VS Code

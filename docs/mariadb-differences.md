@@ -51,6 +51,16 @@ entries are in `tests/mrs/disabled.def` and `tests/mrs/known_failures.def`.
   variable names are still read, with a deprecation warning. The optional
   status plugin is `[rest_daemon]` at `/api/20190715/daemon/status` (MRS:
   `[rest_router]`, `/router/status`).
+- **Failover** is restd's own, for a MariaDB Galera Cluster
+  (`failover_mode=galera`, README "Galera Cluster failover"): it follows the
+  nodes named in `read_write_destinations` / `read_only_destinations` and
+  moves its connections. MRS leaves this to MySQL Router's routing and
+  metadata cache plugins and an InnoDB Cluster, which restd doesn't have.
+  Seen by clients: `503` for a request on a failed node or without a usable
+  node, `409` for a deadlock or certification conflict (MRS: `500`), and with
+  failover on a lost statement is not run again on another node. The
+  pass-through connections of a signed-in user are connected again when they
+  are lost (MRS: dropped, until every request got `429`).
 - **Status counters** are written to `rest_daemon_status` as
   `mariadb_connections`, `mariadb_queries` and `active_mariadb_connections`;
   the counter names are `mariadbConnectionsCreated`, `mariadbQueries`, ...
