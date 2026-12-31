@@ -138,11 +138,14 @@ class HttpServerPluginConfig : public mysql_harness::BasePluginConfig {
 
   /**
    * restd: twice the I/O threads, and at least 8: a request handler mostly
-   * waits for the database.
+   * waits for the database. Never more than the option takes: with over 512
+   * I/O threads the default would otherwise be refused at startup.
    */
   static uint32_t default_request_threads() {
     const auto io_threads = IoComponent::get_instance().io_threads().size();
-    return static_cast<uint32_t>(std::max<size_t>(8, 2 * io_threads));
+    return static_cast<uint32_t>(
+        std::min<size_t>(http::server::kRequestThreadsUpperBound,
+                         std::max<size_t>(8, 2 * io_threads)));
   }
 
   std::string get_default_ciphers() const {

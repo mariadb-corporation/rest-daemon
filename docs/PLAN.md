@@ -1006,7 +1006,15 @@ stream of an HTTP/2 connection, not the connection.
   bounds the requests of a connection that are with their handlers: a client
   that resets its streams at once gets 503 beyond it.
 - **A request refused on an HTTP/2 connection** (body too large, bad headers,
-  unknown method) loses its stream, not the connection.
+  unknown method) loses its stream, not the connection. So does one whose
+  response can't be written (the stream is reset), and one whose handler
+  throws (500), with or without request threads.
+- **Memory:** the request bodies of one HTTP/2 connection together stay under
+  four times `max_request_body_size` (`kHttp2RequestBodyBudgetFactor`), 503
+  beyond it. Without it a connection could hold one full body per stream
+  before any handler or authentication ran.
+- **The host of a request** stays the header `:authority` for both versions,
+  as libcno hands it on and as the request router and OAuth2 read it.
 - **libcno, changed:** a WINDOW_UPDATE or RST_STREAM for a stream that has
   ended is ignored, as RFC 9113 5.1 says; libcno closed the connection with a
   protocol error unless the stream was one of the last ten it had reset.
@@ -1030,7 +1038,13 @@ stream of an HTTP/2 connection, not the connection.
   checked for an HTTP/2 connection.
 - A handler that runs can't be stopped when its client goes; its response is
   dropped.
-- GOAWAY at shutdown: the connections are closed.
+- GOAWAY at shutdown: an HTTP/2 connection is closed at once, and a request
+  that is being handled loses its response (HTTP/1.1 still gets it). Needs
+  GOAWAY and a close once the open streams are answered.
+- Response bodies a slow HTTP/2 client doesn't take are kept per stream, up
+  to `max_response_body_size` each, without a limit for the connection.
+- All handlers go to the request threads, also the ones that never wait
+  (static files): that costs the quarter measured above.
 - Linux and Windows builds were only run by CI.
 
 ## Open point: ids and names shared with the shell and plugins (review later)

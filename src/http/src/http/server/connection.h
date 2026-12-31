@@ -56,6 +56,10 @@ namespace http {
 namespace server {
 
 constexpr uint32_t kDefaultHttp2MaxConcurrentStreams{100};
+// The request bodies one HTTP/2 connection may have in memory at a time, in
+// units of the limit for one request body. Each stream has a body of its
+// own, and without it a connection could hold as many as it has streams.
+constexpr uint64_t kHttp2RequestBodyBudgetFactor{4};
 
 namespace impl {
 
@@ -107,8 +111,10 @@ struct ConnectionLink {
   // set before the first request
   std::string peer_address;
   uint16_t peer_port{0};
-  // requests whose handler has not returned yet
+  // requests that went to a handler's thread and are not answered yet
   std::atomic<uint32_t> requests_in_flight{0};
+  // the request bodies of the requests that still exist, in bytes
+  std::atomic<uint64_t> request_body_bytes{0};
 };
 
 template <typename Socket>
@@ -267,11 +273,16 @@ class ServerConnection : public http::base::Connection<Socket> {
           request(this, session_id, method, path, std::move(headers)),
           max_request_body_size(max_body_size) {}
 
+    ~SessionData() override { link->request_body_bytes -= input_body_size; }
+
     bool send(const uint32_t *stream_id_ptr, const int status_code,
               const std::string &method, const std::string &path,
               const http::base::Headers &headers,
               const http::base::IOBuffer &data) override {
       replied = true;
+      // The client can only send its next request after this answer, so the
+      // request stops counting now and not when the handler has returned.
+      leave_flight();
       if (!stream_id_ptr) return false;
 
       // The connection stays as long as the link is locked.
@@ -314,6 +325,15 @@ class ServerConnection : public http::base::Connection<Socket> {
 
     uint32_t stream_id() { return request.get_data().stream_id_; }
 
+    void enter_flight() {
+      in_flight = true;
+      ++link->requests_in_flight;
+    }
+    // at the answer, or when the handler is done without one
+    void leave_flight() {
+      if (in_flight.exchange(false)) --link->requests_in_flight;
+    }
+
     std::shared_ptr<ConnectionLink> link;
     ServerRequest request;
     uint64_t max_request_body_size;
@@ -329,6 +349,8 @@ class ServerConnection : public http::base::Connection<Socket> {
     // the stream ended or the connection is gone: nobody waits for the reply
     std::atomic<bool> cancelled{false};
     std::atomic<bool> replied{false};
+    // counted in the link's requests_in_flight
+    std::atomic<bool> in_flight{false};
   };
 
   struct Response {
@@ -440,13 +462,13 @@ class ServerConnection : public http::base::Connection<Socket> {
     const bool only_header = body.empty();
     if (!Parent::write_head(stream_id, status_code, status_text, k_no_path,
                             headers, only_header)) {
-      return false;
+      return write_failed(stream_id);
     }
     if (only_header) return true;
 
     const int written =
         cno_write_data(&this->cno_, stream_id, body.data(), body.size(), true);
-    if (written < 0) return false;
+    if (written < 0) return write_failed(stream_id);
     if (static_cast<size_t>(written) == body.size()) return true;
 
     // HTTP/2: the client takes the rest when it opens its window
@@ -466,6 +488,19 @@ class ServerConnection : public http::base::Connection<Socket> {
     return true;
   }
 
+  /**
+   * A response, or the rest of one, could not be written (a header value
+   * libcno refuses, for example). An HTTP/2 client would wait for it as long
+   * as the connection lasts, with the stream counting against its limit: end
+   * the stream. Nothing happens if the stream is gone already.
+   */
+  bool write_failed(const uint32_t stream_id) {
+    if (is_http2()) {
+      cno_write_reset(&this->cno_, stream_id, CNO_RST_INTERNAL_ERROR);
+    }
+    return false;
+  }
+
   void write_unsent(const std::shared_ptr<SessionData> &session) {
     if (session->unsent.empty()) return;
 
@@ -477,10 +512,11 @@ class ServerConnection : public http::base::Connection<Socket> {
     const auto size = body.size() - offset;
     const int written = cno_write_data(&this->cno_, session->stream_id(),
                                        body.data() + offset, size, true);
-    if (written < 0 || static_cast<size_t>(written) == size ||
-        session->cancelled) {
+    if (written < 0) {
+      write_failed(session->stream_id());
       return;
     }
+    if (static_cast<size_t>(written) == size || session->cancelled) return;
     session->unsent.swap(body);
     session->unsent_offset = offset + written;
     ++sessions_with_unsent_;
@@ -588,6 +624,17 @@ class ServerConnection : public http::base::Connection<Socket> {
       return refused();
     }
 
+    // HTTP/2: all the streams of the connection together
+    if (is_http2() &&
+        body_size_exceeds_limit(
+            kHttp2RequestBodyBudgetFactor * session->max_request_body_size,
+            link_->request_body_bytes.load(), size)) {
+      session->payload_limit_exceeded = true;
+      session->request.send_error(base::status_code::ServiceUnavailable);
+      return refused();
+    }
+
+    link_->request_body_bytes += size;
     session->input_body_size += size;
     session->request.get_data().input_body_.get().append(data, size);
     return 0;
@@ -621,30 +668,25 @@ class ServerConnection : public http::base::Connection<Socket> {
 
     auto *executor = connection_handler_->request_executor();
     if (!executor) {
-      // An exception ends the connection (cno/callback_init.cc).
-      run_request(session, request_handler_);
+      if (is_http2()) {
+        run_request_or_fail(session, request_handler_);
+      } else {
+        // An exception ends the connection (cno/callback_init.cc).
+        run_request(session, request_handler_);
+      }
       return;
     }
 
-    ++session->link->requests_in_flight;
+    session->enter_flight();
     const bool accepted =
         executor->execute([session, handler = request_handler_]() {
-          try {
-            run_request(session, handler);
-          } catch (...) {
-            if (!session->replied) {
-              try {
-                session->request.send_error(base::status_code::InternalError);
-              } catch (...) {
-              }
-            }
-          }
-          --session->link->requests_in_flight;
+          run_request_or_fail(session, handler);
+          session->leave_flight();
         });
     if (!accepted) {
       // The server is going down; without an answer an HTTP/1 connection
       // would wait for one.
-      --session->link->requests_in_flight;
+      session->leave_flight();
       session->request.send_error(base::status_code::ServiceUnavailable);
     }
   }
@@ -674,6 +716,24 @@ class ServerConnection : public http::base::Connection<Socket> {
     // Without a response an HTTP/1 connection would wait for ever.
     if (!session->replied) {
       session->request.send_error(base::status_code::InternalError);
+    }
+  }
+
+  /**
+   * run_request(), with a handler's exception as the answer 500 of its
+   * request: the other requests of the connection have nothing to do with
+   * it.
+   */
+  static void run_request_or_fail(const std::shared_ptr<SessionData> &session,
+                                  RequestHandlerInterface *handler) {
+    try {
+      run_request(session, handler);
+    } catch (...) {
+      if (session->replied) return;
+      try {
+        session->request.send_error(base::status_code::InternalError);
+      } catch (...) {
+      }
     }
   }
 
@@ -710,21 +770,13 @@ class ServerConnection : public http::base::Connection<Socket> {
     // header list, so use parser-provided presence flags for conflict checks.
     body_headers.has_transfer_encoding = msg->has_transfer_encoding != 0;
     body_headers.has_content_length = msg->has_content_length != 0;
-    std::string authority;
+    // The request's host is the header ":authority" for both HTTP versions:
+    // libcno hands on the Host header of an HTTP/1 request under that name.
     for (const auto &header : sequence) {
       auto header_name = cno::to_string(header.name);
       auto header_value = cno::to_string(header.value);
-      // HTTP/2: what libcno leaves of the pseudo-headers. ":authority" is
-      // the Host header of the request; ":scheme" says nothing new.
-      if (!header_name.empty() && header_name[0] == ':') {
-        if (header_name == ":authority") authority = std::move(header_value);
-        continue;
-      }
       update_body_related_header(header_name, header_value, body_headers);
       input_headers.add(std::move(header_name), std::move(header_value));
-    }
-    if (!authority.empty() && !input_headers.find("Host")) {
-      input_headers.add("Host", std::move(authority));
     }
     if (body_headers.has_transfer_encoding && body_headers.has_content_length) {
       connection_handler_->log_invalid_request_body_headers_rejection(

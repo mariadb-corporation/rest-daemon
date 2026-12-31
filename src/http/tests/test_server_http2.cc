@@ -190,7 +190,7 @@ class Callbacks : public Connection::ConnectionStatusCallbacks {
     // libcno's own words, as long as the error is its last one
     io_error_text = ec.message() + ": " + cno_error()->text;
   }
-  uint64_t max_request_body_size() const override { return 1 << 20; }
+  uint64_t max_request_body_size() const override { return max_body; }
   uint64_t max_response_body_size() const override { return 1 << 22; }
   void log_max_request_body_size_rejection(uint64_t,
                                            std::optional<uint64_t>) override {}
@@ -203,6 +203,7 @@ class Callbacks : public Connection::ConnectionStatusCallbacks {
   }
 
   bool http2{true};
+  uint64_t max_body{1 << 20};
   uint32_t max_streams{100};
   http::server::RequestExecutor *executor{nullptr};
   bool closed{false};
@@ -216,7 +217,7 @@ class EchoHandler : public http::server::RequestHandlerInterface {
   void route(http::base::Request &request) override {
     const auto path = request.get_uri().get_path();
     paths.push_back(path);
-    if (const auto *host = request.get_input_headers().find("Host")) {
+    if (const auto *host = request.get_input_headers().find(":authority")) {
       hosts.push_back(*host);
     }
     if (path == "/silent") return;
@@ -370,7 +371,8 @@ TEST_F(Http2ServerConnection, a_request_is_answered) {
   EXPECT_FALSE(callbacks.closed);
 }
 
-TEST_F(Http2ServerConnection, the_authority_is_the_host) {
+// where the request router looks for the host of a request
+TEST_F(Http2ServerConnection, the_host_is_the_authority) {
   start();
   client.request("GET", "/a");
   exchange();
@@ -440,6 +442,46 @@ TEST_F(Http2ServerConnection, a_later_request_is_answered_first) {
   EXPECT_TRUE(client.replies[slow].complete);
   EXPECT_EQ(client.replies[slow].body, "/slow|");
   EXPECT_EQ(client.completed, (std::vector<uint32_t>{fast, slow}));
+}
+
+TEST_F(Http2ServerConnection, a_handler_that_throws_inline_answers_500) {
+  start();  // no executor: the handlers run in libcno's callback
+  const auto failed = client.request("GET", "/throw");
+  const auto fine = client.request("GET", "/a");
+  exchange();
+
+  EXPECT_EQ(client.replies[failed].status, 500);
+  EXPECT_EQ(client.replies[fine].body, "/a|");
+  EXPECT_FALSE(callbacks.closed);
+}
+
+// Each stream has a request body of its own; together they have a limit.
+TEST_F(Http2ServerConnection, the_request_bodies_of_a_connection_are_limited) {
+  callbacks.executor = &executor;
+  callbacks.max_body = 10000;
+  start();
+  const std::string body(9000, 'q');
+  std::vector<uint32_t> held;
+  for (int i = 0; i < 4; ++i) held.push_back(client.request("POST", "/", body));
+  exchange();
+  ASSERT_EQ(executor.tasks.size(), 4u);  // 36000 bytes wait for a handler
+
+  const auto over = client.request("POST", "/over", body);
+  exchange();
+  EXPECT_EQ(executor.tasks.size(), 4u);
+  EXPECT_EQ(client.replies[over].status, 503);
+  EXPECT_FALSE(callbacks.closed);
+
+  while (!executor.tasks.empty()) executor.run(0);
+  exchange();
+  for (const auto id : held) EXPECT_EQ(client.replies[id].status, 200);
+
+  const auto later = client.request("POST", "/later", body);
+  exchange();
+  ASSERT_EQ(executor.tasks.size(), 1u);
+  executor.run(0);
+  exchange();
+  EXPECT_EQ(client.replies[later].body, "/later|" + body);
 }
 
 TEST_F(Http2ServerConnection, a_request_nobody_can_run_answers_503) {
@@ -607,6 +649,8 @@ TEST_F(Http1HeldHandlers, the_response_comes_when_the_handler_is_done) {
   EXPECT_EQ(io.output.substr(0, 15), "HTTP/1.1 200 Ok");
   EXPECT_NE(io.output.find("/a|"), std::string::npos);
   EXPECT_FALSE(callbacks.closed);
+  // the Host header, where the request router looks for it
+  EXPECT_EQ(handler.hosts, (std::vector<std::string>{"h"}));
 
   // and the connection reads on
   io.output.clear();

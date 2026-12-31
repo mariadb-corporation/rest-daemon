@@ -417,6 +417,14 @@ At most `request_threads` requests are handled at a time; more wait their
 turn. Each needs a database connection, and restd keeps that many (plus
 three) open per kind by default.
 
+The request bodies of one HTTP/2 connection share a limit of four times
+`max_request_body_size`: a request whose body would go over it while others
+are still being received or handled gets `503` and can be sent again.
+
+When restd is stopped, an HTTP/1.1 request that is being handled still gets
+its response. An HTTP/2 connection is closed at once: a client can't tell
+whether such a request was carried out.
+
 ### The `[mariadb_rest_service]` section
 
 | Option | |
