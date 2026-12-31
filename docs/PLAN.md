@@ -680,3 +680,9 @@ mrsd/
   `[mysql_rest_service]` and its `mysql_*` keys to be renamed (R2); package vendor/contact
   as the shell's; no "Router" term in anything user-visible, internals untouched; changes
   touching the shell or the plugins in sync with those repositories. R1 done.
+- 2026-12-30: every release package carries a CycloneDX 1.6 SBOM (`docs/sbom.cdx.json`,
+  `WITH_SBOM`), published beside it as `<package>.cdx.json` and listed in `SHA256SUMS`,
+  as MariaDB Shell's packages do; `tools/release/sbom.py` is a cut-down copy of the
+  shell's `scripts/sbom.py`, not shared with it. The MySQL Router fork base is the root
+  component's pedigree without a CPE: no upstream sync, so Router advisories are checked
+  one by one rather than all reported against the daemon.

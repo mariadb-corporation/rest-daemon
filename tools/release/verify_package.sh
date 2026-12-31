@@ -190,6 +190,36 @@ for p in caching_sha2_password client_ed25519; do
 done
 
 # ---------------------------------------------------------------------------
+section "SBOM"
+# ---------------------------------------------------------------------------
+# The CycloneDX SBOM the package carries (cmake/sbom.cmake), checked against
+# the package itself by tools/release/sbom.py: every native file in it
+# belongs to a component, and every file the SBOM names is there. A library
+# added to the package without the SBOM knowing fails here. The release
+# publishes this same file.
+#
+# The runner's Python runs the check. "python3" is tried with a real run,
+# because on Windows it can be the Store's placeholder, which only prints a
+# message.
+SBOM_PY=""
+for cand in python3 python; do
+  if "$cand" -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
+    SBOM_PY="$cand"; break
+  fi
+done
+sbom_path() {
+  if [ "$WINDOWS" = 1 ]; then cygpath -w "$1"; else printf '%s' "$1"; fi
+}
+if [ -z "$SBOM_PY" ]; then
+  fail "SBOM matches the package" "no Python 3.9+ on this machine to run tools/release/sbom.py"
+elif SBOM_OUT=$("$SBOM_PY" "$(sbom_path "$SCRIPT_DIR/sbom.py")" check "$(sbom_path "$ROOT")" \
+                  ${EXPECT_VERSION:+--expect-version "$EXPECT_VERSION"} 2>&1); then
+  pass "SBOM matches the package (docs/sbom.cdx.json)"
+else
+  fail "SBOM matches the package" "$SBOM_OUT"
+fi
+
+# ---------------------------------------------------------------------------
 section "Startup"
 # ---------------------------------------------------------------------------
 if run "$RESTD" --version; then

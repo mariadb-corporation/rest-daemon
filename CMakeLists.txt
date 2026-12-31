@@ -245,3 +245,7 @@ INSTALL(CODE "
 
 
 INCLUDE(cmake/packaging.cmake)
+
+# The SBOM of the package (WITH_SBOM): the last install rule, after the
+# bundled runtime libraries above and packaging.cmake's VC++ runtime DLLs.
+INCLUDE(cmake/sbom.cmake)
