@@ -48,8 +48,8 @@ ReplicationSelector::ReplicationSelector(const std::vector<Node> &read_write,
                                          const std::vector<Node> &read_only,
                                          Clock::duration max_lag,
                                          Clock::duration promotion_wait)
-    : max_lag_{max_lag},
-      promotion_wait_{promotion_wait},
+    : FailoverSelector{promotion_wait},
+      max_lag_{max_lag},
       snapshot_{new_snapshot()} {
   const auto entry_of = [this](const Node &node) -> Entry & {
     if (auto *entry = find(node)) return *entry;
@@ -235,8 +235,7 @@ void ReplicationSelector::update_writer(Clock::time_point now, bool complete) {
     if (!writer.is_primary() || has_rival) {
       // It answers and takes no writes any more: a promotion has begun,
       // the new primary comes in a moment.
-      if (!has_rival && writer.status->reachable)
-        promotion_until_ = now + promotion_wait_;
+      if (!has_rival && writer.status->reachable) writer_stepped_down(now);
       writer_.reset();
       writer_positions_.clear();
     }
@@ -246,7 +245,6 @@ void ReplicationSelector::update_writer(Clock::time_point now, bool complete) {
   if (!writer_ && complete) {
     if (const auto *writer = choose_writer()) writer_ = writer->node;
   }
-  if (writer_) promotion_until_.reset();
   record_writer_position(now);
 }
 
@@ -271,7 +269,7 @@ void ReplicationSelector::choose(Clock::time_point now) {
                                    [](const Entry &e) { return e.polled; });
   update_writer(now, snapshot->complete);
   snapshot->writer = writer_;
-  snapshot->awaiting_writer = promotion_until_ && now < *promotion_until_;
+  snapshot->awaiting_writer = awaiting_writer(writer_.has_value(), now);
 
   std::vector<Node> replicating;
   std::vector<Node> answering;

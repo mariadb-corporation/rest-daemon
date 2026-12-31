@@ -150,13 +150,10 @@ class ReplicationSelector : public FailoverSelector {
 
   std::vector<Entry> entries_;
   const Clock::duration max_lag_;
-  const Clock::duration promotion_wait_;
   std::optional<Node> writer_;
   /// The writer's positions, oldest first: those of the last max_lag_ and
   /// one before. Empty without a writer or a limit.
   std::deque<Seen> writer_positions_;
-  /// until when a new writer is waited for: the writer was made read-only
-  std::optional<Clock::time_point> promotion_until_;
   std::shared_ptr<const Snapshot> snapshot_;
 };
 

@@ -198,11 +198,31 @@ class FailoverSelector {
   virtual std::vector<Node> take_rechecks() { return {}; }
 
  protected:
+  /// writer_wait: for how long after the writer stepped down the snapshot
+  /// says that another one is about to come (awaiting_writer)
+  explicit FailoverSelector(Clock::duration writer_wait = {})
+      : writer_wait_{writer_wait} {}
+
+  /// The writer is in service and takes no writes any more: who moves the
+  /// writes made it read-only, the new writer comes in a moment.
+  void writer_stepped_down(Clock::time_point now) {
+    awaiting_until_ = now + writer_wait_;
+  }
+  /// Whether a new writer is still waited for, for the snapshot.
+  bool awaiting_writer(bool has_writer, Clock::time_point now) {
+    if (has_writer) awaiting_until_.reset();
+    return awaiting_until_ && now < *awaiting_until_;
+  }
+
   /// Says in the log that the writes go elsewhere, or nowhere, or that the
   /// requests wait for where they will go: from `previous` to `next`, of
   /// which the writer and what is said about it are needed.
   static void log_writer_change(const FailoverSnapshot &previous,
                                 const FailoverSnapshot &next);
+
+ private:
+  const Clock::duration writer_wait_;
+  std::optional<Clock::time_point> awaiting_until_;
 };
 
 }  // namespace collector

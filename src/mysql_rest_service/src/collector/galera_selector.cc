@@ -34,8 +34,8 @@ GaleraSelector::GaleraSelector(const std::vector<Node> &read_write,
                                Clock::duration failback_delay,
                                bool discover_nodes,
                                Clock::duration writer_switch_wait)
-    : failback_delay_{failback_delay},
-      writer_switch_wait_{writer_switch_wait},
+    : FailoverSelector{writer_switch_wait},
+      failback_delay_{failback_delay},
       discover_nodes_{discover_nodes},
       has_readers_{!read_only.empty()} {
   const auto entry_of = [this](const Node &node) -> Entry & {
@@ -180,7 +180,7 @@ std::string GaleraSelector::cluster_uuid() const {
 
 std::optional<size_t> GaleraSelector::choose_writer(
     Clock::time_point now) const {
-  const auto current = writer_ ? index_of(*writer_) : std::nullopt;
+  const auto current = writer_index();
   if (current && entries_[*current].writable_since) {
     // the writer is fine: only a node before it that has been back for long
     // enough takes over, so that a flapping node doesn't move the writes
@@ -284,16 +284,14 @@ void GaleraSelector::choose(Clock::time_point now, const Node &polled) {
   const auto writer = choose_writer(now);
   if (writer) {
     snapshot->writer = entries_[*writer].node;
-    writer_switch_until_.reset();
-  } else if (const auto old = writer_ ? index_of(*writer_) : std::nullopt;
+  } else if (const auto old = writer_index();
              old && entries_[*old].reason.empty()) {
-    // The writer is in service and takes no writes any more: it was made
-    // read-only, as who moves the writes of a cluster with one writable
-    // node does first. The new writer comes in a moment.
-    writer_switch_until_ = now + writer_switch_wait_;
+    // The writer is usable and no node takes writes: it was made read-only,
+    // as who moves the writes of a cluster with one writable node does
+    // first.
+    writer_stepped_down(now);
   }
-  snapshot->awaiting_writer =
-      writer_switch_until_ && now < *writer_switch_until_;
+  snapshot->awaiting_writer = awaiting_writer(writer.has_value(), now);
   log_writer_change(*snapshot_, *snapshot);
   writer_ = snapshot->writer;
 

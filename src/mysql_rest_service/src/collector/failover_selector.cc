@@ -18,7 +18,6 @@
 #include "collector/failover_selector.h"
 
 #include <algorithm>
-#include <string_view>
 
 #ifdef RAPIDJSON_NO_SIZETYPEDEFINE
 #include "my_rapidjson_size_t.h"
@@ -49,9 +48,8 @@ void FailoverSelector::log_writer_change(const FailoverSnapshot &previous,
     // while the new writer is waited for
     if (previous.writer)
       log_system(
-          "Failover: %s takes no writes any more, waiting for the new %s",
-          previous.writer->str().c_str(),
-          std::string_view{next.mode} == "galera" ? "writer" : "primary");
+          "Failover: %s takes no writes any more, waiting for the new writer",
+          previous.writer->str().c_str());
     return;
   }
   // once: when the writer is lost, when the first round of polls found

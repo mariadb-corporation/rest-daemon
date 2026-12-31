@@ -887,6 +887,13 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
     the node, nothing lost; three switches with gaps of 20 ms, 3.2 s and 17 ms:
     3 writes answered 503, each a COMMIT the old writer refused (not run again:
     the request had changed rows), nothing lost.
+  - Simplify: the wait (how long, until when, over once there is a writer)
+    is the selector base's, for both modes; each mode keeps only its rule for
+    when the writer stepped down. One wording in the log for both: "waiting
+    for the new writer".
+  - Not taken (both modes): a waiting request sees the new writer at that
+    node's next poll, up to one check interval later; polling the write nodes
+    faster while a writer is awaited would shorten that.
   - Not taken: running a request again whose COMMIT was refused with 1290. The
     server rolls the transaction back, but a table without transactions in the
     same request would keep its rows.

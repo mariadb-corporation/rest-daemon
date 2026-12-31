@@ -121,14 +121,15 @@ class GaleraSelector : public FailoverSelector {
   const Entry *alias_of(const Entry &entry) const;
   /// where the node is in entries_
   std::optional<size_t> index_of(const Node &node) const;
+  /// where the writer is in entries_; none without a writer
+  std::optional<size_t> writer_index() const {
+    return writer_ ? index_of(*writer_) : std::nullopt;
+  }
   std::optional<size_t> choose_writer(Clock::time_point now) const;
   void log_node_change(Entry *entry);
 
   std::vector<Entry> entries_;
   Clock::duration failback_delay_;
-  const Clock::duration writer_switch_wait_;
-  /// until when a new writer is waited for: the writer was made read-only
-  std::optional<Clock::time_point> writer_switch_until_;
   const bool discover_nodes_;
   /// the configuration has nodes for reads
   bool has_readers_{false};

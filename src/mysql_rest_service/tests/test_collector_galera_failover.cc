@@ -296,7 +296,6 @@ TEST_F(GaleraSelectorTest, a_read_only_node_takes_reads_but_no_writes) {
   EXPECT_THAT(readers(), ElementsAre(kNode1, kNode2, kNode3));
 }
 
-// a node of another cluster (a wrong address, a restored copy) is refused
 // A cluster that is run with one writable node: the others are read-only,
 // and who moves the writes makes the old writer read-only first.
 class GaleraWriterSwitchTest : public Test {
@@ -353,6 +352,7 @@ TEST_F(GaleraSelectorTest, a_writer_made_read_only_gives_way_at_once) {
   EXPECT_FALSE(sut_.snapshot()->awaiting_writer);
 }
 
+// a node of another cluster (a wrong address, a restored copy) is refused
 TEST_F(GaleraSelectorTest, the_node_of_another_cluster_is_refused) {
   poll(0, synced("cluster-b"));
   poll(1, synced("cluster-a"));
