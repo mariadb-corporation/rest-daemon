@@ -28,6 +28,9 @@
 #   restd.sh log      print its log
 #
 # MRSD_BUILD: the build tree to take the daemon from (default: ../../build).
+# The deployment names no plugin folder: the daemon of a build tree takes the
+# plugins of its own tree, so a deployment can be started with another build
+# (a sanitizer build) than the one that ran "setup".
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -56,7 +59,6 @@ case "${1:-}" in
       "$BIN/mariadb-restd" --setup "root@127.0.0.1:1331$n" -d "$DEPLOY" \
         ${failover:+--failover-nodes "$readers"} \
         --jwt-secret "$(openssl rand -hex 16)" \
-        --conf-set-option=DEFAULT.plugin_folder="$BUILD/plugin_output_directory" \
         --conf-set-option=http_server.port=$HTTP_PORT \
         --conf-set-option=http_server.ssl=0 \
         --conf-set-option=logger.level=debug
@@ -65,14 +67,11 @@ case "${1:-}" in
     [ -n "$failover" ] || echo "$readers" > "$DEPLOY/readers"
     ;;
   start)
-    # the plugins of the same build: the deployment names the ones of the
-    # build that ran "setup", and a sanitizer build with plugins of another
-    # build reports errors that are none
-    options=(--DEFAULT.plugin_folder="$BUILD/plugin_output_directory")
+    options=()
     if [ -f "$DEPLOY/readers" ]; then
-      options+=(--mariadb_rest_service.read_only_destinations="$(cat "$DEPLOY/readers")")
+      options=(--mariadb_rest_service.read_only_destinations="$(cat "$DEPLOY/readers")")
     fi
-    "$BIN/mariadb-restd" -c "$DEPLOY/mariadb-restd.conf" "${options[@]}" \
+    "$BIN/mariadb-restd" -c "$DEPLOY/mariadb-restd.conf" ${options[@]+"${options[@]}"} \
       "${@:2}" \
       > "$DEPLOY/stdout.log" 2>&1 &
     echo $! > "$DEPLOY/pid"
