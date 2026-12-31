@@ -28,6 +28,8 @@
 #ifndef ROUTER_TESTS_HTTP_CLIENT_HTTPCLIENT_REQUEST_H_
 #define ROUTER_TESTS_HTTP_CLIENT_HTTPCLIENT_REQUEST_H_
 
+#include <algorithm>
+#include <cctype>
 #include <memory>
 #include <optional>
 #include <string>
@@ -46,8 +48,15 @@ using Headers = std::vector<std::pair<std::string, std::string>>;
 
 inline std::optional<std::string> try_find_in_headers(const Headers &h,
                                                       const std::string &key) {
+  // Header names are the same in any case; HTTP/2 has them in lower case.
+  const auto same_name = [&key](const std::string &name) {
+    return std::equal(name.begin(), name.end(), key.begin(), key.end(),
+                      [](unsigned char l, unsigned char r) {
+                        return std::tolower(l) == std::tolower(r);
+                      });
+  };
   for (const auto &[k, v] : h) {
-    if (k == key) {
+    if (same_name(k)) {
       return v;
     }
   }
