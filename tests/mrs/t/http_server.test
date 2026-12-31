@@ -14,7 +14,7 @@
 --echo ## I. Handling of HTTP2
 --echo #
 --echo # 1. verify that given resources are available over HTTP/1.1
---echo # 2. verify that connection is rejected when client tries to speak HTTP/2.0 at connection start
+--echo # 2. verify that the resource is served over HTTP/2.0 when the client speaks it at connection start
 --echo # 3. verify that connection protocol switch is ignored and connection is handled as HTTP/1.1
 --echo #
 --source ../include/mrs/start_object_definition.inc
@@ -46,7 +46,6 @@
 --echo # I.2
 --let $mrs_client_arg_path='/svc/basic/t1/1?f=id'
 --let $mrs_client_arg_protocol=http2
---let $mrs_client_arg_expected_fatal_error=eof
 --source ../include/mrs/mrs_client.inc
 
 --echo

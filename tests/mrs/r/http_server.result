@@ -6,7 +6,7 @@
 ## I. Handling of HTTP2
 #
 # 1. verify that given resources are available over HTTP/1.1
-# 2. verify that connection is rejected when client tries to speak HTTP/2.0 at connection start
+# 2. verify that the resource is served over HTTP/2.0 when the client speaks it at connection start
 # 3. verify that connection protocol switch is ignored and connection is handled as HTTP/1.1
 #
 # Registred SERVICE at path: /svc
@@ -32,8 +32,20 @@ OK
 
 #
 # I.2
-ERROR: eof
-
+GET /svc/basic/t1/1?f=id
+{
+    "id": 1,
+    "links": [
+        {
+            "rel": "self",
+            "href": "/svc/basic/t1/1"
+        }
+    ],
+    "_metadata": {
+        "etag": "E12CDFE3D52179F0E2097486EB6908A4A937EC0860024CCD3148F93320361204"
+    }
+}
+OK
 
 #
 # I.3
