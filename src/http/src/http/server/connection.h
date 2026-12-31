@@ -60,6 +60,9 @@ constexpr uint32_t kDefaultHttp2MaxConcurrentStreams{100};
 // units of the limit for one request body. Each stream has a body of its
 // own, and without it a connection could hold as many as it has streams.
 constexpr uint64_t kHttp2RequestBodyBudgetFactor{4};
+// The same for the response bodies a client of an HTTP/2 connection has not
+// taken yet, in units of the limit for one response body.
+constexpr uint64_t kHttp2ResponseBodyBudgetFactor{4};
 
 namespace impl {
 
@@ -181,6 +184,35 @@ class ServerConnection : public http::base::Connection<Socket> {
       link_->connection = nullptr;
     }
     for (auto &entry : sessions_) entry.second->cancelled = true;
+  }
+
+  /**
+   * Stop the connection. An HTTP/1 connection closes after the response it
+   * owes. An HTTP/2 connection tells the client that no new request is
+   * taken (GOAWAY) and closes when the requests that are with their
+   * handlers are answered. A request that isn't complete yet is refused: its
+   * client knows that it was not carried out and may send it again.
+   *
+   * The server stops its connections more than once; a later call changes
+   * nothing.
+   */
+  void stop() override {
+    if (!is_http2()) {
+      Parent::stop();
+      return;
+    }
+    if (draining_) return;
+    draining_ = true;
+
+    std::vector<SessionId> incomplete;
+    for (const auto &entry : sessions_) {
+      if (!entry.second->dispatched) incomplete.push_back(entry.first);
+    }
+    for (const auto id : incomplete) {
+      cno_write_reset(&this->cno_, id, CNO_RST_REFUSED_STREAM);
+    }
+    cno_shutdown(&this->cno_);
+    close_if_drained();
   }
 
   static std::optional<uint64_t> parse_content_length(
@@ -324,6 +356,7 @@ class ServerConnection : public http::base::Connection<Socket> {
     void shutdown(bool) override {}
 
     uint32_t stream_id() { return request.get_data().stream_id_; }
+    size_t unsent_size() const { return unsent.size() - unsent_offset; }
 
     void enter_flight() {
       in_flight = true;
@@ -385,6 +418,26 @@ class ServerConnection : public http::base::Connection<Socket> {
   }
 
   bool is_http2() const { return CNO_HTTP2 == Parent::cno_.mode; }
+
+  /**
+   * After stop(): close once no stream is open any more. What is written
+   * and not sent yet still goes out: a cancel of the socket would take the
+   * send with it, so it waits until the output is empty.
+   */
+  void close_if_drained() {
+    if (!draining_ || !sessions_.empty()) return;
+
+    if (Parent::stop_running()) {
+      close_when_sent_ = true;
+    } else {
+      Parent::socket_.cancel();
+    }
+  }
+
+  void on_output_buffer_empty() override {
+    // ends the read that waits; the connection closes with it
+    if (close_when_sent_) Parent::socket_.cancel();
+  }
 
   /**
    * What a callback returns after it answered a request it refuses: an
@@ -459,6 +512,23 @@ class ServerConnection : public http::base::Connection<Socket> {
     if (close_connection && !is_http2()) Parent::keep_alive_ = false;
 
     static const std::string k_no_path;
+    // HTTP/2: every stream has a response of its own, and a client that
+    // doesn't read would otherwise have them all kept for it.
+    if (is_http2() && !body.empty()) {
+      const auto limit = kHttp2ResponseBodyBudgetFactor *
+                         connection_handler_->max_response_body_size();
+      const uint64_t kept = Parent::pending_output_size() + unsent_bytes_;
+      if (body_size_exceeds_limit(limit, kept, body.size())) {
+        connection_handler_->log_max_response_body_size_rejection(
+            limit, kept + body.size());
+        Headers headers_503;
+        headers_503.add("Content-Length", "0");
+        return write_response(
+            stream_id, base::status_code::ServiceUnavailable,
+            base::status_code::to_string(base::status_code::ServiceUnavailable),
+            headers_503, k_no_path, false);
+      }
+    }
     const bool only_header = body.empty();
     if (!Parent::write_head(stream_id, status_code, status_text, k_no_path,
                             headers, only_header)) {
@@ -484,7 +554,7 @@ class ServerConnection : public http::base::Connection<Socket> {
       session->unsent.assign(body, written, std::string::npos);
       session->unsent_offset = 0;
     }
-    ++sessions_with_unsent_;
+    unsent_bytes_ += session->unsent_size();
     return true;
   }
 
@@ -506,8 +576,8 @@ class ServerConnection : public http::base::Connection<Socket> {
 
     // Taken out while it is written: the write may end the stream.
     std::string body;
+    unsent_bytes_ -= session->unsent_size();
     body.swap(session->unsent);
-    --sessions_with_unsent_;
     const auto offset = session->unsent_offset;
     const auto size = body.size() - offset;
     const int written = cno_write_data(&this->cno_, session->stream_id(),
@@ -519,7 +589,7 @@ class ServerConnection : public http::base::Connection<Socket> {
     if (static_cast<size_t>(written) == size || session->cancelled) return;
     session->unsent.swap(body);
     session->unsent_offset = offset + written;
-    ++sessions_with_unsent_;
+    unsent_bytes_ += session->unsent_size();
   }
 
   int on_cno_flow_increase(const uint32_t id) override {
@@ -531,7 +601,7 @@ class ServerConnection : public http::base::Connection<Socket> {
       return 0;
     }
 
-    if (sessions_with_unsent_ == 0) return 0;
+    if (unsent_bytes_ == 0) return 0;
 
     // Writing the end of a response ends its stream and takes it out of
     // sessions_.
@@ -740,8 +810,9 @@ class ServerConnection : public http::base::Connection<Socket> {
   int on_cno_stream_end(const uint32_t id) override {
     if (auto it = sessions_.find(id); it != sessions_.end()) {
       it->second->cancelled = true;
-      if (!it->second->unsent.empty()) --sessions_with_unsent_;
+      unsent_bytes_ -= it->second->unsent_size();
       sessions_.erase(it);
+      close_if_drained();
     }
     return 0;
   }
@@ -838,8 +909,12 @@ class ServerConnection : public http::base::Connection<Socket> {
 
   bool first_request_{true};
   bool protocol_chosen_{false};
-  // HTTP/2: requests with a rest of their response in `unsent`
-  size_t sessions_with_unsent_{0};
+  // HTTP/2: what the requests have in `unsent` together, in bytes
+  size_t unsent_bytes_{0};
+  // HTTP/2: stop() was called, the connection closes with its last stream
+  bool draining_{false};
+  // HTTP/2: the last stream is gone, the connection closes after its output
+  bool close_when_sent_{false};
   // what the client sent before the HTTP version was known
   std::string early_input_;
   std::shared_ptr<ConnectionLink> link_{std::make_shared<ConnectionLink>()};

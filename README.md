@@ -420,10 +420,13 @@ three) open per kind by default.
 The request bodies of one HTTP/2 connection share a limit of four times
 `max_request_body_size`: a request whose body would go over it while others
 are still being received or handled gets `503` and can be sent again.
+The response bodies a client has not read yet share a limit of four times
+`max_response_body_size` in the same way.
 
-When restd is stopped, an HTTP/1.1 request that is being handled still gets
-its response. An HTTP/2 connection is closed at once: a client can't tell
-whether such a request was carried out.
+When restd is stopped, a request that is being handled still gets its
+response. An HTTP/2 client is told that no new request is taken (`GOAWAY`);
+a request it has not sent completely is refused (`REFUSED_STREAM`), so the
+client knows that it was not carried out.
 
 ### The `[mariadb_rest_service]` section
 

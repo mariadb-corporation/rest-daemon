@@ -197,10 +197,15 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
    * for a request handler has no read to cancel and would read again after
    * the response.
    */
-  void stop() {
+  virtual void stop() {
     stop_running();
     socket_.cancel();
   }
+
+  /**
+   * restd: what libcno wrote and the socket didn't take yet, in bytes.
+   */
+  size_t pending_output_size() const { return output_size_.load(); }
 
  protected:
   /**
@@ -410,6 +415,7 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
       std::unique_lock<std::mutex> lock(output_buffer_mutex_);
 
       if (!ec) {
+        output_size_ -= size;
         while (size) {
           auto &page = output_buffers_.front();
           auto size_on_page = std::min(page.size(), size);
@@ -523,6 +529,7 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
     {
       std::unique_lock<std::mutex> lock(output_buffer_mutex_);
       cno::BufferSequence<> buffers{buffer, count};
+      for (size_t i = 0; i < count; ++i) output_size_ += buffer[i].size;
 
       bool expected = false;
       if (impl::get_socket(&socket_)->is_open())
@@ -586,6 +593,8 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
   std::list<owned_buffer> output_buffers_;
 
   std::atomic<bool> output_pending_{false};
+  // restd: the bytes in output_buffers_
+  std::atomic<size_t> output_size_{0};
   std::atomic<bool> reading_pending_{false};
   std::atomic<bool> running_{true};
   std::atomic<bool> suspend_{false};

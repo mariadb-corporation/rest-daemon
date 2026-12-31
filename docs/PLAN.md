@@ -1013,6 +1013,15 @@ stream of an HTTP/2 connection, not the connection.
   four times `max_request_body_size` (`kHttp2RequestBodyBudgetFactor`), 503
   beyond it. Without it a connection could hold one full body per stream
   before any handler or authentication ran.
+- **Shutdown:** `ServerConnection::stop()` sends GOAWAY, refuses the
+  requests that are not complete (REFUSED_STREAM) and closes when the last
+  stream is gone and its output is sent. The close must not cancel the
+  socket while the response is being sent: found live, the unit test's
+  socket did not cancel sends until then.
+- **Response memory:** what is written and not sent plus what waits for the
+  client's window stays under four times `max_response_body_size` per
+  HTTP/2 connection (`kHttp2ResponseBodyBudgetFactor`); a response that
+  would go over it becomes 503.
 - **The host of a request** stays the header `:authority` for both versions,
   as libcno hands it on and as the request router and OAuth2 read it.
 - **libcno, changed:** a WINDOW_UPDATE or RST_STREAM for a stream that has
@@ -1038,11 +1047,8 @@ stream of an HTTP/2 connection, not the connection.
   checked for an HTTP/2 connection.
 - A handler that runs can't be stopped when its client goes; its response is
   dropped.
-- GOAWAY at shutdown: an HTTP/2 connection is closed at once, and a request
-  that is being handled loses its response (HTTP/1.1 still gets it). Needs
-  GOAWAY and a close once the open streams are answered.
-- Response bodies a slow HTTP/2 client doesn't take are kept per stream, up
-  to `max_response_body_size` each, without a limit for the connection.
+- No time limit for the shutdown: a connection waits for its handlers and
+  for a client that doesn't read its response, with HTTP/2 as with HTTP/1.1.
 - All handlers go to the request threads, also the ones that never wait
   (static files): that costs the quarter measured above.
 - Linux and Windows builds were only run by CI.

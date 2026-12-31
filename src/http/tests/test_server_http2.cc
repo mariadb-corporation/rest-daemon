@@ -60,6 +60,8 @@ struct Io {
   net::mutable_buffer read_buffer;
   std::deque<std::function<void()>> completions;
   bool closed_by_client{false};
+  // counts the cancels: a send that waits when one comes sends nothing
+  int cancels{0};
 
   void complete_read() {
     if (!waiting_read || (input.empty() && !closed_by_client)) return;
@@ -101,6 +103,7 @@ class Socket {
     return {};
   }
   stdx::expected<void, std::error_code> cancel() {
+    ++io_->cancels;
     if (io_->waiting_read) {
       io_->completions.emplace_back([read = std::move(io_->waiting_read)]() {
         read(make_error_code(std::errc::operation_canceled));
@@ -118,15 +121,20 @@ class Socket {
 
   template <typename Buffers, typename Handler>
   void async_send(const Buffers &buffers, Handler &&handler) {
-    size_t size = 0;
+    std::string data;
     for (const auto &b : buffers) {
       const net::const_buffer cb = b;
-      io_->output.append(static_cast<const char *>(cb.data()), cb.size());
-      size += cb.size();
+      data.append(static_cast<const char *>(cb.data()), cb.size());
     }
     io_->completions.emplace_back(
-        [h = std::forward<Handler>(handler), size]() mutable {
-          h(std::error_code{}, size);
+        [io = io_, cancels = io_->cancels, data = std::move(data),
+         h = std::forward<Handler>(handler)]() mutable {
+          if (cancels != io->cancels) {
+            h(make_error_code(std::errc::operation_canceled), size_t{0});
+            return;
+          }
+          io->output += data;
+          h(std::error_code{}, data.size());
         });
   }
 
@@ -191,7 +199,7 @@ class Callbacks : public Connection::ConnectionStatusCallbacks {
     io_error_text = ec.message() + ": " + cno_error()->text;
   }
   uint64_t max_request_body_size() const override { return max_body; }
-  uint64_t max_response_body_size() const override { return 1 << 22; }
+  uint64_t max_response_body_size() const override { return max_response; }
   void log_max_request_body_size_rejection(uint64_t,
                                            std::optional<uint64_t>) override {}
   void log_max_response_body_size_rejection(uint64_t, uint64_t) override {}
@@ -204,6 +212,7 @@ class Callbacks : public Connection::ConnectionStatusCallbacks {
 
   bool http2{true};
   uint64_t max_body{1 << 20};
+  uint64_t max_response{1 << 22};
   uint32_t max_streams{100};
   http::server::RequestExecutor *executor{nullptr};
   bool closed{false};
@@ -223,8 +232,9 @@ class EchoHandler : public http::server::RequestHandlerInterface {
     if (path == "/silent") return;
     if (path == "/throw") throw std::runtime_error("handler failed");
 
-    std::string body = path == "/big" ? std::string(1 << 20, 'b')
-                                      : path + "|" + request.get_input_body();
+    std::string body = path == "/big"   ? std::string(1 << 20, 'b')
+                       : path == "/mid" ? std::string(90000, 'm')
+                                        : path + "|" + request.get_input_body();
     request.send_reply(200, "Ok", http::base::IOBuffer{std::move(body)});
   }
 
@@ -284,9 +294,16 @@ class Http2Client {
     return id;
   }
 
+  // a request whose body doesn't end
+  uint32_t begin_upload(const std::string &path) {
+    const uint32_t id = cno_next_stream(&cno_);
+    EXPECT_EQ(try_request("POST", path, "", false), CNO_OK);
+    return id;
+  }
+
   // what libcno says to the request's head
   int try_request(const std::string &method, const std::string &path,
-                  const std::string &body = "") {
+                  const std::string &body = "", const bool ends = true) {
     const uint32_t id = cno_next_stream(&cno_);
     cno_header_t headers[] = {
         {{":scheme", 7}, {"http", 4}, 0},
@@ -297,7 +314,8 @@ class Http2Client {
     message.path = {path.data(), path.size()};
     message.headers = headers;
     message.headers_len = 2;
-    const int result = cno_write_head(&cno_, id, &message, body.empty());
+    const int result =
+        cno_write_head(&cno_, id, &message, ends && body.empty());
     if (result != CNO_OK) return result;
     if (!body.empty()) {
       // a body that fits into the server's window
@@ -582,6 +600,99 @@ TEST_F(Http2ServerConnection, requests_left_behind_count_against_the_limit) {
   executor.run(0);
   exchange();
   EXPECT_EQ(client.replies[accepted].status, 200);
+}
+
+// A client that opens many streams and doesn't read would otherwise have a
+// response kept for each.
+TEST_F(Http2ServerConnection, the_responses_kept_for_a_client_are_limited) {
+  callbacks.max_response = 100000;  // 400000 for the connection
+  start();
+  // all in one read: the client takes nothing before the last is answered
+  std::vector<uint32_t> ids;
+  for (int i = 0; i < 6; ++i) ids.push_back(client.request("GET", "/mid"));
+  exchange();
+
+  int whole = 0;
+  int refused = 0;
+  for (const auto id : ids) {
+    ASSERT_TRUE(client.replies[id].complete);
+    if (client.replies[id].status == 503) {
+      ++refused;
+    } else {
+      EXPECT_EQ(client.replies[id].body.size(), 90000u);
+      ++whole;
+    }
+  }
+  EXPECT_EQ(whole, 4);
+  EXPECT_EQ(refused, 2);
+  EXPECT_FALSE(callbacks.closed);
+
+  // the client took them: there is room again
+  const auto later = client.request("GET", "/mid");
+  exchange();
+  EXPECT_EQ(client.replies[later].body.size(), 90000u);
+}
+
+TEST_F(Http2ServerConnection, a_stopped_connection_answers_what_it_has) {
+  callbacks.executor = &executor;
+  start();
+  const auto id = client.request("GET", "/a");
+  exchange();
+  ASSERT_EQ(executor.tasks.size(), 1u);
+
+  connection->stop();
+  exchange();
+  EXPECT_FALSE(callbacks.closed);
+  // the client was told (GOAWAY) and opens no new stream
+  EXPECT_NE(client.try_request("GET", "/b"), CNO_OK);
+
+  executor.run(0);
+  exchange();
+  EXPECT_TRUE(client.replies[id].complete);
+  EXPECT_EQ(client.replies[id].body, "/a|");
+  EXPECT_TRUE(callbacks.closed);
+}
+
+TEST_F(Http2ServerConnection, a_stopped_connection_without_requests_closes) {
+  start();
+  const auto id = client.request("GET", "/a");
+  exchange();
+  ASSERT_TRUE(client.replies[id].complete);
+
+  connection->stop();
+  exchange();
+  EXPECT_TRUE(callbacks.closed);
+}
+
+TEST_F(Http2ServerConnection, a_stopped_connection_drops_unfinished_requests) {
+  callbacks.executor = &executor;
+  start();
+  client.begin_upload("/upload");
+  exchange();
+
+  connection->stop();
+  exchange();
+  EXPECT_TRUE(executor.tasks.empty());
+  EXPECT_TRUE(callbacks.closed);
+}
+
+// The server stops its connections more than once.
+TEST_F(Http2ServerConnection, a_second_stop_still_waits_for_the_answer) {
+  callbacks.executor = &executor;
+  start();
+  const auto id = client.request("GET", "/a");
+  exchange();
+
+  connection->stop();
+  exchange();
+  connection->stop();
+  exchange();
+  EXPECT_FALSE(callbacks.closed);
+
+  executor.run(0);
+  exchange();
+  EXPECT_EQ(client.replies[id].body, "/a|");
+  EXPECT_TRUE(callbacks.closed);
 }
 
 TEST_F(Http2ServerConnection, the_stream_limit_is_announced) {
