@@ -25,9 +25,10 @@
 // The first three bytes of the input set the scene:
 //   0  the size of the reads, as in http_request_fuzz (1..256 bytes)
 //   1  bit 0: the handler that came last runs first; bits 1 to 3: a handler
-//      runs every (1 + value) steps of the connection; bit 4: when the
-//      connection waits for nothing, the handlers left run while it is
-//      still there (otherwise after it is gone)
+//      runs every (1 + value) steps of the connection; bit 4: the client
+//      waits for its answers, so the handlers left run when the connection
+//      has nothing else to do (otherwise the client closes after its last
+//      byte and they run after the connection is gone)
 //   2  the step after which the connection is stopped (0: never)
 // A "request thread" is the fuzzer's own thread: the handlers a
 // connection hands over are kept and run between the connection's steps,

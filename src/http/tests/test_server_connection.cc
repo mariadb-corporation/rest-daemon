@@ -150,6 +150,35 @@ TEST(ServerConnection, driver_runs_held_handlers_of_http2_requests) {
   EXPECT_FALSE(http::test::is_callback_exception(io_error)) << io_error;
 }
 
+// restd: with when_idle the driver's client waits for its answers: the
+// handlers run when the connection has nothing else to do, and the client
+// closes after that. Without it the client closes after its last byte and
+// the run ends there, as the server deletes a connection that closed: the
+// handler is still held.
+TEST(ServerConnection, driver_client_waits_for_held_handlers) {
+  using namespace std::string_literals;
+  const auto input =
+      "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"s +
+      "\x00\x00\x00\x04\x00\x00\x00\x00\x00"s +
+      "\x00\x00\x06\x01\x05\x00\x00\x00\x01\x82\x86\x84\x01\x01h"s;
+  const auto k_response_head = "\x01\x05\x00\x00\x00\x01"s;
+
+  for (const bool client_waits : {true, false}) {
+    SCOPED_TRACE(client_waits ? "client waits" : "client closes");
+    OkHandler handler;
+    http::test::HeldExecutor held;
+    http::test::ConnectionRunOptions options;
+    options.executor = &held;
+    if (client_waits) options.when_idle = [&] { return held.run_one(); };
+    const auto reply = http::test::run_server_connection(
+        input, 512, &handler, 4096, nullptr, options);
+
+    EXPECT_EQ(handler.calls, client_waits ? 1 : 0);
+    EXPECT_EQ(held.tasks.size(), client_waits ? 0u : 1u);
+    EXPECT_EQ(reply.find(k_response_head) != std::string::npos, client_waits);
+  }
+}
+
 // restd: a request the server refuses itself (here for its URI) closes the
 // connection with an error of its own. It used to leave libcno's last error
 // as it was: an invalid Content-Length of an earlier connection on the thread
