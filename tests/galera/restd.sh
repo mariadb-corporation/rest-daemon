@@ -55,7 +55,11 @@ case "${1:-}" in
         --conf-set-option=logger.level=debug
     ;;
   start)
-    "$BIN/mariadb-restd" -c "$DEPLOY/mariadb-restd.conf" "${@:2}" \
+    # the plugins of the same build: the deployment names the ones of the
+    # build that ran "setup", and a sanitizer build with plugins of another
+    # build reports errors that are none
+    "$BIN/mariadb-restd" -c "$DEPLOY/mariadb-restd.conf" \
+      --DEFAULT.plugin_folder="$BUILD/plugin_output_directory" "${@:2}" \
       > "$DEPLOY/stdout.log" 2>&1 &
     echo $! > "$DEPLOY/pid"
     ;;

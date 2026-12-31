@@ -65,11 +65,14 @@ case "${1:-}" in
     [ -n "$failover" ] || echo "$readers" > "$DEPLOY/readers"
     ;;
   start)
-    options=()
+    # the plugins of the same build: the deployment names the ones of the
+    # build that ran "setup", and a sanitizer build with plugins of another
+    # build reports errors that are none
+    options=(--DEFAULT.plugin_folder="$BUILD/plugin_output_directory")
     if [ -f "$DEPLOY/readers" ]; then
-      options=(--mariadb_rest_service.read_only_destinations="$(cat "$DEPLOY/readers")")
+      options+=(--mariadb_rest_service.read_only_destinations="$(cat "$DEPLOY/readers")")
     fi
-    "$BIN/mariadb-restd" -c "$DEPLOY/mariadb-restd.conf" ${options[@]+"${options[@]}"} \
+    "$BIN/mariadb-restd" -c "$DEPLOY/mariadb-restd.conf" "${options[@]}" \
       "${@:2}" \
       > "$DEPLOY/stdout.log" 2>&1 &
     echo $! > "$DEPLOY/pid"
