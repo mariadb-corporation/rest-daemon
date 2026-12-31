@@ -190,7 +190,9 @@ class ServerConnection : public http::base::Connection<Socket> {
    * owes. An HTTP/2 connection tells the client that no new request is
    * taken (GOAWAY) and closes when the requests that are with their
    * handlers are answered. A request that isn't complete yet is refused: its
-   * client knows that it was not carried out and may send it again.
+   * client knows that it was not carried out and may send it again. Only as
+   * many are refused as libcno remembers (what the client sent for a stream
+   * that libcno forgot would end the connection); the others may finish.
    *
    * The server stops its connections more than once; a later call changes
    * nothing.
@@ -205,6 +207,7 @@ class ServerConnection : public http::base::Connection<Socket> {
 
     std::vector<SessionId> incomplete;
     for (const auto &entry : sessions_) {
+      if (incomplete.size() == CNO_STREAM_RESET_HISTORY) break;
       if (!entry.second->dispatched) incomplete.push_back(entry.first);
     }
     for (const auto id : incomplete) {
@@ -580,7 +583,9 @@ class ServerConnection : public http::base::Connection<Socket> {
     std::string body;
     unsent_bytes_ -= session->unsent_size();
     body.swap(session->unsent);
-    const auto offset = session->unsent_offset;
+    // with nothing in `unsent` there is no offset into it: the write may end
+    // the stream, which takes what is unsent out of unsent_bytes_
+    const auto offset = std::exchange(session->unsent_offset, 0);
     const auto size = body.size() - offset;
     const int written = cno_write_data(&this->cno_, session->stream_id(),
                                        body.data() + offset, size, true);

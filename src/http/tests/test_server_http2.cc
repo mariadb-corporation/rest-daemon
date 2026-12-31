@@ -633,6 +633,24 @@ TEST_F(Http2ServerConnection, the_responses_kept_for_a_client_are_limited) {
   EXPECT_EQ(client.replies[later].body.size(), 90000u);
 }
 
+// A response that went out in parts is not counted any more.
+TEST_F(Http2ServerConnection, responses_that_are_out_leave_the_limit) {
+  callbacks.executor = &executor;
+  callbacks.max_response = 100000;  // 400000 for the connection
+  start();
+  for (int i = 0; i < 12; ++i) {
+    // more than the client's window takes at once
+    const auto id = client.request("GET", "/mid");
+    exchange();
+    ASSERT_EQ(executor.tasks.size(), 1u);
+    executor.run(0);
+    exchange();
+    ASSERT_TRUE(client.replies[id].complete);
+    EXPECT_EQ(client.replies[id].status, 200) << "request " << i;
+    EXPECT_EQ(client.replies[id].body.size(), 90000u);
+  }
+}
+
 TEST_F(Http2ServerConnection, a_stopped_connection_answers_what_it_has) {
   callbacks.executor = &executor;
   start();

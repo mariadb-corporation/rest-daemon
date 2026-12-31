@@ -1050,6 +1050,11 @@ stream of an HTTP/2 connection, not the connection.
   checked for an HTTP/2 connection.
 - A handler that runs can't be stopped when its client goes; its response is
   dropped.
+- A lingering close: the server closes a stopped connection when its output
+  is sent, without waiting for the client to close. What the client sends
+  in that moment (a WINDOW_UPDATE) can make the TCP stack reset the
+  connection before the client has read the end of its response. Not seen
+  in the live runs (2 MB responses over loopback).
 - The 30 seconds the server gives its connections at a stop
   (`kStopGracePeriod`) are not an option. An HTTP/1.1 request that is with
   its handler is still waited for after them, as before.

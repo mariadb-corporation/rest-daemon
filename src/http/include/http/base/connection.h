@@ -456,6 +456,9 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
       output_pending_ = false;
 
       connection_handler_->on_connection_io_error(this, ec);
+      // restd: as below; a stop() that waited for this send left the read
+      // as it was.
+      if (reading_pending_) socket_.cancel();
       return reading_pending_ ? k_pending_reading : k_pending_closing;
     }
     if (has_more) return k_pending_writing;
