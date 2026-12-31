@@ -230,7 +230,9 @@ class EchoHandler : public http::server::RequestHandlerInterface {
       hosts.push_back(*host);
     }
     if (path == "/silent" || path == "/quick/silent") return;
-    if (path == "/throw") throw std::runtime_error("handler failed");
+    if (path == "/throw" || path == "/quick/throw") {
+      throw std::runtime_error("handler failed");
+    }
 
     std::string body = path == "/big"   ? std::string(1 << 20, 'b')
                        : path == "/mid" ? std::string(90000, 'm')
@@ -833,6 +835,15 @@ TEST_F(Http1HeldHandlers, a_quick_request_is_answered_at_once) {
   executor.run(0);
   io.run();
   EXPECT_NE(io.output.find("/b|"), std::string::npos);
+}
+
+// With request threads a handler's exception is its request's, also where
+// the request is read.
+TEST_F(Http1HeldHandlers, a_quick_request_that_throws_answers_500) {
+  send("GET /quick/throw HTTP/1.1\r\nHost: h\r\n\r\n");
+  EXPECT_TRUE(executor.tasks.empty());
+  EXPECT_NE(io.output.find("HTTP/1.1 500"), std::string::npos);
+  EXPECT_FALSE(callbacks.closed);
 }
 
 TEST_F(Http1HeldHandlers, a_request_nobody_can_run_answers_503) {

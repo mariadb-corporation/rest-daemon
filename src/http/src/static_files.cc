@@ -139,7 +139,12 @@ bool HttpStaticFolderHandler::handle(http::base::Request &req,
     }
   }
 
-  if (only_if_quick && st.st_size > kQuickFileSize) return false;
+  // Only a regular file has a size that says how long it takes: opening a
+  // FIFO waits for its writer.
+  if (only_if_quick &&
+      ((st.st_mode & S_IFMT) != S_IFREG || st.st_size > kQuickFileSize)) {
+    return false;
+  }
 
   auto res = stdx::io::file_handle::file({}, file_path);
   if (!res) {

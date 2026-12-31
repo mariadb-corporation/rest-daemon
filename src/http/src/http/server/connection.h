@@ -751,10 +751,12 @@ class ServerConnection : public http::base::Connection<Socket> {
       request_handler_->route(session->request);
       return Deferred{};
     };
-    // An HTTP/1 handler's exception ends the connection
-    // (cno/callback_init.cc).
-    auto deferred = is_http2() ? run_request_or_fail(session, handle_here)
-                               : run_request(session, handle_here);
+    // Without request threads an HTTP/1 handler's exception ends the
+    // connection (cno/callback_init.cc), as upstream. With them it is
+    // answered 500, also when the part that runs here throws.
+    auto deferred = is_http2() || executor
+                        ? run_request_or_fail(session, handle_here)
+                        : run_request(session, handle_here);
     if (!deferred) return;
 
     session->enter_flight();
