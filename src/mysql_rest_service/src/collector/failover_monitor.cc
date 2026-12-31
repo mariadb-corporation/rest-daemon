@@ -111,7 +111,8 @@ std::unique_ptr<FailoverSelector> make_selector(
     return std::make_unique<ReplicationSelector>(
         read_write, read_only, options.max_replica_lag, max_wait_of(options));
   return std::make_unique<GaleraSelector>(
-      read_write, read_only, options.failback_delay, options.discover_nodes);
+      read_write, read_only, options.failback_delay, options.discover_nodes,
+      max_wait_of(options));
 }
 
 }  // namespace

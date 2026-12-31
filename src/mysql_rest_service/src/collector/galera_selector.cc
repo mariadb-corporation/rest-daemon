@@ -32,8 +32,10 @@ namespace collector {
 GaleraSelector::GaleraSelector(const std::vector<Node> &read_write,
                                const std::vector<Node> &read_only,
                                Clock::duration failback_delay,
-                               bool discover_nodes)
+                               bool discover_nodes,
+                               Clock::duration writer_switch_wait)
     : failback_delay_{failback_delay},
+      writer_switch_wait_{writer_switch_wait},
       discover_nodes_{discover_nodes},
       has_readers_{!read_only.empty()} {
   const auto entry_of = [this](const Node &node) -> Entry & {
@@ -280,7 +282,18 @@ void GaleraSelector::choose(Clock::time_point now, const Node &polled) {
   }
 
   const auto writer = choose_writer(now);
-  if (writer) snapshot->writer = entries_[*writer].node;
+  if (writer) {
+    snapshot->writer = entries_[*writer].node;
+    writer_switch_until_.reset();
+  } else if (const auto old = writer_ ? index_of(*writer_) : std::nullopt;
+             old && entries_[*old].reason.empty()) {
+    // The writer is in service and takes no writes any more: it was made
+    // read-only, as who moves the writes of a cluster with one writable
+    // node does first. The new writer comes in a moment.
+    writer_switch_until_ = now + writer_switch_wait_;
+  }
+  snapshot->awaiting_writer =
+      writer_switch_until_ && now < *writer_switch_until_;
   log_writer_change(*snapshot_, *snapshot);
   writer_ = snapshot->writer;
 

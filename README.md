@@ -444,6 +444,15 @@ writes this, after checking that the nodes are in the server's cluster.
   Donor/Desynced and doesn't reject queries (`wsrep_reject_queries`). A node
   with `read_only=ON` takes reads only. A desynced node takes reads only
   when no synced one is left.
+- **A cluster run with one writable node** (the others have `read_only=ON`):
+  the writes follow the node that is writable. When they are moved (the old
+  writer is made read-only, then another node writable), requests that arrive
+  in between wait for the new writer, for up to twice the check interval plus
+  the check timeout (6 s by default); a write to a table that the old writer
+  refused in that moment runs once more on the new one; one that was
+  committing just then is answered `503`, and nothing of it is stored. When
+  the writer fails, writes are answered `503` until someone makes another node
+  writable; reads go on.
 - A request that was running on the failed node is answered `503 Service
   Unavailable`; it is not repeated, as the node may have executed it. So is
   every request while no node is usable (the cluster lost its quorum). A

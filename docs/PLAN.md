@@ -872,6 +872,24 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
     that is far behind back into the readers. The positions are kept at most 128 to
     the limit. One `is_wsrep_on()` for the setup and the metadata monitor; the setup
     says which mode it found.
+- **M7.4 Galera with one writable node (done):** found on the first real
+  cluster (three nodes on three hosts, deployed by the shell's dba tools, which
+  keep `read_only=ON` on all nodes but the writer).
+  - Moving the writes there is "old writer read-only, then the new one
+    writable". Galera mode answered every write in between 503 (239 in a gap of
+    1.3 s); now the snapshot says `awaiting_writer` for as long as replication
+    mode waits for a promotion, when the writer is in service and turns
+    read-only and no other node is writable. With every node writable nothing
+    changes: the next one takes over at once.
+  - Measured there under load (4 writers, 2 readers, about 100 ms to the
+    servers): writer killed, 503 for the 43 s until another node was made
+    writable, followed within a second, one read 504 while the cluster dropped
+    the node, nothing lost; three switches with gaps of 20 ms, 3.2 s and 17 ms:
+    3 writes answered 503, each a COMMIT the old writer refused (not run again:
+    the request had changed rows), nothing lost.
+  - Not taken: running a request again whose COMMIT was refused with 1290. The
+    server rolls the transaction back, but a table without transactions in the
+    same request would keep its rows.
 - **M7.3 follow-ups (done):**
   - No 404 while the metadata is applied: an endpoint that gets its entry again
     (any change of it, and every entry when the monitor starts over after a refresh

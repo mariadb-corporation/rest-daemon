@@ -50,10 +50,16 @@ class GaleraSelector : public FailoverSelector {
    * nodes, sorted by address: they take reads, if the configuration has
    * nodes for reads, and writes only when no configured node can. A member
    * is dropped when no usable node lists it any more.
+   *
+   * writer_switch_wait: for how long after the writer was made read-only
+   * the snapshot says that another node is about to take the writes
+   * (awaiting_writer). It is for clusters that are run with one writable
+   * node: who moves the writes makes the old one read-only first.
    */
   GaleraSelector(const std::vector<Node> &read_write,
                  const std::vector<Node> &read_only,
-                 Clock::duration failback_delay, bool discover_nodes = false);
+                 Clock::duration failback_delay, bool discover_nodes = false,
+                 Clock::duration writer_switch_wait = {});
 
   /// The nodes to poll: the read-write list, then what the read-only list
   /// adds, then the discovered ones. The last part changes with update().
@@ -120,6 +126,9 @@ class GaleraSelector : public FailoverSelector {
 
   std::vector<Entry> entries_;
   Clock::duration failback_delay_;
+  const Clock::duration writer_switch_wait_;
+  /// until when a new writer is waited for: the writer was made read-only
+  std::optional<Clock::time_point> writer_switch_until_;
   const bool discover_nodes_;
   /// the configuration has nodes for reads
   bool has_readers_{false};
