@@ -140,7 +140,9 @@ static int cno_hpack_decode_uint(struct cno_buffer_t *source, uint8_t mask,
         return CNO_ERROR(PROTOCOL, "truncated multi-byte uint");
       if (size == sizeof(size_t))
         return CNO_ERROR(PROTOCOL, "uint literal too large");
-      *out += (*src & 0x7Ful) << (7 * size++ - 7);
+      // restd: size_t, an unsigned long has 32 bits on Windows and the shift
+      // goes up to 42.
+      *out += (size_t)(*src & 0x7F) << (7 * size++ - 7);
     } while (*src++ & 0x80);
   }
 

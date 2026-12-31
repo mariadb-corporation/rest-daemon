@@ -21,13 +21,11 @@
 
 #include <stdexcept>
 #include <string>
-#include <vector>
 #include <string_view>
 
 #include <gtest/gtest.h>
 
 #include "http/base/details/owned_buffer.h"
-#include "http/server/request_executor.h"
 #include "server_connection_driver.h"
 #include "test/helpers.h"
 
@@ -122,14 +120,6 @@ TEST(ServerConnection, exception_in_handler_closes_the_connection) {
 // target http_streams_fuzz uses it: an HTTP/2 request is answered when the
 // held handler runs, between the steps of the connection.
 TEST(ServerConnection, driver_runs_held_handlers_of_http2_requests) {
-  class Held : public http::server::RequestExecutor {
-   public:
-    bool execute(Task task) override {
-      tasks.push_back(std::move(task));
-      return true;
-    }
-    std::vector<Task> tasks;
-  };
   using namespace std::string_literals;
   // the preface, an empty SETTINGS frame, and HEADERS of stream 1:
   // GET http://h/ with END_STREAM and END_HEADERS
@@ -139,24 +129,21 @@ TEST(ServerConnection, driver_runs_held_handlers_of_http2_requests) {
       "\x00\x00\x06\x01\x05\x00\x00\x00\x01\x82\x86\x84\x01\x01h"s;
 
   OkHandler handler;
-  Held held;
-  size_t ran_at = 0;
+  http::test::HeldExecutor held;
+  bool ran = false;
   http::test::ConnectionRunOptions options;
   options.executor = &held;
-  options.after_step = [&](http::test::FakeServerConnection &, size_t step) {
+  options.after_step = [&](http::test::FakeServerConnection &, size_t) {
     if (held.tasks.empty()) return;
     EXPECT_EQ(handler.calls, 0);
-    auto task = std::move(held.tasks.back());
-    held.tasks.pop_back();
-    task();
-    ran_at = step;
+    ran = held.run_one();
   };
   std::error_code io_error;
   const auto reply = http::test::run_server_connection(
       input, 512, &handler, 4096, &io_error, options);
 
   EXPECT_EQ(handler.calls, 1);
-  EXPECT_NE(ran_at, 0u);
+  EXPECT_TRUE(ran);
   // the response's HEADERS frame of stream 1 (type 1; END_STREAM and
   // END_HEADERS: the answer has no body)
   EXPECT_NE(reply.find("\x01\x05\x00\x00\x00\x01"s), std::string::npos);

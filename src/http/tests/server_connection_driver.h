@@ -33,6 +33,7 @@
 #include <string_view>
 #include <system_error>
 
+#include "http/server/request_executor.h"
 #include "http/base/request.h"
 #include "http/cno/error_code.h"
 #include "http/server/connection.h"
@@ -133,8 +134,10 @@ using FakeServerConnection = http::server::ServerConnection<FakeSocket>;
 class FakeConnectionCallbacks
     : public FakeServerConnection::ConnectionStatusCallbacks {
  public:
-  explicit FakeConnectionCallbacks(uint64_t max_request_body_size)
-      : max_request_body_size_{max_request_body_size} {}
+  explicit FakeConnectionCallbacks(
+      uint64_t max_request_body_size,
+      http::server::RequestExecutor *executor = nullptr)
+      : max_request_body_size_{max_request_body_size}, executor_{executor} {}
 
   void on_connection_close(FakeServerConnection::Parent *) override {}
   void on_connection_io_error(FakeServerConnection::Parent *,
@@ -149,15 +152,15 @@ class FakeConnectionCallbacks
                                            std::optional<uint64_t>) override {}
   void log_max_response_body_size_rejection(uint64_t, uint64_t) override {}
   http::server::RequestExecutor *request_executor() override {
-    return executor;
+    return executor_;
   }
 
   std::error_code io_error;
-  // where the request handlers run; nullptr: in the connection's callbacks
-  http::server::RequestExecutor *executor{nullptr};
 
  private:
   uint64_t max_request_body_size_;
+  // where the request handlers run; nullptr: in the connection's callbacks
+  http::server::RequestExecutor *executor_;
 };
 
 /**
@@ -172,14 +175,44 @@ inline bool is_callback_exception(const std::error_code &ec) {
 }
 
 /**
+ * A "request thread" that is the caller's own: keeps the handlers a
+ * connection hands over until run_one().
+ */
+class HeldExecutor : public http::server::RequestExecutor {
+ public:
+  bool execute(Task task) override {
+    tasks.push_back(std::move(task));
+    return true;
+  }
+
+  // Runs the handler held longest, or the newest. False: none is held.
+  bool run_one(const bool last_first = false) {
+    if (tasks.empty()) return false;
+    auto task = std::move(last_first ? tasks.back() : tasks.front());
+    if (last_first) {
+      tasks.pop_back();
+    } else {
+      tasks.pop_front();
+    }
+    task();
+    return true;
+  }
+
+  std::deque<Task> tasks;
+};
+
+/**
  * What run_server_connection() does beside feeding the input.
  */
 struct ConnectionRunOptions {
   // gets the request handlers in place of the connection's callbacks
   http::server::RequestExecutor *executor{nullptr};
-  // called after each completion, with the number of completions so far:
-  // the place to run what the executor holds, or to stop the connection
+  // called after each completion, with the number of steps so far: the
+  // place to run what the executor holds, or to stop the connection
   std::function<void(FakeServerConnection &, size_t)> after_step;
+  // called when the connection waits for nothing; true: there may be
+  // something again (a held handler ran), false: the run ends
+  std::function<bool()> when_idle;
 };
 
 /**
@@ -200,16 +233,18 @@ inline std::string run_server_connection(
 
   http::base::method::Bitset allowed_methods;
   allowed_methods.set();
-  FakeConnectionCallbacks callbacks(max_request_body_size);
-  callbacks.executor = options.executor;
+  FakeConnectionCallbacks callbacks(max_request_body_size, options.executor);
   {
     FakeServerConnection connection(FakeSocket{&io}, &allowed_methods, handler,
                                     &callbacks);
     connection.start();
     // at most one read per input byte, plus the sends and the end
     const size_t max_steps = 4 * input.size() + 64;
-    for (size_t step = 1; !io.completions.empty() && step <= max_steps;
-         ++step) {
+    for (size_t step = 1; step <= max_steps; ++step) {
+      if (io.completions.empty()) {
+        if (!options.when_idle || !options.when_idle()) break;
+        continue;
+      }
       auto completion = std::move(io.completions.front());
       io.completions.pop_front();
       completion();

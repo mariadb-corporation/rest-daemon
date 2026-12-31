@@ -66,6 +66,10 @@ def settings(*pairs, flags=0):
                  0, b"".join(struct.pack(">HI", k, v) for k, v in pairs))
 
 
+def rst(stream, code=8):
+    return frame(RST, 0, stream, struct.pack(">I", code))
+
+
 def window(stream, increment):
     return frame(WINDOW, 0, stream, struct.pack(">I", increment))
 
@@ -86,12 +90,12 @@ H2 = {
     window(0, 200000) + window(1, 100000) + window(3, 100000),
     "big-small-window": PREFACE + settings((4, 100)) + get(1, b"/big") +
     settings((4, 65535)) + window(0, 100000),
-    "reset": START + get(1, b"/a") + frame(RST, 0, 1, struct.pack(">I", 8)) +
+    "reset": START + get(1, b"/a") + rst(1) +
     get(3, b"/b"),
     "reset-open-upload": START + post(1, b"/up", b"part", end=False) +
-    frame(RST, 0, 1, struct.pack(">I", 8)) + frame(DATA, 0, 1, b"late"),
+    rst(1) + frame(DATA, 0, 1, b"late"),
     "window-for-ended": START + get(1) + window(1, 10) +
-    frame(RST, 0, 1, struct.pack(">I", 0)),
+    rst(1, 0),
     "ping-settings-ack": START + frame(PING, 0, 0, b"12345678") +
     settings(flags=ACK) + get(1),
     "goaway": START + get(1) + frame(GOAWAY, 0, 0, struct.pack(">II", 1, 0)) +
@@ -133,23 +137,24 @@ SCENES = {
     "small-reads-slow-handlers": bytes([8, 7 << 1, 0]),
     "stopped-early": bytes([255, 1 << 1, 3]),
     "stopped-late": bytes([30, 1 | (2 << 1), 12]),
+    "answered-while-open": bytes([255, 16 | (7 << 1), 0]),
 }
 
 
 def main():
     corpus = pathlib.Path(__file__).parent / "corpus"
-    conversations = [("h2-" + k, v) for k, v in H2.items()] + \
-        [("h1-" + k, v) for k, v in H1.items()]
-    for name, data in conversations:
-        if name.startswith("h2-"):
-            for read_size in (255, 8):
-                (corpus / "http_request_fuzz" /
-                 f"{name}-{read_size + 1}").write_bytes(
-                     bytes([read_size]) + data)
-        for scene, lead in SCENES.items():
-            target = corpus / "http_streams_fuzz"
-            target.mkdir(exist_ok=True)
-            (target / f"{name}-{scene}").write_bytes(lead + data)
+    requests = corpus / "http_request_fuzz"
+    streams = corpus / "http_streams_fuzz"
+    streams.mkdir(exist_ok=True)
+    for prefix, conversations in (("h2-", H2), ("h1-", H1)):
+        for name, data in conversations.items():
+            # http_request_fuzz has its own HTTP/1 seeds
+            if conversations is H2:
+                for read_size in (255, 8):
+                    (requests / f"{prefix}{name}-{read_size + 1}").write_bytes(
+                        bytes([read_size]) + data)
+            for scene, lead in SCENES.items():
+                (streams / f"{prefix}{name}-{scene}").write_bytes(lead + data)
 
 
 if __name__ == "__main__":

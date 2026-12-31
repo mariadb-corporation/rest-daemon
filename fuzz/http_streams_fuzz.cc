@@ -25,13 +25,15 @@
 // The first three bytes of the input set the scene:
 //   0  the size of the reads, as in http_request_fuzz (1..256 bytes)
 //   1  bit 0: the handler that came last runs first; bits 1 to 3: a handler
-//      runs every (1 + value) steps of the connection
+//      runs every (1 + value) steps of the connection; bit 4: when the
+//      connection waits for nothing, the handlers left run while it is
+//      still there (otherwise after it is gone)
 //   2  the step after which the connection is stopped (0: never)
 // A "request thread" is the fuzzer's own thread: the handlers a
 // connection hands over are kept and run between the connection's steps,
 // and what is left runs after the connection is gone.
 //
-// The handler answers "/big..." with 100 kB (more than an HTTP/2 client's
+// The handler answers "/big..." with 70 kB (more than an HTTP/2 client's
 // first window takes), "/none..." not at all and "/throw..." with an
 // exception; "/quick..." is answered where the request is read.
 //
@@ -46,15 +48,15 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
-#include <vector>
 
 #include "fuzz_util.h"
-#include "http/server/request_executor.h"
 #include "server_connection_driver.h"
 
 namespace {
 
 constexpr uint64_t kMaxRequestBody = 4096;
+// more than the 65535 bytes an HTTP/2 client's first window takes
+constexpr size_t kBigBody = 70000;
 
 class Handler : public http::server::RequestHandlerInterface {
  public:
@@ -68,7 +70,7 @@ class Handler : public http::server::RequestHandlerInterface {
 
     auto &out = request.get_output_buffer();
     if (path.starts_with("/big")) {
-      out.get().assign(100000, 'b');
+      out.get().assign(kBigBody, 'b');
     } else {
       static const char kBody[] = "{\"items\":[]}";
       out.add(kBody, sizeof(kBody) - 1);
@@ -86,28 +88,6 @@ class Handler : public http::server::RequestHandlerInterface {
   }
 };
 
-// Keeps the handlers until the fuzzer runs them.
-class HeldExecutor : public http::server::RequestExecutor {
- public:
-  bool execute(Task task) override {
-    tasks_.push_back(std::move(task));
-    return true;
-  }
-
-  void run_one(const bool last_first) {
-    if (tasks_.empty()) return;
-    const auto it = last_first ? tasks_.end() - 1 : tasks_.begin();
-    auto task = std::move(*it);
-    tasks_.erase(it);
-    task();
-  }
-
-  bool empty() const { return tasks_.empty(); }
-
- private:
-  std::vector<Task> tasks_;
-};
-
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
@@ -115,12 +95,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   const size_t read_size = static_cast<size_t>(data[0]) + 1;
   const bool last_first = data[1] & 1;
   const size_t run_every = 1 + ((data[1] >> 1) & 7);
+  const bool answer_while_open = data[1] & 16;
   const size_t stop_at = data[2];
   const std::string_view input(reinterpret_cast<const char *>(data + 3),
                                size - 3);
 
   Handler handler;
-  HeldExecutor executor;
+  http::test::HeldExecutor executor;
   http::test::ConnectionRunOptions options;
   options.executor = &executor;
   options.after_step = [&](http::test::FakeServerConnection &connection,
@@ -128,12 +109,16 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (step == stop_at) connection.stop();
     if (step % run_every == 0) executor.run_one(last_first);
   };
+  if (answer_while_open) {
+    options.when_idle = [&] { return executor.run_one(last_first); };
+  }
 
   std::error_code io_error;
   (void)http::test::run_server_connection(input, read_size, &handler,
                                           kMaxRequestBody, &io_error, options);
   // the connection is gone: these answers have nowhere to go
-  while (!executor.empty()) executor.run_one(last_first);
+  while (executor.run_one(last_first)) {
+  }
 
   MRSD_FUZZ_CHECK(
       !http::test::is_callback_exception(io_error),

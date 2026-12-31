@@ -1040,7 +1040,8 @@ stream of an HTTP/2 connection, not the connection.
   protocol error unless the stream was one of the last ten it had reset.
   And `read4()` shifts unsigned values: a frame whose first length byte is
   128 or more was undefined behaviour (found by the fuzzers within a minute
-  of their first HTTP/2 seeds).
+  of their first HTTP/2 seeds). HPACK's multi-byte integer is read as
+  `size_t`: as `unsigned long` its shift was undefined on Windows.
 
 ### Measured (macOS, the Docker Galera cluster of `tests/galera`)
 
