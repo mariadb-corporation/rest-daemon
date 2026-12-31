@@ -121,35 +121,21 @@ Server::Server(TlsServerContext *tls_context, IoThreads *threads,
 int Server::select_alpn(SSL *, const unsigned char **out, unsigned char *outlen,
                         const unsigned char *in, unsigned int inlen,
                         void *arg) {
-  using namespace std::literals;
+  // ours, the one we like best first; each name after a byte with its length
+  static const unsigned char k_protocols[] = "\x02h2\x08http/1.1";
+  static constexpr unsigned int k_h2_size = 3;
   const auto *server = static_cast<const Server *>(arg);
+  const unsigned int skip = server->http2_enabled_ ? 0 : k_h2_size;
 
-  // `in` is a list of names, each after a byte with its length.
-  const auto offered = [in,
-                        inlen](std::string_view name) -> const unsigned char * {
-    for (unsigned int pos = 0; pos < inlen;) {
-      const unsigned int length = in[pos];
-      if (pos + 1 + length > inlen) break;
-      if (std::string_view{reinterpret_cast<const char *>(in + pos + 1),
-                           length} == name) {
-        return in + pos + 1;
-      }
-      pos += 1 + length;
-    }
-    return nullptr;
-  };
-
-  for (const auto name : {"h2"sv, "http/1.1"sv}) {
-    if (name == "h2"sv && !server->http2_enabled_) continue;
-    if (const auto *found = offered(name)) {
-      *out = found;
-      *outlen = static_cast<unsigned char>(name.size());
-      return SSL_TLSEXT_ERR_OK;
-    }
+  // On no match `out` points at one of the client's: not to be used.
+  if (SSL_select_next_proto(const_cast<unsigned char **>(out), outlen,
+                            k_protocols + skip, sizeof(k_protocols) - 1 - skip,
+                            in, inlen) != OPENSSL_NPN_NEGOTIATED) {
+    // None of ours: go on without one, as before; the client then speaks
+    // HTTP/1.1 or gives up.
+    return SSL_TLSEXT_ERR_NOACK;
   }
-  // None of ours: go on without one, as before; the client then speaks
-  // HTTP/1.1 or gives up.
-  return SSL_TLSEXT_ERR_NOACK;
+  return SSL_TLSEXT_ERR_OK;
 }
 
 void Server::set_http2(bool enabled, uint32_t max_concurrent_streams) {

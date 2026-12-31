@@ -260,11 +260,12 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
   }
 
   /**
-   * restd: whether the caller runs on the thread that does this connection's
-   * I/O. Only that thread may use `cno_`.
+   * restd: whether the caller is inside consume(): in a libcno callback, on
+   * the thread that does this connection's I/O. Only there a response can
+   * be written at once.
    */
-  bool on_io_thread() const {
-    return io_thread_id_.load() == std::this_thread::get_id();
+  bool consuming_here() const {
+    return consuming_thread_.load() == std::this_thread::get_id();
   }
 
   /**
@@ -347,7 +348,6 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
 
   Pending on_net_receive(const std::error_code &ec,
                          std::size_t bytes_transferred) {
-    io_thread_id_ = std::this_thread::get_id();
     if (!running_) {
       return stop_running() ? k_pending_writing : k_pending_closing;
     }
@@ -362,9 +362,9 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
   }
 
   Pending process_input(const char *data, std::size_t size) {
-    in_consume_ = true;
+    consuming_thread_ = std::this_thread::get_id();
     const int result = consume(data, size);
-    in_consume_ = false;
+    consuming_thread_ = std::thread::id{};
 
     if (result < 0) {
       const cno_error_t *cno_ec = cno_error();
@@ -404,7 +404,6 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
   }
 
   Pending on_net_send(const std::error_code &ec, size_t size) {
-    io_thread_id_ = std::this_thread::get_id();
     bool has_more = true;
     bool should_close = false;
     {
@@ -590,9 +589,8 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
   std::atomic<bool> reading_pending_{false};
   std::atomic<bool> running_{true};
   std::atomic<bool> suspend_{false};
-  // restd: inside consume(), where libcno's callbacks run
-  bool in_consume_{false};
-  std::atomic<std::thread::id> io_thread_id_{};
+  // restd: the thread that is inside consume(), where libcno's callbacks run
+  std::atomic<std::thread::id> consuming_thread_{};
 
   ConnectionStatusCallbacks *connection_handler_;
 };

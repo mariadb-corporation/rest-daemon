@@ -52,7 +52,7 @@ class HTTP_SERVER_LIB_EXPORT RequestThreadPool : public RequestExecutor {
   RequestThreadPool(const RequestThreadPool &) = delete;
   RequestThreadPool &operator=(const RequestThreadPool &) = delete;
 
-  void execute(Task task) override;
+  [[nodiscard]] bool execute(Task task) override;
 
   /**
    * Let the tasks that run finish, drop the ones that wait, and end the

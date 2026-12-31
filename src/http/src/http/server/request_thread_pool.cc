@@ -44,13 +44,14 @@ RequestThreadPool::RequestThreadPool(size_t threads) {
 
 RequestThreadPool::~RequestThreadPool() { stop(); }
 
-void RequestThreadPool::execute(Task task) {
+bool RequestThreadPool::execute(Task task) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (stopping_) return;
+    if (stopping_) return false;
     tasks_.push_back(std::move(task));
   }
   has_work_.notify_one();
+  return true;
 }
 
 void RequestThreadPool::stop() {

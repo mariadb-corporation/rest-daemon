@@ -48,10 +48,11 @@ class HTTP_SERVER_LIB_EXPORT RequestExecutor {
   virtual ~RequestExecutor() = default;
 
   /**
-   * Run `task` some time later on another thread. A task that can't be run
-   * any more is dropped.
+   * Run `task` some time later on another thread.
+   *
+   * @retval false the task isn't taken: the executor is stopping
    */
-  virtual void execute(Task task) = 0;
+  [[nodiscard]] virtual bool execute(Task task) = 0;
 };
 
 }  // namespace server

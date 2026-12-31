@@ -166,7 +166,11 @@ using Connection = http::server::ServerConnection<Socket>;
 // wants.
 class HeldExecutor : public http::server::RequestExecutor {
  public:
-  void execute(Task task) override { tasks.push_back(std::move(task)); }
+  bool execute(Task task) override {
+    if (stopped) return false;
+    tasks.push_back(std::move(task));
+    return true;
+  }
 
   void run(size_t index) {
     auto task = std::move(tasks.at(index));
@@ -175,6 +179,7 @@ class HeldExecutor : public http::server::RequestExecutor {
   }
 
   std::vector<Task> tasks;
+  bool stopped{false};
 };
 
 class Callbacks : public Connection::ConnectionStatusCallbacks {
@@ -182,7 +187,6 @@ class Callbacks : public Connection::ConnectionStatusCallbacks {
   void on_connection_close(Connection::Parent *) override { closed = true; }
   void on_connection_io_error(Connection::Parent *,
                               const std::error_code &ec) override {
-    io_error = ec;
     // libcno's own words, as long as the error is its last one
     io_error_text = ec.message() + ": " + cno_error()->text;
   }
@@ -202,7 +206,6 @@ class Callbacks : public Connection::ConnectionStatusCallbacks {
   uint32_t max_streams{100};
   http::server::RequestExecutor *executor{nullptr};
   bool closed{false};
-  std::error_code io_error;
   std::string io_error_text;
 };
 
@@ -264,11 +267,6 @@ class Http2Client {
         client->completed.push_back(id);
         return 0;
       };
-      v.on_stream_end = [](void *self, uint32_t id, uint32_t code,
-                           enum CNO_PEER_KIND) {
-        static_cast<Http2Client *>(self)->ended[id] = code;
-        return 0;
-      };
       return v;
     }();
     cno_.cb_code = &vtable;
@@ -320,7 +318,6 @@ class Http2Client {
   std::map<uint32_t, Reply> replies;
   // the streams in the order their replies were complete
   std::vector<uint32_t> completed;
-  std::map<uint32_t, uint32_t> ended;
 
  private:
   cno_connection_t cno_;
@@ -443,6 +440,27 @@ TEST_F(Http2ServerConnection, a_later_request_is_answered_first) {
   EXPECT_TRUE(client.replies[slow].complete);
   EXPECT_EQ(client.replies[slow].body, "/slow|");
   EXPECT_EQ(client.completed, (std::vector<uint32_t>{fast, slow}));
+}
+
+TEST_F(Http2ServerConnection, a_request_nobody_can_run_answers_503) {
+  callbacks.executor = &executor;
+  executor.stopped = true;
+  start();
+  const auto refused = client.request("GET", "/a");
+  exchange();
+
+  EXPECT_TRUE(executor.tasks.empty());
+  EXPECT_TRUE(client.replies[refused].complete);
+  EXPECT_EQ(client.replies[refused].status, 503);
+
+  // and it doesn't count as one that is still worked on
+  executor.stopped = false;
+  const auto taken = client.request("GET", "/b");
+  exchange();
+  ASSERT_EQ(executor.tasks.size(), 1u);
+  executor.run(0);
+  exchange();
+  EXPECT_EQ(client.replies[taken].body, "/b|");
 }
 
 TEST_F(Http2ServerConnection, a_request_the_client_gave_up_is_not_run) {
@@ -599,6 +617,22 @@ TEST_F(Http1HeldHandlers, the_response_comes_when_the_handler_is_done) {
   EXPECT_NE(io.output.find("/b|"), std::string::npos);
 }
 
+TEST_F(Http1HeldHandlers, a_request_nobody_can_run_answers_503) {
+  executor.stopped = true;
+  send("GET /a HTTP/1.1\r\nHost: h\r\n\r\n");
+  EXPECT_TRUE(executor.tasks.empty());
+  EXPECT_EQ(io.output.substr(0, 12), "HTTP/1.1 503");
+
+  // and the connection doesn't wait for a handler
+  executor.stopped = false;
+  io.output.clear();
+  send("GET /b HTTP/1.1\r\nHost: h\r\n\r\n");
+  ASSERT_EQ(executor.tasks.size(), 1u);
+  executor.run(0);
+  io.run();
+  EXPECT_NE(io.output.find("/b|"), std::string::npos);
+}
+
 TEST_F(Http1HeldHandlers, pipelined_requests_are_handled_one_by_one) {
   send(
       "GET /a HTTP/1.1\r\nHost: h\r\n\r\n"
@@ -661,14 +695,14 @@ TEST(RequestThreadPool, tasks_run_side_by_side) {
 
   // Each task waits for the other one: with one thread they would not end.
   for (int i = 0; i < 2; ++i) {
-    pool.execute([&]() {
+    EXPECT_TRUE(pool.execute([&]() {
       std::unique_lock<std::mutex> lock(mutex);
       ++running;
       changed.notify_all();
       changed.wait(lock, [&]() { return running == 2; });
       ++finished;
       changed.notify_all();
-    });
+    }));
   }
   std::unique_lock<std::mutex> lock(mutex);
   EXPECT_TRUE(changed.wait_for(lock, std::chrono::seconds(30),
@@ -683,14 +717,14 @@ TEST(RequestThreadPool, stop_drops_what_waits_and_takes_nothing_new) {
   bool release = false;
   std::atomic<int> ran{0};
 
-  pool.execute([&]() {
+  EXPECT_TRUE(pool.execute([&]() {
     std::unique_lock<std::mutex> lock(mutex);
     started = true;
     changed.notify_all();
     changed.wait(lock, [&]() { return release; });
     ++ran;
-  });
-  pool.execute([&]() { ++ran; });
+  }));
+  EXPECT_TRUE(pool.execute([&]() { ++ran; }));
   {
     std::unique_lock<std::mutex> lock(mutex);
     ASSERT_TRUE(changed.wait_for(lock, std::chrono::seconds(30),
@@ -705,7 +739,7 @@ TEST(RequestThreadPool, stop_drops_what_waits_and_takes_nothing_new) {
     changed.notify_all();
   }
   stopper.join();
-  pool.execute([&]() { ++ran; });
+  EXPECT_FALSE(pool.execute([&]() { ++ran; }));
 
   // 1, or 2 if the first task ended before stop() got to the queue
   EXPECT_GE(ran.load(), 1);

@@ -82,15 +82,13 @@ std::optional<std::string> negotiated_protocol(
  * every other one is a TCP socket, or has one below.
  */
 template <typename Socket, typename F>
-auto post_to_io_thread(Socket &socket, F &&f, int)
-    -> decltype(socket.post(std::forward<F>(f)), void()) {
-  socket.post(std::forward<F>(f));
-}
-
-template <typename Socket, typename F>
-void post_to_io_thread(Socket &socket, F &&f, long) {
-  net::post(http::base::impl::get_socket(&socket)->get_executor(),
-            std::forward<F>(f));
+void post_to_io_thread(Socket &socket, F &&f) {
+  if constexpr (requires { socket.post(std::forward<F>(f)); }) {
+    socket.post(std::forward<F>(f));
+  } else {
+    net::post(http::base::impl::get_socket(&socket)->get_executor(),
+              std::forward<F>(f));
+  }
 }
 
 }  // namespace impl
@@ -229,36 +227,26 @@ class ServerConnection : public http::base::Connection<Socket> {
   }
 
   /**
-   * Send the response of a request.
-   *
-   * From a libcno callback on the I/O thread it is written at once. From
-   * anywhere else, a request handler's thread above all, it is queued and
-   * written by the I/O thread: only that thread may use libcno.
+   * Write the response of a request. Only for the connection's I/O thread:
+   * a libcno callback that answers a request itself. A request handler goes
+   * through its request (SessionData::send()), which queues the response
+   * when it runs on another thread.
    */
   bool send(const uint32_t *stream_id_ptr, const int status_code,
             const std::string &method, const std::string &path,
             const Headers &headers, const http::base::IOBuffer &data) override {
     if (!stream_id_ptr) return false;  // a server answers, it doesn't ask
 
-    const auto max_response_body_size =
-        connection_handler_->max_response_body_size();
-    if (body_size_exceeds_limit(max_response_body_size, data.length())) {
-      connection_handler_->log_max_response_body_size_rejection(
-          max_response_body_size, data.length());
-
-      Headers error_headers;
-      static const http::base::IOBuffer k_empty;
-      error_headers.add("Connection", "close");
-      error_headers.add("Content-Length", "0");
-      return send_or_queue(
-          *stream_id_ptr, base::status_code::InternalError,
-          base::status_code::to_string(base::status_code::InternalError),
-          error_headers, k_empty.get(), true);
+    if (response_too_large(data.length())) {
+      const auto response = Response::too_large(*stream_id_ptr);
+      return write_response(response.stream_id, response.status_code,
+                            response.status_text, response.headers,
+                            response.body, response.close_connection);
     }
 
     (void)path;  // a response has none
-    return send_or_queue(*stream_id_ptr, status_code, method, headers,
-                         data.get(), false);
+    return write_response(*stream_id_ptr, status_code, method, headers,
+                          data.get(), false);
   }
 
  private:
@@ -284,10 +272,39 @@ class ServerConnection : public http::base::Connection<Socket> {
               const http::base::Headers &headers,
               const http::base::IOBuffer &data) override {
       replied = true;
-      std::lock_guard<std::mutex> lock(link->mutex);
-      if (!link->connection) return false;
-      return link->connection->send(stream_id_ptr, status_code, method, path,
+      if (!stream_id_ptr) return false;
+
+      // The connection stays as long as the link is locked.
+      const auto connection = [this]() {
+        return static_cast<ServerConnection *>(link->connection);
+      };
+      bool too_large;
+      {
+        std::lock_guard<std::mutex> lock(link->mutex);
+        if (!connection()) return false;
+        if (connection()->consuming_here()) {
+          return connection()->send(stream_id_ptr, status_code, method, path,
                                     headers, data);
+        }
+        too_large = connection()->response_too_large(data.length());
+      }
+
+      // From a request handler's thread: only the I/O thread may use libcno,
+      // so it gets a copy to write. The copy is made without the lock.
+      auto response = too_large
+                          ? Response::too_large(*stream_id_ptr)
+                          : Response{*stream_id_ptr, status_code, method, {},
+                                     data.get(),     false};
+      if (!too_large) {
+        for (const auto &header : headers) {
+          response.headers.add(header.first, std::string{header.second});
+        }
+      }
+
+      std::lock_guard<std::mutex> lock(link->mutex);
+      if (!connection()) return false;
+      connection()->queue_response(std::move(response));
+      return true;
     }
 
     std::string get_peer_address() const override { return link->peer_address; }
@@ -321,7 +338,29 @@ class ServerConnection : public http::base::Connection<Socket> {
     Headers headers;
     std::string body;
     bool close_connection;
+
+    // what the client gets in place of a response that is over the limit
+    static Response too_large(const uint32_t stream_id) {
+      Response response{
+          stream_id,
+          base::status_code::InternalError,
+          base::status_code::to_string(base::status_code::InternalError),
+          {},
+          {},
+          true};
+      response.headers.add("Connection", "close");
+      response.headers.add("Content-Length", "0");
+      return response;
+    }
   };
+
+  bool response_too_large(const size_t size) {
+    const auto limit = connection_handler_->max_response_body_size();
+    if (!body_size_exceeds_limit(limit, size)) return false;
+
+    connection_handler_->log_max_response_body_size_rejection(limit, size);
+    return true;
+  }
 
   bool is_http2() const { return CNO_HTTP2 == Parent::cno_.mode; }
 
@@ -331,38 +370,30 @@ class ServerConnection : public http::base::Connection<Socket> {
    */
   int refused() const { return is_http2() ? 0 : 1; }
 
-  bool send_or_queue(const uint32_t stream_id, const int status_code,
-                     const std::string &status_text, const Headers &headers,
-                     const std::string &body, const bool close_connection) {
-    if (Parent::on_io_thread() && Parent::in_consume_) {
-      return write_response(stream_id, status_code, status_text, headers, body,
-                            close_connection);
-    }
-
-    Response response{stream_id, status_code, status_text,
-                      {},        body,        close_connection};
-    for (const auto &header : headers) {
-      response.headers.add(header.first, std::string{header.second});
-    }
+  /**
+   * Leave a response to the I/O thread. The caller holds the link's lock.
+   */
+  void queue_response(Response &&response) {
+    bool first;
     {
       std::lock_guard<std::mutex> lock(responses_mutex_);
+      first = responses_.empty();
       responses_.push_back(std::move(response));
     }
-    impl::post_to_io_thread(
-        Parent::socket_,
-        [link = link_]() {
-          http::base::ConnectionInterface *connection;
-          {
-            std::lock_guard<std::mutex> lock(link->mutex);
-            connection = link->connection;
-          }
-          // The connection goes on this thread only, so it is still there.
-          if (connection) {
-            static_cast<ServerConnection *>(connection)->write_responses();
-          }
-        },
-        0);
-    return true;
+    // Responses that wait already have their write_responses() under way.
+    if (!first) return;
+
+    impl::post_to_io_thread(Parent::socket_, [link = link_]() {
+      http::base::ConnectionInterface *connection;
+      {
+        std::lock_guard<std::mutex> lock(link->mutex);
+        connection = link->connection;
+      }
+      // The connection goes on this thread only, so it is still there.
+      if (connection) {
+        static_cast<ServerConnection *>(connection)->write_responses();
+      }
+    });
   }
 
   /**
@@ -374,19 +405,26 @@ class ServerConnection : public http::base::Connection<Socket> {
       std::lock_guard<std::mutex> lock(responses_mutex_);
       responses.swap(responses_);
     }
-    const bool waited = waits_for_handler_;
-    for (const auto &response : responses) {
+    // HTTP/1: nothing is read while a request is with its handler.
+    const bool waited = Parent::suspend_;
+    for (auto &response : responses) {
       write_response(response.stream_id, response.status_code,
                      response.status_text, response.headers, response.body,
-                     response.close_connection);
+                     response.close_connection, &response.body);
     }
 
-    if (waited && !waits_for_handler_) Parent::continue_input();
+    if (waited && !Parent::suspend_) Parent::continue_input();
   }
 
+  /**
+   * @param owned_body  `body` again if the caller has no more use for it:
+   *                    what the client doesn't take yet is then kept
+   *                    without a copy
+   */
   bool write_response(const uint32_t stream_id, const int status_code,
                       const std::string &status_text, const Headers &headers,
-                      const std::string &body, const bool close_connection) {
+                      const std::string &body, const bool close_connection,
+                      std::string *owned_body = nullptr) {
     // Keep the request: the stream may end while its response is written.
     std::shared_ptr<SessionData> session;
     if (auto it = sessions_.find(stream_id); it != sessions_.end()) {
@@ -394,7 +432,6 @@ class ServerConnection : public http::base::Connection<Socket> {
     }
     if (session && session->dispatched && !is_http2()) {
       // the next request of the connection may come
-      waits_for_handler_ = false;
       Parent::resume();
     }
     if (close_connection && !is_http2()) Parent::keep_alive_ = false;
@@ -414,28 +451,39 @@ class ServerConnection : public http::base::Connection<Socket> {
 
     // HTTP/2: the client takes the rest when it opens its window
     // (on_cno_flow_increase()).
-    if (!session) {
+    if (!session || session->cancelled || !session->unsent.empty()) {
       cno_write_reset(&this->cno_, stream_id, CNO_RST_INTERNAL_ERROR);
       return false;
     }
-    session->unsent.assign(body, written, std::string::npos);
-    session->unsent_offset = 0;
+    if (owned_body) {
+      session->unsent = std::move(*owned_body);
+      session->unsent_offset = written;
+    } else {
+      session->unsent.assign(body, written, std::string::npos);
+      session->unsent_offset = 0;
+    }
+    ++sessions_with_unsent_;
     return true;
   }
 
   void write_unsent(const std::shared_ptr<SessionData> &session) {
     if (session->unsent.empty()) return;
 
-    const auto size = session->unsent.size() - session->unsent_offset;
-    const int written = cno_write_data(
-        &this->cno_, session->stream_id(),
-        session->unsent.data() + session->unsent_offset, size, true);
-    if (written < 0 || static_cast<size_t>(written) == size) {
-      session->unsent.clear();
-      session->unsent_offset = 0;
+    // Taken out while it is written: the write may end the stream.
+    std::string body;
+    body.swap(session->unsent);
+    --sessions_with_unsent_;
+    const auto offset = session->unsent_offset;
+    const auto size = body.size() - offset;
+    const int written = cno_write_data(&this->cno_, session->stream_id(),
+                                       body.data() + offset, size, true);
+    if (written < 0 || static_cast<size_t>(written) == size ||
+        session->cancelled) {
       return;
     }
-    session->unsent_offset += written;
+    session->unsent.swap(body);
+    session->unsent_offset = offset + written;
+    ++sessions_with_unsent_;
   }
 
   int on_cno_flow_increase(const uint32_t id) override {
@@ -446,6 +494,8 @@ class ServerConnection : public http::base::Connection<Socket> {
       }
       return 0;
     }
+
+    if (sessions_with_unsent_ == 0) return 0;
 
     // Writing the end of a response ends its stream and takes it out of
     // sessions_.
@@ -466,8 +516,7 @@ class ServerConnection : public http::base::Connection<Socket> {
     const bool http2_enabled = connection_handler_->http2_enabled();
     const auto alpn = impl::negotiated_protocol(this->socket_);
     // Over TLS a client that wants HTTP/2 has to say so in the handshake.
-    if (alpn && (!http2_enabled || *alpn != "h2")) return Protocol::kHttp1;
-    if (!alpn && !http2_enabled) return Protocol::kHttp1;
+    if (!http2_enabled || (alpn && *alpn != "h2")) return Protocol::kHttp1;
 
     const auto size = std::min(early_input_.size(), k_preface.size());
     if (early_input_.compare(0, size, k_preface, 0, size) != 0) {
@@ -525,20 +574,16 @@ class ServerConnection : public http::base::Connection<Socket> {
     // A request that on_cno_message_head refused has no session; of an
     // HTTP/2 connection the rest of it still arrives.
     auto it = sessions_.find(session_id);
-    if (it == sessions_.end()) {
+    if (it == sessions_.end() || it->second->payload_limit_exceeded) {
       return refused();
     }
     const auto session = it->second;
-    if (session->payload_limit_exceeded) {
-      return refused();
-    }
 
     if (body_size_exceeds_limit(session->max_request_body_size,
                                 session->input_body_size, size)) {
       connection_handler_->log_max_request_body_size_rejection(
           session->max_request_body_size, std::nullopt);
       session->payload_limit_exceeded = true;
-      if (!is_http2()) Parent::keep_alive_ = false;
       session->request.send_reply(base::status_code::PayloadTooLarge);
       return refused();
     }
@@ -571,7 +616,6 @@ class ServerConnection : public http::base::Connection<Socket> {
     session->dispatched = true;
     if (!is_http2()) {
       // Nothing more is read until the response is written.
-      waits_for_handler_ = true;
       Parent::suspend();
     }
 
@@ -583,19 +627,43 @@ class ServerConnection : public http::base::Connection<Socket> {
     }
 
     ++session->link->requests_in_flight;
-    executor->execute([session, handler = request_handler_]() {
-      try {
-        run_request(session, handler);
-      } catch (...) {
-        if (!session->replied) {
+    const bool accepted =
+        executor->execute([session, handler = request_handler_]() {
           try {
-            session->request.send_error(base::status_code::InternalError);
+            run_request(session, handler);
           } catch (...) {
+            if (!session->replied) {
+              try {
+                session->request.send_error(base::status_code::InternalError);
+              } catch (...) {
+              }
+            }
           }
-        }
-      }
+          --session->link->requests_in_flight;
+        });
+    if (!accepted) {
+      // The server is going down; without an answer an HTTP/1 connection
+      // would wait for one.
       --session->link->requests_in_flight;
-    });
+      session->request.send_error(base::status_code::ServiceUnavailable);
+    }
+  }
+
+  /**
+   * Answer a request that isn't taken, without its URI: the answer doesn't
+   * need it, and parsing the path can throw (mysqlrouter::URIError, e.g. for
+   * "/%zz").
+   */
+  int reject(const uint32_t session_id, const base::method::key_type method,
+             http::base::Headers &&headers, const int status_code,
+             const bool error_page = false) {
+    ServerRequest request(this, session_id, method, "", std::move(headers));
+    if (error_page) {
+      request.send_error(status_code);
+    } else {
+      request.send_reply(status_code);
+    }
+    return refused();
   }
 
   static void run_request(const std::shared_ptr<SessionData> &session,
@@ -612,6 +680,7 @@ class ServerConnection : public http::base::Connection<Socket> {
   int on_cno_stream_end(const uint32_t id) override {
     if (auto it = sessions_.find(id); it != sessions_.end()) {
       it->second->cancelled = true;
+      if (!it->second->unsent.empty()) --sessions_with_unsent_;
       sessions_.erase(it);
     }
     return 0;
@@ -657,25 +726,18 @@ class ServerConnection : public http::base::Connection<Socket> {
     if (!authority.empty() && !input_headers.find("Host")) {
       input_headers.add("Host", std::move(authority));
     }
-    // restd: the rejections below reply without the request's URI, as the
-    // one for a method that isn't allowed does: they don't need it, and
-    // parsing the path can throw (mysqlrouter::URIError, e.g. for "/%zz").
     if (body_headers.has_transfer_encoding && body_headers.has_content_length) {
       connection_handler_->log_invalid_request_body_headers_rejection(
           "both Content-Length and Transfer-Encoding are present");
-      if (!is_http2()) Parent::keep_alive_ = false;
-      ServerRequest(this, session_id, method_key, "", std::move(input_headers))
-          .send_reply(base::status_code::BadRequest);
-      return refused();
+      return reject(session_id, method_key, std::move(input_headers),
+                    base::status_code::BadRequest);
     }
 
     if (body_headers.invalid_content_length) {
       connection_handler_->log_invalid_request_body_headers_rejection(
           "invalid Content-Length");
-      if (!is_http2()) Parent::keep_alive_ = false;
-      ServerRequest(this, session_id, method_key, "", std::move(input_headers))
-          .send_reply(base::status_code::BadRequest);
-      return refused();
+      return reject(session_id, method_key, std::move(input_headers),
+                    base::status_code::BadRequest);
     }
 
     const auto max_request_body_size =
@@ -684,25 +746,21 @@ class ServerConnection : public http::base::Connection<Socket> {
         *body_headers.content_length > max_request_body_size) {
       connection_handler_->log_max_request_body_size_rejection(
           max_request_body_size, body_headers.content_length);
-      if (!is_http2()) Parent::keep_alive_ = false;
-      ServerRequest(this, session_id, method_key, "", std::move(input_headers))
-          .send_reply(base::status_code::PayloadTooLarge);
-      return refused();
+      return reject(session_id, method_key, std::move(input_headers),
+                    base::status_code::PayloadTooLarge);
     }
 
     if (!known_method || !(*Parent::allowed_method_)[method_pos]) {
-      ServerRequest(this, session_id, method_key, "", std::move(input_headers))
-          .send_error(base::status_code::NotImplemented);
-      return refused();
+      return reject(session_id, method_key, std::move(input_headers),
+                    base::status_code::NotImplemented, true);
     }
 
     // HTTP/2: a client can end a stream and open the next one faster than
     // the handlers finish. The requests it left behind still count.
     if (link_->requests_in_flight.load() >=
         connection_handler_->http2_max_concurrent_streams()) {
-      ServerRequest(this, session_id, method_key, "", std::move(input_headers))
-          .send_error(base::status_code::ServiceUnavailable);
-      return refused();
+      return reject(session_id, method_key, std::move(input_headers),
+                    base::status_code::ServiceUnavailable, true);
     }
 
     sessions_.erase(session_id);
@@ -719,9 +777,8 @@ class ServerConnection : public http::base::Connection<Socket> {
           "Content-Type", "text/html; charset=ISO-8859-1");
       sessions_.emplace(session_id, std::move(session));
     } catch (...) {
-      ServerRequest(this, session_id, method_key, "", http::base::Headers{})
-          .send_error(base::status_code::BadRequest);
-      return refused();
+      return reject(session_id, method_key, http::base::Headers{},
+                    base::status_code::BadRequest, true);
     }
 
     return 0;
@@ -729,8 +786,8 @@ class ServerConnection : public http::base::Connection<Socket> {
 
   bool first_request_{true};
   bool protocol_chosen_{false};
-  // HTTP/1: a request is with its handler and nothing is read
-  bool waits_for_handler_{false};
+  // HTTP/2: requests with a rest of their response in `unsent`
+  size_t sessions_with_unsent_{0};
   // what the client sent before the HTTP version was known
   std::string early_input_;
   std::shared_ptr<ConnectionLink> link_{std::make_shared<ConnectionLink>()};

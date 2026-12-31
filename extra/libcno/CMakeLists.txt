@@ -20,6 +20,11 @@ IF(APPLE_XCODE)
   STRING_APPEND(CMAKE_C_FLAGS " -Wno-shorten-64-to-32")
 ENDIF()
 
+# restd: cno/core.c differs from the upstream commit in one place, marked
+# "restd:" there: a WINDOW_UPDATE or RST_STREAM frame for a stream that has
+# ended is ignored (RFC 9113, 5.1) and no longer ends the connection. A new
+# libcno has to get the change again, unless it brings it along.
+#
 # Following targets were created to mimic behavior of following
 # files supplied by libcno:
 #
