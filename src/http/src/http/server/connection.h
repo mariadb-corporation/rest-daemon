@@ -744,20 +744,32 @@ class ServerConnection : public http::base::Connection<Socket> {
     }
 
     auto *executor = connection_handler_->request_executor();
-    if (!executor) {
-      if (is_http2()) {
-        run_request_or_fail(session, request_handler_);
+    // On this thread: all of the request if there are no request threads,
+    // else what of it can't take long.
+    RequestHandlerInterface::Deferred deferred;
+    const auto handle_here = [&]() {
+      if (executor) {
+        deferred = request_handler_->route_or_defer(session->request);
       } else {
-        // An exception ends the connection (cno/callback_init.cc).
-        run_request(session, request_handler_);
+        request_handler_->route(session->request);
       }
-      return;
+      return !deferred;
+    };
+    if (is_http2()) {
+      run_request_or_fail(session, handle_here);
+    } else {
+      // An exception ends the connection (cno/callback_init.cc).
+      run_request(session, handle_here);
     }
+    if (!deferred) return;
 
     session->enter_flight();
     const bool accepted =
-        executor->execute([session, handler = request_handler_]() {
-          run_request_or_fail(session, handler);
+        executor->execute([session, deferred = std::move(deferred)]() {
+          run_request_or_fail(session, [&]() {
+            deferred(session->request);
+            return true;
+          });
           session->leave_flight();
         });
     if (!accepted) {
@@ -785,13 +797,16 @@ class ServerConnection : public http::base::Connection<Socket> {
     return refused();
   }
 
+  /**
+   * @param handle  handles the request; returns whether it is done with it
+   */
+  template <typename Handle>
   static void run_request(const std::shared_ptr<SessionData> &session,
-                          RequestHandlerInterface *handler) {
+                          Handle &&handle) {
     if (session->cancelled) return;
 
-    handler->route(session->request);
     // Without a response an HTTP/1 connection would wait for ever.
-    if (!session->replied) {
+    if (handle() && !session->replied) {
       session->request.send_error(base::status_code::InternalError);
     }
   }
@@ -801,10 +816,11 @@ class ServerConnection : public http::base::Connection<Socket> {
    * request: the other requests of the connection have nothing to do with
    * it.
    */
+  template <typename Handle>
   static void run_request_or_fail(const std::shared_ptr<SessionData> &session,
-                                  RequestHandlerInterface *handler) {
+                                  Handle &&handle) {
     try {
-      run_request(session, handler);
+      run_request(session, std::forward<Handle>(handle));
     } catch (...) {
       if (session->replied) return;
       try {

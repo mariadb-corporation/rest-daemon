@@ -40,6 +40,9 @@ class HttpStaticFolderHandler : public ::http::base::RequestHandler {
 
   void handle_request(http::base::Request &req) override;
 
+  // A file is read from the disk at once. A realm may ask its backend.
+  bool may_wait() const override { return !require_realm_.empty(); }
+
  private:
   std::string static_basedir_;
   std::string require_realm_;

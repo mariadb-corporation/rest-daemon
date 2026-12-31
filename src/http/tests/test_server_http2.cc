@@ -229,13 +229,22 @@ class EchoHandler : public http::server::RequestHandlerInterface {
     if (const auto *host = request.get_input_headers().find(":authority")) {
       hosts.push_back(*host);
     }
-    if (path == "/silent") return;
+    if (path == "/silent" || path == "/quick/silent") return;
     if (path == "/throw") throw std::runtime_error("handler failed");
 
     std::string body = path == "/big"   ? std::string(1 << 20, 'b')
                        : path == "/mid" ? std::string(90000, 'm')
                                         : path + "|" + request.get_input_body();
     request.send_reply(200, "Ok", http::base::IOBuffer{std::move(body)});
+  }
+
+  // "/quick...": handled where the request is read
+  Deferred route_or_defer(http::base::Request &request) override {
+    if (request.get_uri().get_path().rfind("/quick", 0) == 0) {
+      route(request);
+      return {};
+    }
+    return RequestHandlerInterface::route_or_defer(request);
   }
 
   std::vector<std::string> paths;
@@ -500,6 +509,25 @@ TEST_F(Http2ServerConnection, the_request_bodies_of_a_connection_are_limited) {
   executor.run(0);
   exchange();
   EXPECT_EQ(client.replies[later].body, "/later|" + body);
+}
+
+// A request that can't take long doesn't go to a request thread.
+TEST_F(Http2ServerConnection, a_quick_request_is_answered_at_once) {
+  callbacks.executor = &executor;
+  start();
+  const auto slow = client.request("GET", "/slow");
+  const auto quick = client.request("GET", "/quick");
+  const auto silent = client.request("GET", "/quick/silent");
+  exchange();
+
+  ASSERT_EQ(executor.tasks.size(), 1u);
+  EXPECT_EQ(client.replies[quick].body, "/quick|");
+  EXPECT_EQ(client.replies[silent].status, 500);
+  EXPECT_FALSE(client.replies[slow].complete);
+
+  executor.run(0);
+  exchange();
+  EXPECT_EQ(client.replies[slow].body, "/slow|");
 }
 
 TEST_F(Http2ServerConnection, a_request_nobody_can_run_answers_503) {
@@ -784,6 +812,23 @@ TEST_F(Http1HeldHandlers, the_response_comes_when_the_handler_is_done) {
   // and the connection reads on
   io.output.clear();
   send("GET /b HTTP/1.1\r\nHost: h\r\n\r\n");
+  ASSERT_EQ(executor.tasks.size(), 1u);
+  executor.run(0);
+  io.run();
+  EXPECT_NE(io.output.find("/b|"), std::string::npos);
+}
+
+TEST_F(Http1HeldHandlers, a_quick_request_is_answered_at_once) {
+  send("GET /quick HTTP/1.1\r\nHost: h\r\n\r\n");
+  EXPECT_TRUE(executor.tasks.empty());
+  EXPECT_NE(io.output.find("/quick|"), std::string::npos);
+
+  // and the connection reads on
+  io.output.clear();
+  send(
+      "GET /quick/2 HTTP/1.1\r\nHost: h\r\n\r\n"
+      "GET /b HTTP/1.1\r\nHost: h\r\n\r\n");
+  EXPECT_NE(io.output.find("/quick/2|"), std::string::npos);
   ASSERT_EQ(executor.tasks.size(), 1u);
   executor.run(0);
   io.run();

@@ -28,6 +28,8 @@
 #ifndef ROUTER_SRC_HTTP_SRC_HTTP_SERVER_REQUEST_HANDLER_INTERFACE_H_
 #define ROUTER_SRC_HTTP_SRC_HTTP_SERVER_REQUEST_HANDLER_INTERFACE_H_
 
+#include <functional>
+
 #include "http/base/request.h"
 
 #include "mysqlrouter/http_server_lib_export.h"
@@ -40,6 +42,23 @@ class HTTP_SERVER_LIB_EXPORT RequestHandlerInterface {
   virtual ~RequestHandlerInterface() = default;
 
   virtual void route(http::base::Request &request) = 0;
+
+  /**
+   * restd: what is left of a request that route_or_defer() did not handle.
+   */
+  using Deferred = std::function<void(http::base::Request &)>;
+
+  /**
+   * restd: handle the request at once if that can't take long (a static
+   * file, an error). The caller is a thread that does the I/O of many
+   * connections.
+   *
+   * @returns what handles the request, for a thread that may wait; empty if
+   *          the request is handled
+   */
+  virtual Deferred route_or_defer(http::base::Request &) {
+    return [this](http::base::Request &request) { route(request); };
+  }
 };
 
 }  // namespace server

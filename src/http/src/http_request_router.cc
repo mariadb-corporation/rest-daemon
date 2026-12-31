@@ -287,6 +287,11 @@ void HttpRequestRouter::clear_default_route() {
 }
 
 void HttpRequestRouter::route(http::base::Request &req) {
+  if (const auto deferred = route_or_defer(req)) deferred(req);
+}
+
+HttpRequestRouter::Deferred HttpRequestRouter::route_or_defer(
+    http::base::Request &req) {
   const auto &uri = req.get_uri();
 
   // CONNECT can't be routed to the request handlers as it doesn't have a "path"
@@ -310,7 +315,7 @@ void HttpRequestRouter::route(http::base::Request &req) {
     } else {
       req.send_error(HttpStatusCode::MethodNotAllowed);
     }
-    return;
+    return {};
   }
 
   std::string url_host;
@@ -321,12 +326,18 @@ void HttpRequestRouter::route(http::base::Request &req) {
 
   auto handler = find_route_handler(url_host, uri.get_path());
 
-  if (handler) {
-    handler->handle_request(req);
-    return;
+  if (!handler) {
+    handler_not_found(req);
+    return {};
+  }
+  if (handler->may_wait()) {
+    return [handler](http::base::Request &request) {
+      handler->handle_request(request);
+    };
   }
 
-  handler_not_found(req);
+  handler->handle_request(req);
+  return {};
 }
 
 namespace {

@@ -1025,6 +1025,11 @@ stream of an HTTP/2 connection, not the connection.
   HTTP/2 connection (`kHttp2ResponseBodyBudgetFactor`); a response that
   would go over it becomes 503, and no new request is run for a client
   that is over it already.
+- **Handlers that never wait** (`RequestHandler::may_wait()`: the static
+  folder without a realm; also an unknown path) run on the I/O thread:
+  `route_or_defer()` handles them or returns what a request thread runs.
+  The 6-byte static file is back at 52,000 requests a second, as with
+  `request_threads=0`. The REST handlers all may wait.
 - **The host of a request** stays the header `:authority` for both versions,
   as libcno hands it on and as the request router and OAuth2 read it.
 - **libcno, changed:** a WINDOW_UPDATE or RST_STREAM for a stream that has
@@ -1058,8 +1063,6 @@ stream of an HTTP/2 connection, not the connection.
 - The 30 seconds the server gives its connections at a stop
   (`kStopGracePeriod`) are not an option. An HTTP/1.1 request that is with
   its handler is still waited for after them, as before.
-- All handlers go to the request threads, also the ones that never wait
-  (static files): that costs the quarter measured above.
 - Linux and Windows builds were only run by CI.
 
 ## Open point: ids and names shared with the shell and plugins (review later)

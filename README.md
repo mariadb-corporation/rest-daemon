@@ -403,9 +403,11 @@ connection are answered as they finish, in any order. An HTTP/1.1 connection
 still handles one request at a time.
 
 The requests are handled by request threads, not by the threads that read and
-write the connections. With `request_threads=0` the I/O threads handle them,
-as before: that is faster for requests that take microseconds, and a request
-that takes long then holds up every connection of its I/O thread.
+write the connections. A request that can't take long (a file of
+`static_folder` without a realm, an unknown path) is answered by the I/O
+thread itself. With `request_threads=0` the I/O threads handle all requests,
+as before: a request that takes long then holds up every connection of its
+I/O thread.
 
 | Option | |
 |---|---|

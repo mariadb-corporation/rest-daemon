@@ -39,6 +39,13 @@ class HTTP_COMMON_EXPORT RequestHandler {
  public:
   virtual void handle_request(http::base::Request &req) = 0;
 
+  /**
+   * restd: whether handle_request() may wait, for a database or another
+   * server. A handler that never does is run by the thread that reads the
+   * request, without the way over a request thread.
+   */
+  virtual bool may_wait() const { return true; }
+
   RequestHandler() = default;
   explicit RequestHandler(const RequestHandler &) = delete;
   RequestHandler &operator=(const RequestHandler &) = delete;

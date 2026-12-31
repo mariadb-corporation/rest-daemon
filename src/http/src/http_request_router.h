@@ -61,6 +61,7 @@ class HTTP_SERVER_LIB_EXPORT HttpRequestRouter
   void set_default_route(std::unique_ptr<RequestHandler> cb);
   void clear_default_route();
   void route(http::base::Request &req) override;
+  Deferred route_or_defer(http::base::Request &req) override;
 
   void require_realm(const std::string &realm) { require_realm_ = realm; }
 
