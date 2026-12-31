@@ -53,7 +53,15 @@ HttpStaticFolderHandler::HttpStaticFolderHandler(std::string static_basedir,
     : static_basedir_(std::move(static_basedir)),
       require_realm_{std::move(require_realm)} {}
 
-void HttpStaticFolderHandler::handle_request(http::base::Request &req) {
+namespace {
+// A file up to this size is read by the thread that reads the request.
+constexpr off_t kQuickFileSize{256 * 1024};
+}  // namespace
+
+bool HttpStaticFolderHandler::handle(http::base::Request &req,
+                                     const bool only_if_quick) {
+  if (only_if_quick && !require_realm_.empty()) return false;
+
   auto &parsed_uri{req.get_uri()};
 
   if (!require_realm_.empty()) {
@@ -61,7 +69,7 @@ void HttpStaticFolderHandler::handle_request(http::base::Request &req) {
             HttpAuthRealmComponent::get_instance().get(require_realm_)) {
       if (HttpAuth::require_auth(req, realm)) {
         // request is already handled, nothing to do
-        return;
+        return true;
       }
 
       // access granted, fall through
@@ -80,7 +88,7 @@ void HttpStaticFolderHandler::handle_request(http::base::Request &req) {
   // parent, as canonicalize took "..\0" for a name.
   if (unescaped.find('\0') != std::string::npos) {
     req.send_error(HttpStatusCode::NotFound);
-    return;
+    return true;
   }
   file_path += http::base::http_uri_path_canonicalize(unescaped);
 
@@ -96,13 +104,13 @@ void HttpStaticFolderHandler::handle_request(http::base::Request &req) {
       case ENAMETOOLONG:
       case ELOOP:
         req.send_error(HttpStatusCode::NotFound);
-        return;
+        return true;
       case EACCES:
         req.send_error(HttpStatusCode::Forbidden);
-        return;
+        return true;
       default:
         req.send_error(HttpStatusCode::InternalError);
-        return;
+        return true;
     }
   }
 
@@ -110,7 +118,7 @@ void HttpStaticFolderHandler::handle_request(http::base::Request &req) {
       req.get_method() != HttpMethod::Head) {
     req.send_error(HttpStatusCode::MethodNotAllowed);
 
-    return;
+    return true;
   }
 
   // if we have a directory, check if it contains a index.html file
@@ -122,14 +130,16 @@ void HttpStaticFolderHandler::handle_request(http::base::Request &req) {
         // it was a directory, but there is no index-file
         req.send_error(HttpStatusCode::Forbidden);
 
-        return;
+        return true;
       } else {
         req.send_error(HttpStatusCode::InternalError);
 
-        return;
+        return true;
       }
     }
   }
+
+  if (only_if_quick && st.st_size > kQuickFileSize) return false;
 
   auto res = stdx::io::file_handle::file({}, file_path);
   if (!res) {
@@ -140,18 +150,18 @@ void HttpStaticFolderHandler::handle_request(http::base::Request &req) {
       // either a race or apparmor
       req.send_error(HttpStatusCode::NotFound);
 
-      return;
+      return true;
     } else {
       // if it was a directory
       req.send_error(HttpStatusCode::InternalError);
 
-      return;
+      return true;
     }
   } else {
     auto fh = std::move(res.value());
     if (!req.is_modified_since(st.st_mtime)) {
       req.send_error(HttpStatusCode::NotModified);
-      return;
+      return true;
     }
 
     req.add_last_modified(st.st_mtime);
@@ -171,13 +181,13 @@ void HttpStaticFolderHandler::handle_request(http::base::Request &req) {
       if (result < 0) {
         if (errno == EINTR) continue;
         req.send_error(HttpStatusCode::InternalError);
-        return;
+        return true;
       }
       // restd: the file shrank since the stat(): an end of file before its
       // size looped here for ever
       if (result == 0) {
         req.send_error(HttpStatusCode::InternalError);
-        return;
+        return true;
       }
 
       offset += result;
@@ -194,6 +204,7 @@ void HttpStaticFolderHandler::handle_request(http::base::Request &req) {
                    HttpStatusCode::get_default_status_text(HttpStatusCode::Ok),
                    chunk);
 
-    return;
+    return true;
   }
+  return true;
 }

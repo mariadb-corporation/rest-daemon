@@ -1025,11 +1025,14 @@ stream of an HTTP/2 connection, not the connection.
   HTTP/2 connection (`kHttp2ResponseBodyBudgetFactor`); a response that
   would go over it becomes 503, and no new request is run for a client
   that is over it already.
-- **Handlers that never wait** (`RequestHandler::may_wait()`: the static
-  folder without a realm; also an unknown path) run on the I/O thread:
-  `route_or_defer()` handles them or returns what a request thread runs.
-  The 6-byte static file is back at 52,000 requests a second, as with
-  `request_threads=0`. The REST handlers all may wait.
+- **Requests that can't take long** run on the I/O thread: a handler says
+  so per request (`RequestHandler::handle_if_quick()`), and the router's
+  `route_or_defer()` handles the request or returns what a request thread
+  runs. Quick are a static file up to 256 KiB and an unknown path, both
+  only without a realm (a password hash is computed). The 6-byte static
+  file is back at 52,000 requests a second, as with `request_threads=0`.
+  No REST handler is quick; `HandlerString` and `HandlerRedirection`
+  without authentication could be.
 - **The host of a request** stays the header `:authority` for both versions,
   as libcno hands it on and as the request router and OAuth2 read it.
 - **libcno, changed:** a WINDOW_UPDATE or RST_STREAM for a stream that has

@@ -746,21 +746,15 @@ class ServerConnection : public http::base::Connection<Socket> {
     auto *executor = connection_handler_->request_executor();
     // On this thread: all of the request if there are no request threads,
     // else what of it can't take long.
-    RequestHandlerInterface::Deferred deferred;
     const auto handle_here = [&]() {
-      if (executor) {
-        deferred = request_handler_->route_or_defer(session->request);
-      } else {
-        request_handler_->route(session->request);
-      }
-      return !deferred;
+      if (executor) return request_handler_->route_or_defer(session->request);
+      request_handler_->route(session->request);
+      return Deferred{};
     };
-    if (is_http2()) {
-      run_request_or_fail(session, handle_here);
-    } else {
-      // An exception ends the connection (cno/callback_init.cc).
-      run_request(session, handle_here);
-    }
+    // An HTTP/1 handler's exception ends the connection
+    // (cno/callback_init.cc).
+    auto deferred = is_http2() ? run_request_or_fail(session, handle_here)
+                               : run_request(session, handle_here);
     if (!deferred) return;
 
     session->enter_flight();
@@ -768,7 +762,7 @@ class ServerConnection : public http::base::Connection<Socket> {
         executor->execute([session, deferred = std::move(deferred)]() {
           run_request_or_fail(session, [&]() {
             deferred(session->request);
-            return true;
+            return Deferred{};
           });
           session->leave_flight();
         });
@@ -797,18 +791,23 @@ class ServerConnection : public http::base::Connection<Socket> {
     return refused();
   }
 
+  using Deferred = RequestHandlerInterface::Deferred;
+
   /**
-   * @param handle  handles the request; returns whether it is done with it
+   * @param handle  handles the request, or returns what does
+   * @returns what `handle` left to do; empty if the request is handled
    */
   template <typename Handle>
-  static void run_request(const std::shared_ptr<SessionData> &session,
-                          Handle &&handle) {
-    if (session->cancelled) return;
+  static Deferred run_request(const std::shared_ptr<SessionData> &session,
+                              const Handle &handle) {
+    if (session->cancelled) return {};
 
+    auto deferred = handle();
     // Without a response an HTTP/1 connection would wait for ever.
-    if (handle() && !session->replied) {
+    if (!deferred && !session->replied) {
       session->request.send_error(base::status_code::InternalError);
     }
+    return deferred;
   }
 
   /**
@@ -817,17 +816,18 @@ class ServerConnection : public http::base::Connection<Socket> {
    * it.
    */
   template <typename Handle>
-  static void run_request_or_fail(const std::shared_ptr<SessionData> &session,
-                                  Handle &&handle) {
+  static Deferred run_request_or_fail(
+      const std::shared_ptr<SessionData> &session, const Handle &handle) {
     try {
-      run_request(session, std::forward<Handle>(handle));
+      return run_request(session, handle);
     } catch (...) {
-      if (session->replied) return;
+      if (session->replied) return {};
       try {
         session->request.send_error(base::status_code::InternalError);
       } catch (...) {
       }
     }
+    return {};
   }
 
   int on_cno_stream_end(const uint32_t id) override {

@@ -137,6 +137,14 @@ class HTTP_SERVER_LIB_EXPORT HttpRequestRouter
   // if no routes are specified, return 404
   void handler_not_found(http::base::Request &req);
 
+  /**
+   * restd: the handler of a request.
+   *
+   * @retval std::nullopt the request is answered (CONNECT)
+   * @retval nullptr      there is none: handler_not_found()
+   */
+  std::optional<BaseRequestHandlerPtr> find_handler(http::base::Request &req);
+
   BaseRequestHandlerPtr find_route_handler(std::string_view url_host,
                                            std::string_view path);
 

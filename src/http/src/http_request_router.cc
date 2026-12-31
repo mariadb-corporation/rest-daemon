@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <memory>
 #include <stdexcept>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -287,11 +288,39 @@ void HttpRequestRouter::clear_default_route() {
 }
 
 void HttpRequestRouter::route(http::base::Request &req) {
-  if (const auto deferred = route_or_defer(req)) deferred(req);
+  const auto handler = find_handler(req);
+  if (!handler) return;
+
+  if (*handler) {
+    (*handler)->handle_request(req);
+  } else {
+    handler_not_found(req);
+  }
 }
 
 HttpRequestRouter::Deferred HttpRequestRouter::route_or_defer(
     http::base::Request &req) {
+  auto handler = find_handler(req);
+  if (!handler) return {};
+
+  if (!*handler) {
+    // a realm computes a password hash
+    if (!require_realm_.empty()) {
+      return
+          [this](http::base::Request &request) { handler_not_found(request); };
+    }
+    handler_not_found(req);
+    return {};
+  }
+
+  if ((*handler)->handle_if_quick(req)) return {};
+  return [handler = std::move(*handler)](http::base::Request &request) {
+    handler->handle_request(request);
+  };
+}
+
+std::optional<HttpRequestRouter::BaseRequestHandlerPtr>
+HttpRequestRouter::find_handler(http::base::Request &req) {
   const auto &uri = req.get_uri();
 
   // CONNECT can't be routed to the request handlers as it doesn't have a "path"
@@ -315,7 +344,7 @@ HttpRequestRouter::Deferred HttpRequestRouter::route_or_defer(
     } else {
       req.send_error(HttpStatusCode::MethodNotAllowed);
     }
-    return {};
+    return std::nullopt;
   }
 
   std::string url_host;
@@ -324,20 +353,7 @@ HttpRequestRouter::Deferred HttpRequestRouter::route_or_defer(
     url_host = *hdr_host;
   }
 
-  auto handler = find_route_handler(url_host, uri.get_path());
-
-  if (!handler) {
-    handler_not_found(req);
-    return {};
-  }
-  if (handler->may_wait()) {
-    return [handler](http::base::Request &request) {
-      handler->handle_request(request);
-    };
-  }
-
-  handler->handle_request(req);
-  return {};
+  return find_route_handler(url_host, uri.get_path());
 }
 
 namespace {
