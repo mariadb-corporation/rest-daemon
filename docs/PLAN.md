@@ -1038,6 +1038,9 @@ stream of an HTTP/2 connection, not the connection.
 - **libcno, changed:** a WINDOW_UPDATE or RST_STREAM for a stream that has
   ended is ignored, as RFC 9113 5.1 says; libcno closed the connection with a
   protocol error unless the stream was one of the last ten it had reset.
+  And `read4()` shifts unsigned values: a frame whose first length byte is
+  128 or more was undefined behaviour (found by the fuzzers within a minute
+  of their first HTTP/2 seeds).
 
 ### Measured (macOS, the Docker Galera cluster of `tests/galera`)
 

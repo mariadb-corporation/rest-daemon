@@ -1,0 +1,6 @@
+GET /none HTTP/1.1
+Host: h
+
+GET /throw HTTP/1.1
+Host: h
+

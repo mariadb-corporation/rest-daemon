@@ -58,6 +58,16 @@ MRSD_ADD_FUZZER(http_request_fuzz
   DICT http.dict
   MAX_LEN 16384)
 
+# the same bytes with the request handlers on "request threads"
+MRSD_ADD_FUZZER(http_streams_fuzz
+  LINK_LIBRARIES http_server_lib http_common
+  INCLUDE_DIRECTORIES
+    ${PROJECT_SOURCE_DIR}/src/http/src
+    ${PROJECT_SOURCE_DIR}/src/http/tests  # server_connection_driver.h
+    $<TARGET_PROPERTY:http_server_lib,INCLUDE_DIRECTORIES>
+  DICT http.dict
+  MAX_LEN 16384)
+
 MRSD_ADD_FUZZER(uri_fuzz
   LINK_LIBRARIES mysql_rest_service http_common
   INCLUDE_DIRECTORIES ${PROJECT_SOURCE_DIR}/src/http/src ${_mrs_includes}

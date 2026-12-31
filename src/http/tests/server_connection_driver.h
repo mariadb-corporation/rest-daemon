@@ -77,6 +77,13 @@ class FakeSocket {
   }
   stdx::expected<void, std::error_code> cancel() { return {}; }
 
+  // the connection's way to its "I/O thread": what a request handler on
+  // another thread leaves for it
+  template <typename F>
+  void post(F &&f) {
+    io_->completions.emplace_back(std::forward<F>(f));
+  }
+
   template <typename Buffers, typename Handler>
   void async_send(const Buffers &buffers, Handler &&handler) {
     size_t size = 0;
@@ -141,8 +148,13 @@ class FakeConnectionCallbacks
   void log_max_request_body_size_rejection(uint64_t,
                                            std::optional<uint64_t>) override {}
   void log_max_response_body_size_rejection(uint64_t, uint64_t) override {}
+  http::server::RequestExecutor *request_executor() override {
+    return executor;
+  }
 
   std::error_code io_error;
+  // where the request handlers run; nullptr: in the connection's callbacks
+  http::server::RequestExecutor *executor{nullptr};
 
  private:
   uint64_t max_request_body_size_;
@@ -160,6 +172,17 @@ inline bool is_callback_exception(const std::error_code &ec) {
 }
 
 /**
+ * What run_server_connection() does beside feeding the input.
+ */
+struct ConnectionRunOptions {
+  // gets the request handlers in place of the connection's callbacks
+  http::server::RequestExecutor *executor{nullptr};
+  // called after each completion, with the number of completions so far:
+  // the place to run what the executor holds, or to stop the connection
+  std::function<void(FakeServerConnection &, size_t)> after_step;
+};
+
+/**
  * Feeds `input` to a server connection in reads of `read_size` bytes and
  * returns what the server wrote back. Every method the server knows is
  * allowed. The connection's last I/O error goes to `io_error`, if given: an
@@ -169,7 +192,8 @@ inline bool is_callback_exception(const std::error_code &ec) {
 inline std::string run_server_connection(
     std::string_view input, size_t read_size,
     http::server::RequestHandlerInterface *handler,
-    uint64_t max_request_body_size, std::error_code *io_error = nullptr) {
+    uint64_t max_request_body_size, std::error_code *io_error = nullptr,
+    const ConnectionRunOptions &options = {}) {
   FakeIo io;
   io.input = input;
   io.read_size = std::max<size_t>(read_size, 1);
@@ -177,16 +201,19 @@ inline std::string run_server_connection(
   http::base::method::Bitset allowed_methods;
   allowed_methods.set();
   FakeConnectionCallbacks callbacks(max_request_body_size);
+  callbacks.executor = options.executor;
   {
     FakeServerConnection connection(FakeSocket{&io}, &allowed_methods, handler,
                                     &callbacks);
     connection.start();
     // at most one read per input byte, plus the sends and the end
-    size_t steps = 4 * input.size() + 64;
-    while (!io.completions.empty() && steps-- > 0) {
+    const size_t max_steps = 4 * input.size() + 64;
+    for (size_t step = 1; !io.completions.empty() && step <= max_steps;
+         ++step) {
       auto completion = std::move(io.completions.front());
       io.completions.pop_front();
       completion();
+      if (options.after_step) options.after_step(connection, step);
     }
     // the completions left refer to the connection: drop them first
     io.completions.clear();

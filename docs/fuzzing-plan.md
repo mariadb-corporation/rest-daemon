@@ -75,6 +75,7 @@ New targets, in the order an unauthenticated client can reach the code:
 | # | Target | Input | Property beyond "no crash" |
 |---|---|---|---|
 | 1 | HTTP parsing | raw bytes into a libcno connection: request line, headers, chunked bodies; HTTP/2 is reachable since 2026-12-31 (an input that starts with the preface; `http2=1` is the default), so this target now covers libcno's HTTP/2 frames and HPACK too. Before that: HTTP/2 is not reachable (the server refuses the prior-knowledge preface, and libcno's default refusal of `Upgrade: h2c` is never changed); the `Content-Length` and `Transfer-Encoding` checks | the body limit holds |
+| 1b | HTTP/2 streams | as 1, with request threads: the first three bytes choose the size of the reads, when the handlers held back run and in which order, and when the connection is told to stop; handlers that answer late, with a large body, with none, by throwing, and on the I/O thread | the body limit holds; no exception leaves a callback; a handler that runs after its connection is gone does no harm |
 | 2 | URI and routing | `http::base::Uri`, percent-decoding, the static-file path, the request router's matchers, the `Accept` and cookie parsers | a parsed URI written and parsed again is the same; a static-file path never leaves its folder |
 | 3 | Authentication | SCRAM client-first and client-final messages, JWT decode and verify, credential parsing (JSON and Basic), the auth options parser, the identity provider's JSON for OAuth2 and OIDC | no input is accepted without the key or password |
 | 4 | Filter object (`?q=`) | JSON into `filter_object_generator.cc` | the WHERE clause is one expression with balanced quoting; every value from the input is a literal or a bound parameter |
@@ -271,7 +272,10 @@ Done (2026-12-16):
   `cmake/sanitizer_defaults.cc`, linked into every executable.
 - The suite fails a test in which a program wrote a sanitizer report.
 - `fuzz/`: `http_request_fuzz` (target 1, the real `ServerConnection` over a
-  fake socket, `src/http/tests/server_connection_driver.h`), `uri_fuzz` (2),
+  fake socket, `src/http/tests/server_connection_driver.h`),
+  `http_streams_fuzz` (1b, the same driver with an executor that holds the
+  handlers; `fuzz/make_http_seeds.py` writes the HTTP/2 seeds of both, since
+  HPACK and frame lengths are tedious by hand), `uri_fuzz` (2),
   `auth_fuzz` (3), `filter_object_fuzz` (4), `json_mapper_fuzz` (5: insert,
   update and upsert through `JsonMappingUpdater`, each of which runs `check`
   on the body first, over a session that records the statements; a plain
