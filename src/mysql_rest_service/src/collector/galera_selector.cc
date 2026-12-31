@@ -282,14 +282,22 @@ void GaleraSelector::choose(Clock::time_point now, const Node &polled) {
   }
 
   const auto writer = choose_writer(now);
+  // the nodes that take the writes once they are writable
+  const auto candidates =
+      std::count_if(entries_.begin(), entries_.end(), [](const Entry &e) {
+        return e.for_writes && e.status && e.reason.empty();
+      });
   if (writer) {
     snapshot->writer = entries_[*writer].node;
   } else if (const auto old = writer_index();
-             old && entries_[*old].reason.empty()) {
+             old && entries_[*old].reason.empty() && candidates > 1) {
     // The writer is usable and no node takes writes: it was made read-only,
     // as who moves the writes of a cluster with one writable node does
-    // first.
+    // first. Not waited for when no other node could take them.
     writer_stepped_down(now);
+  } else if (candidates == 0) {
+    // the cluster is gone meanwhile (no quorum): no writer comes
+    writer_not_expected();
   }
   snapshot->awaiting_writer = awaiting_writer(writer.has_value(), now);
   log_writer_change(*snapshot_, *snapshot);

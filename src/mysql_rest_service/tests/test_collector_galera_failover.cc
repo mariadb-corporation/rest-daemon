@@ -342,7 +342,31 @@ TEST_F(GaleraWriterSwitchTest, a_writer_that_died_is_not_waited_for) {
   EXPECT_FALSE(sut_.snapshot()->awaiting_writer);
 }
 
-// every node writable, as Galera is by default: the next one takes over
+// the cluster lost its quorum while the writes were moved: no writer comes
+TEST_F(GaleraWriterSwitchTest, a_wait_ends_when_no_node_is_usable) {
+  sut_.update(kNode1, read_only(), start_ + 1s);
+  ASSERT_TRUE(sut_.snapshot()->awaiting_writer);
+  sut_.update(kNode1, down(), start_ + 2s);
+  EXPECT_TRUE(sut_.snapshot()->awaiting_writer);
+  sut_.update(kNode2, down(), start_ + 2s);
+  sut_.update(kNode3, down(), start_ + 2s);
+  EXPECT_FALSE(sut_.snapshot()->awaiting_writer);
+}
+
+// the only node that is configured for writes: no other one can take them
+TEST(GaleraWriterSwitch, the_only_node_for_writes_is_not_waited_for) {
+  const GaleraSelector::Clock::time_point start{};
+  GaleraSelector sut{{kNode1}, {kNode1, kNode2, kNode3}, 30s, false, 5s};
+  sut.update(kNode1, synced(), start);
+  sut.update(kNode2, synced(), start);
+  sut.update(kNode3, synced(), start);
+  ASSERT_EQ(kNode1, sut.snapshot()->writer);
+
+  sut.update(kNode1, read_only(), start + 1s);
+  EXPECT_FALSE(sut.snapshot()->writer);
+  EXPECT_FALSE(sut.snapshot()->awaiting_writer);
+}
+
 TEST_F(GaleraSelectorTest, a_writer_made_read_only_gives_way_at_once) {
   poll(0, synced());
   poll(1, synced());

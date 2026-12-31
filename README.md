@@ -450,7 +450,9 @@ writes this, after checking that the nodes are in the server's cluster.
   in between wait for the new writer, for up to twice the check interval plus
   the check timeout (6 s by default); a write to a table that the old writer
   refused in that moment runs once more on the new one; one that was
-  committing just then is answered `503`, and nothing of it is stored. When
+  committing just then is answered `503`, and nothing of it is stored. They
+  wait only while another node that may take the writes is usable (one of
+  `read_write_destinations`, or a discovered one). When
   the writer fails, writes are answered `503` until someone makes another node
   writable; reads go on.
 - A request that was running on the failed node is answered `503 Service

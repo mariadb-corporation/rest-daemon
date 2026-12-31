@@ -208,6 +208,8 @@ class FailoverSelector {
   void writer_stepped_down(Clock::time_point now) {
     awaiting_until_ = now + writer_wait_;
   }
+  /// No node is left that could take the writes: nothing to wait for.
+  void writer_not_expected() { awaiting_until_.reset(); }
   /// Whether a new writer is still waited for, for the snapshot.
   bool awaiting_writer(bool has_writer, Clock::time_point now) {
     if (has_writer) awaiting_until_.reset();
