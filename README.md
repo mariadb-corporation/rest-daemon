@@ -93,6 +93,7 @@ wait for each other. The scripts work like MariaDB Shell's installers.
 | `VCPKG_MANIFEST_FEATURES` | `icu`: ICU from vcpkg too, instead of the system's |
 | `OPENSSL_ROOT_DIR`, `ICU_ROOT` | where to find OpenSSL / ICU, if not in a default location |
 | `INSTALL_GIT_HOOKS` | link the hooks in `.githooks/` into the clone at configure time (`ON`) |
+| `WITH_SBOM` | write a CycloneDX SBOM of the package into it, `docs/sbom.cdx.json`; needs vcpkg and Python 3.9+ (`OFF`; the release build turns it on) |
 
 ### Dependencies from vcpkg
 
@@ -211,6 +212,19 @@ service is enabled after `--setup`. Building packages needs `patchelf` on
 Linux, `dpkg-shlibdeps` for deb and `rpmbuild` for rpm. The Windows packages
 include the MSVC runtime.
 
+With `-DWITH_SBOM=ON`, as the release build configures it, every package
+carries a CycloneDX 1.6 SBOM, `docs/sbom.cdx.json` (`share/doc/mariadb-restd/`
+in deb/rpm), written by `tools/release/sbom.py` as the last install rule
+(`cmake/sbom.cmake`). It lists the vcpkg ports the package bundles (from
+vcpkg's `vcpkg.spdx.json` records), the GraalVM release and polyglot artifacts
+the JIT executor library is built from (pinned in
+`cmake/bootstrap_jit_executor.cmake` and `ext/polyglot/pom.xml`), the code in
+`extra/` that reaches the package (libcno, rapidjson), the MSVC runtime, and,
+as the daemon's pedigree, the MySQL Router commit it was forked from. Each
+component names its files in the package; a native file no component accounts
+for fails the install, so a library added to the package needs an entry in
+`tools/release/sbom.py`.
+
 **Release packages** (`.github/workflows/rest-daemon-release.yml`, started by
 hand on `release/candidate`, never by a push; every run waits until a reviewer
 of the `release-build` environment approves it): built on GitHub-hosted runners for
@@ -251,7 +265,8 @@ package under emulation, Windows on ARM) and checked by
 the layout, `--version`, that every plugin loads, the keyring tool, a daemon
 started with the HTTP server and the REST API that serves requests, and that
 no binary depends on anything outside the package except the OS (and on
-Windows the MSVC runtime). On macOS, no binary may ask for a macOS newer than
+Windows the MSVC runtime), and that the SBOM matches the package
+(`tools/release/sbom.py check`). On macOS, no binary may ask for a macOS newer than
 the deployment target. For a signed build, the macOS legs also require
 every binary to carry the signing team's signature with the hardened runtime
 and to be notarized, and `mariadb-restd` to have the `allow-jit` entitlement.
@@ -263,11 +278,12 @@ When every platform passes, the run records an artifact
 hand with a build run id, blank for the latest successful one): refuses a
 build run that didn't succeed or has no `verified-build-<run id>` artifact,
 takes one package per platform from its artifacts (the Windows package of the
-x64 leg), writes `SHA256SUMS` and creates or updates the GitHub release
+x64 leg), takes each package's SBOM out of it as `<package>.cdx.json` (a
+package without one is refused), writes `SHA256SUMS` over both and creates or updates the GitHub release
 `v<version>` (`VERSION` at the build's commit) on that commit. `dry_run`
 assembles and checks everything without creating a release; `prerelease`
 keeps it out of `/releases/latest/`. The packages are self-contained, so a
-release is the five packages and their checksums, plus the build commit's
+release is the five packages, their SBOMs and their checksums, plus the build commit's
 `install.sh` and `install.ps1` as a record (users run the ones on `main`); its
 notes give the install commands, with the tag pinned for a pre-release, and
 `notes` puts Markdown of its own before them, such as the changes of the

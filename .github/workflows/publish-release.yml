@@ -241,11 +241,30 @@ jobs:
           fi
 
           cd dist
+          # Each package's CycloneDX SBOM (docs/sbom.cdx.json in it, see
+          # cmake/sbom.cmake), published next to it as <package>.cdx.json.
+          # A package without one predates the SBOM: rebuild rather than
+          # publish a release that lacks it.
+          # (the extraction's own failure is reported below, with the reason)
+          for pkg in mariadb-restd-*; do
+            case "$pkg" in
+              *.tar.gz) base="${pkg%.tar.gz}"
+                        tar -xzOf "$pkg" "$base/docs/sbom.cdx.json" > "$base.cdx.json" 2>/dev/null || true ;;
+              *.zip)    base="${pkg%.zip}"
+                        unzip -p "$pkg" "$base/docs/sbom.cdx.json" > "$base.cdx.json" 2>/dev/null || true ;;
+              *) continue ;;
+            esac
+            if [ ! -s "$base.cdx.json" ]; then
+              echo "::error::$pkg has no docs/sbom.cdx.json: it predates the SBOM; rebuild it." >&2
+              exit 1
+            fi
+          done
           echo "==> Packages to publish:"
           ls -l
           # SHA256SUMS is both the integrity check and the installers'
-          # manifest: they pick the package for the machine from it. So it
-          # lists the packages only.
+          # manifest: they pick the package for the machine from it, by the
+          # name's -<os>-<arch>.tar.gz / .zip ending, so the SBOM lines it
+          # also has do not get in their way.
           sha256sum mariadb-restd-* > SHA256SUMS
           echo "==> SHA256SUMS:"
           cat SHA256SUMS
@@ -395,7 +414,14 @@ jobs:
           \`\`\`
 
           \`--ignore-missing\` lets the check pass with only the package you
-          downloaded present."
+          downloaded present.
+
+          ## Software bill of materials
+
+          Each package has a CycloneDX SBOM, \`<package>.cdx.json\` beside
+          it (listed in SHA256SUMS), the same file as \`docs/sbom.cdx.json\`
+          inside the package: the libraries it bundles, with versions,
+          licenses and identifiers for vulnerability scanners."
 
           # read-only, so a dry run can report which path a real run would take
           if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
@@ -437,7 +463,7 @@ jobs:
 
           echo "==> Published: https://github.com/$REPO/releases/tag/$TAG"
 
-      # the checksums a dry run assembled, to be checked before a release
+      # the checksums and SBOMs a dry run assembled, to be checked before a release
       # exists (the packages themselves are in the build run already)
       - name: Upload Assembled Assets (dry run)
         if: ${{ inputs.dry_run }}
@@ -446,6 +472,7 @@ jobs:
           name: dry-run-assets-${{ steps.run.outputs.run_id }}
           path: |
             dist/SHA256SUMS
+            dist/*.cdx.json
             dist/install.sh
             dist/install.ps1
             dist/release-notes.md

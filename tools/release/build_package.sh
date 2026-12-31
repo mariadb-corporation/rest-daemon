@@ -79,9 +79,11 @@ else
   fi
 fi
 
+# WITH_SBOM: every package carries docs/sbom.cdx.json (cmake/sbom.cmake),
+# which publish-release.yml also publishes next to it
 cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DWITH_VCPKG_TRIPLET="$TRIPLET" -DVCPKG_MANIFEST_FEATURES=icu \
-  "${jit_args[@]}"
+  -DWITH_SBOM=ON "${jit_args[@]}"
 cmake --build "$BUILD_DIR" --parallel "$jobs"
 
 # the library restd was just linked against, for the next runs; assembled

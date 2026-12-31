@@ -1101,3 +1101,9 @@ See `.claude/PROJECT_CONTEXT.md` (`/read-checkpoint`), kept up to date by `/chec
 
 - `json_mapper_fuzz` already reached `check`: insert and update run it on the body first. The first byte now also picks upsert (no current row) and an owned object (an owner column and an unnested to-one), the parts of `check` the target did not reach; seven seeds and the new names in the dictionary. `RowMergePatch` is an empty stub that is not built, so there is nothing to fuzz.
 - The Connector/C leak is already fixed upstream: CONC-889 frees `server_public_key` in 3.3 (2026-12-07), not yet merged into 3.4, so nothing to report; the workaround in `test_mysql_session.cc` says when to drop it.
+
+### 2026-12-30: session 21 (SBOM in every release package)
+
+- `WITH_SBOM` (`cmake/sbom.cmake`, on in `tools/release/build_package.sh`) runs `tools/release/sbom.py generate` as the last install rule: `docs/sbom.cdx.json`, CycloneDX 1.6, in every package CPack makes. Components: the vcpkg ports (libmariadb with its client plugins, OpenSSL, ICU, zlib), `graalvm-community` (libjitexecutor, CPE `graalvm_for_jdk`) with the Polyglot Native API commit and the polyglot Maven artifacts nested, libcno (with picohttpparser), rapidjson, the MSVC runtime; the MySQL Router fork base as the daemon's pedigree, no CPE. duktape and googletest are left out: only the unit tests build them.
+- `verify_package.sh` runs `sbom.py check` (every native file belongs to a component); `publish-release.yml` publishes each package's SBOM as `<package>.cdx.json`, in `SHA256SUMS` (the installers pick their package by its ending, so the extra lines are harmless), and refuses a package without one.
+- Tested on the Mac: a Release build with `WITH_SBOM` and `cpack` (no JIT library) checks clean; a planted library and a wrong `--expect-version` fail the check; an SBOM generated for the published 26.12.2 macOS package (with the JIT library) checks clean and Grype matches its CPEs and purls.
