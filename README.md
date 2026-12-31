@@ -426,7 +426,8 @@ The response bodies a client has not read yet share a limit of four times
 When restd is stopped, a request that is being handled still gets its
 response. An HTTP/2 client is told that no new request is taken (`GOAWAY`);
 a request it has not sent completely is refused (`REFUSED_STREAM`), so the
-client knows that it was not carried out.
+client knows that it was not carried out. Connections that are still open
+30 seconds after the stop are closed.
 
 ### The `[mariadb_rest_service]` section
 

@@ -62,6 +62,8 @@ void disconnect(Connection &c) {
 }
 
 constexpr auto kRejectLogGracePeriod = std::chrono::seconds(5);
+// how long Server::stop() lets the connections finish what they do
+constexpr auto kStopGracePeriod = std::chrono::seconds(30);
 constexpr char kMaxHttpConnectionsRejectionMessage[]{
     "rejected connection due to max_http_connections limit"};
 constexpr char kMaxRequestBodySizeRejectionMessage[]{
@@ -439,7 +441,24 @@ void Server::stop() {
 
   disconnect_all();
 
-  sync_state_.wait(State::kStopped);
+  // The connections close when their requests are answered. That is not
+  // waited for without end: a client may never read its answer.
+  if (!sync_state_.wait_for(kStopGracePeriod, State::kStopped)) {
+    log_warning(
+        "HTTP connections were still open %d seconds after the stop and are "
+        "closed now",
+        static_cast<int>(kStopGracePeriod.count()));
+    {
+      const auto close_now = [](auto &c) {
+        auto &io_ctx = c->get_socket().get_executor().context();
+        net::dispatch(io_ctx, [c]() { c->close_now(); });
+      };
+      std::lock_guard<std::mutex> lock(mutex_connection_);
+      for (auto &c : connections_ssl_) close_now(c);
+      for (auto &c : connections_) close_now(c);
+    }
+    sync_state_.wait(State::kStopped);
+  }
 }
 
 size_t Server::disconnect_all() {

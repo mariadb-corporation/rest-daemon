@@ -198,6 +198,15 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
    * the response.
    */
   virtual void stop() {
+    // restd: a cancel would take a send that is under way with it; the read
+    // is then ended when the output is out (on_net_send()).
+    if (!stop_running()) socket_.cancel();
+  }
+
+  /**
+   * restd: close without waiting for what is being sent.
+   */
+  void close_now() {
     stop_running();
     socket_.cancel();
   }
@@ -454,6 +463,9 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
     on_output_buffer_empty();
 
     if (should_close) {
+      // restd: the connection closes when its read ends; nothing is sent
+      // any more that the cancel could take along.
+      if (reading_pending_) socket_.cancel();
       return reading_pending_ ? k_pending_reading : k_pending_closing;
     }
     if (suspend_) return k_pending_none;
@@ -529,7 +541,9 @@ class Connection : public base::ConnectionInterface, public cno::CnoInterface {
     {
       std::unique_lock<std::mutex> lock(output_buffer_mutex_);
       cno::BufferSequence<> buffers{buffer, count};
-      for (size_t i = 0; i < count; ++i) output_size_ += buffer[i].size;
+      size_t size = 0;
+      for (size_t i = 0; i < count; ++i) size += buffer[i].size;
+      output_size_ += size;
 
       bool expected = false;
       if (impl::get_socket(&socket_)->is_open())

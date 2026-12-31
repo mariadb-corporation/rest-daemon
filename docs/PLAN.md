@@ -1017,11 +1017,14 @@ stream of an HTTP/2 connection, not the connection.
   requests that are not complete (REFUSED_STREAM) and closes when the last
   stream is gone and its output is sent. The close must not cancel the
   socket while the response is being sent: found live, the unit test's
-  socket did not cancel sends until then.
+  socket did not cancel sends until then. The base connection's `stop()`
+  now waits for the output, for HTTP/1.1 too. `Server::stop()` closes what
+  is still open after 30 seconds (a client that never reads).
 - **Response memory:** what is written and not sent plus what waits for the
   client's window stays under four times `max_response_body_size` per
   HTTP/2 connection (`kHttp2ResponseBodyBudgetFactor`); a response that
-  would go over it becomes 503.
+  would go over it becomes 503, and no new request is run for a client
+  that is over it already.
 - **The host of a request** stays the header `:authority` for both versions,
   as libcno hands it on and as the request router and OAuth2 read it.
 - **libcno, changed:** a WINDOW_UPDATE or RST_STREAM for a stream that has
@@ -1047,8 +1050,9 @@ stream of an HTTP/2 connection, not the connection.
   checked for an HTTP/2 connection.
 - A handler that runs can't be stopped when its client goes; its response is
   dropped.
-- No time limit for the shutdown: a connection waits for its handlers and
-  for a client that doesn't read its response, with HTTP/2 as with HTTP/1.1.
+- The 30 seconds the server gives its connections at a stop
+  (`kStopGracePeriod`) are not an option. An HTTP/1.1 request that is with
+  its handler is still waited for after them, as before.
 - All handlers go to the request threads, also the ones that never wait
   (static files): that costs the quarter measured above.
 - Linux and Windows builds were only run by CI.

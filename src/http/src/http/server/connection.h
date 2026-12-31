@@ -59,10 +59,9 @@ constexpr uint32_t kDefaultHttp2MaxConcurrentStreams{100};
 // The request bodies one HTTP/2 connection may have in memory at a time, in
 // units of the limit for one request body. Each stream has a body of its
 // own, and without it a connection could hold as many as it has streams.
-constexpr uint64_t kHttp2RequestBodyBudgetFactor{4};
-// The same for the response bodies a client of an HTTP/2 connection has not
-// taken yet, in units of the limit for one response body.
-constexpr uint64_t kHttp2ResponseBodyBudgetFactor{4};
+// The same goes for the response bodies its client has not taken yet, in
+// units of the limit for one response body.
+constexpr uint64_t kHttp2BodyBudgetFactor{4};
 
 namespace impl {
 
@@ -276,10 +275,7 @@ class ServerConnection : public http::base::Connection<Socket> {
     if (!stream_id_ptr) return false;  // a server answers, it doesn't ask
 
     if (response_too_large(data.length())) {
-      const auto response = Response::too_large(*stream_id_ptr);
-      return write_response(response.stream_id, response.status_code,
-                            response.status_text, response.headers,
-                            response.body, response.close_connection);
+      return write_response(Response::too_large(*stream_id_ptr));
     }
 
     (void)path;  // a response has none
@@ -394,49 +390,66 @@ class ServerConnection : public http::base::Connection<Socket> {
     std::string body;
     bool close_connection;
 
-    // what the client gets in place of a response that is over the limit
-    static Response too_large(const uint32_t stream_id) {
+    static Response without_body(const uint32_t stream_id,
+                                 const int status_code, const bool close) {
       Response response{
-          stream_id,
-          base::status_code::InternalError,
-          base::status_code::to_string(base::status_code::InternalError),
-          {},
-          {},
-          true};
-      response.headers.add("Connection", "close");
+          stream_id, status_code, base::status_code::to_string(status_code),
+          {},        {},          close};
+      if (close) response.headers.add("Connection", "close");
       response.headers.add("Content-Length", "0");
       return response;
     }
+
+    // what the client gets in place of a response that is over the limit
+    static Response too_large(const uint32_t stream_id) {
+      return without_body(stream_id, base::status_code::InternalError, true);
+    }
   };
 
-  bool response_too_large(const size_t size) {
-    const auto limit = connection_handler_->max_response_body_size();
-    if (!body_size_exceeds_limit(limit, size)) return false;
+  /**
+   * @param limit  for the response and what is `kept` for the client already
+   */
+  bool response_too_large(const uint64_t limit, const uint64_t kept,
+                          const size_t size) {
+    if (!body_size_exceeds_limit(limit, kept, size)) return false;
 
-    connection_handler_->log_max_response_body_size_rejection(limit, size);
+    connection_handler_->log_max_response_body_size_rejection(limit,
+                                                              kept + size);
     return true;
+  }
+
+  bool response_too_large(const size_t size) {
+    return response_too_large(connection_handler_->max_response_body_size(), 0,
+                              size);
+  }
+
+  /**
+   * HTTP/2: every stream has a response of its own, and a client that
+   * doesn't read would otherwise have them all kept for it.
+   */
+  uint64_t response_budget() const {
+    return kHttp2BodyBudgetFactor *
+           connection_handler_->max_response_body_size();
+  }
+  // what is written and not sent, and what waits for the client's window
+  uint64_t responses_kept() const {
+    return Parent::pending_output_size() + unsent_bytes_;
+  }
+
+  bool write_response(const Response &response) {
+    return write_response(response.stream_id, response.status_code,
+                          response.status_text, response.headers, response.body,
+                          response.close_connection);
   }
 
   bool is_http2() const { return CNO_HTTP2 == Parent::cno_.mode; }
 
   /**
    * After stop(): close once no stream is open any more. What is written
-   * and not sent yet still goes out: a cancel of the socket would take the
-   * send with it, so it waits until the output is empty.
+   * and not sent yet still goes out.
    */
   void close_if_drained() {
-    if (!draining_ || !sessions_.empty()) return;
-
-    if (Parent::stop_running()) {
-      close_when_sent_ = true;
-    } else {
-      Parent::socket_.cancel();
-    }
-  }
-
-  void on_output_buffer_empty() override {
-    // ends the read that waits; the connection closes with it
-    if (close_when_sent_) Parent::socket_.cancel();
+    if (draining_ && sessions_.empty()) Parent::stop();
   }
 
   /**
@@ -512,22 +525,11 @@ class ServerConnection : public http::base::Connection<Socket> {
     if (close_connection && !is_http2()) Parent::keep_alive_ = false;
 
     static const std::string k_no_path;
-    // HTTP/2: every stream has a response of its own, and a client that
-    // doesn't read would otherwise have them all kept for it.
-    if (is_http2() && !body.empty()) {
-      const auto limit = kHttp2ResponseBodyBudgetFactor *
-                         connection_handler_->max_response_body_size();
-      const uint64_t kept = Parent::pending_output_size() + unsent_bytes_;
-      if (body_size_exceeds_limit(limit, kept, body.size())) {
-        connection_handler_->log_max_response_body_size_rejection(
-            limit, kept + body.size());
-        Headers headers_503;
-        headers_503.add("Content-Length", "0");
-        return write_response(
-            stream_id, base::status_code::ServiceUnavailable,
-            base::status_code::to_string(base::status_code::ServiceUnavailable),
-            headers_503, k_no_path, false);
-      }
+    if (is_http2() && !body.empty() &&
+        response_too_large(response_budget(), responses_kept(), body.size())) {
+      // without a body, so this is not asked again
+      return write_response(Response::without_body(
+          stream_id, base::status_code::ServiceUnavailable, false));
     }
     const bool only_header = body.empty();
     if (!Parent::write_head(stream_id, status_code, status_text, k_no_path,
@@ -697,7 +699,7 @@ class ServerConnection : public http::base::Connection<Socket> {
     // HTTP/2: all the streams of the connection together
     if (is_http2() &&
         body_size_exceeds_limit(
-            kHttp2RequestBodyBudgetFactor * session->max_request_body_size,
+            kHttp2BodyBudgetFactor * session->max_request_body_size,
             link_->request_body_bytes.load(), size)) {
       session->payload_limit_exceeded = true;
       session->request.send_error(base::status_code::ServiceUnavailable);
@@ -880,8 +882,11 @@ class ServerConnection : public http::base::Connection<Socket> {
 
     // HTTP/2: a client can end a stream and open the next one faster than
     // the handlers finish. The requests it left behind still count.
+    // Nor is a request run for a client that has not taken what it has got:
+    // its answer could only be 503 (write_response()).
     if (link_->requests_in_flight.load() >=
-        connection_handler_->http2_max_concurrent_streams()) {
+            connection_handler_->http2_max_concurrent_streams() ||
+        (is_http2() && responses_kept() >= response_budget())) {
       return reject(session_id, method_key, std::move(input_headers),
                     base::status_code::ServiceUnavailable, true);
     }
@@ -913,8 +918,6 @@ class ServerConnection : public http::base::Connection<Socket> {
   size_t unsent_bytes_{0};
   // HTTP/2: stop() was called, the connection closes with its last stream
   bool draining_{false};
-  // HTTP/2: the last stream is gone, the connection closes after its output
-  bool close_when_sent_{false};
   // what the client sent before the HTTP version was known
   std::string early_input_;
   std::shared_ptr<ConnectionLink> link_{std::make_shared<ConnectionLink>()};

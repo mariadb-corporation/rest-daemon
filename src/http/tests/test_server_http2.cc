@@ -831,6 +831,22 @@ TEST_F(Http1HeldHandlers, a_stopped_connection_closes_after_the_response) {
   EXPECT_TRUE(callbacks.closed);
 }
 
+TEST_F(Http1HeldHandlers, a_stop_does_not_cut_off_a_response_being_sent) {
+  send("GET /a HTTP/1.1\r\nHost: h\r\n\r\n");
+  executor.run(0);
+  // write the response; its send waits
+  auto write = std::move(io.completions.front());
+  io.completions.pop_front();
+  write();
+  ASSERT_FALSE(io.completions.empty());
+  EXPECT_TRUE(io.output.empty());
+
+  connection->stop();
+  io.run();
+  EXPECT_NE(io.output.find("/a|"), std::string::npos);
+  EXPECT_TRUE(callbacks.closed);
+}
+
 TEST_F(Http1HeldHandlers, a_handler_that_throws_answers_500) {
   send("GET /throw HTTP/1.1\r\nHost: h\r\n\r\n");
   ASSERT_EQ(executor.tasks.size(), 1u);
