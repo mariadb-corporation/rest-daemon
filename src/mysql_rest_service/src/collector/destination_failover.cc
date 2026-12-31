@@ -15,22 +15,22 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
 */
 
-#include "collector/destination_galera.h"
+#include "collector/destination_failover.h"
 
 #include <algorithm>
 
 namespace collector {
 
-std::vector<DestinationGalera::Node> DestinationGalera::candidates(
-    const GaleraMonitor::Snapshot &snapshot) const {
+std::vector<DestinationFailover::Node> DestinationFailover::candidates(
+    const FailoverMonitor::Snapshot &snapshot) const {
   if (role_ == Role::kReadOnly && !snapshot.readers.empty())
     return snapshot.readers;
   if (snapshot.writer) return {*snapshot.writer};
   return {};
 }
 
-std::optional<DestinationGalera::Node> DestinationGalera::pick(
-    const GaleraMonitor::Snapshot &snapshot) {
+std::optional<DestinationFailover::Node> DestinationFailover::pick(
+    const FailoverMonitor::Snapshot &snapshot) {
   const auto nodes = candidates(snapshot);
   if (nodes.empty()) return {};
   if (nodes.size() == 1) return nodes.front();
@@ -38,27 +38,30 @@ std::optional<DestinationGalera::Node> DestinationGalera::pick(
                nodes.size()];
 }
 
-bool DestinationGalera::has_candidates(
-    const GaleraMonitor::Snapshot &snapshot) const {
+bool DestinationFailover::has_candidates(
+    const FailoverMonitor::Snapshot &snapshot) const {
   return snapshot.writer.has_value() ||
          (role_ == Role::kReadOnly && !snapshot.readers.empty());
 }
 
-std::optional<DestinationGalera::Node> DestinationGalera::get_node(
+std::optional<DestinationFailover::Node> DestinationFailover::get_node(
     const WaitingOp wait) {
   // kNoWait doesn't wait for a node to become usable, but it does for the
   // first answer of a node that wasn't polled yet, which may be the one to
   // use: the daemon has just started, or the node was found in the member
   // list a moment ago. That answer comes within the check timeout, as a
   // rule. Once every node has answered and none can be used, waiting
-  // doesn't help: the request fails at once. Either wait ends after the
-  // monitor's max_wait().
+  // doesn't help: the request fails at once. Unless the writer was made
+  // read-only a moment ago: that is how a promotion begins, and the new
+  // primary is there before a client could send the request again. Either
+  // wait ends after the monitor's max_wait().
   return pick(*monitor_->wait_for([this, wait](const auto &snapshot) {
-    return has_candidates(snapshot) || (wait == kNoWait && snapshot.complete);
+    return has_candidates(snapshot) ||
+           (wait == kNoWait && snapshot.complete && !snapshot.awaiting_writer);
   }));
 }
 
-bool DestinationGalera::is_node_supported(const Node &node) {
+bool DestinationFailover::is_node_supported(const Node &node) {
   // as candidates(), without the copy: this runs for every request
   const auto snapshot = monitor_->snapshot();
   return role_ == Role::kReadOnly ? snapshot->takes_reads(node)

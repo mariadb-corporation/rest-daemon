@@ -159,9 +159,8 @@ HttpResult HandlerDbObjectFunction::call(
 
       database::QueryRestFunction::CustomMetadata custom_metadata;
       if (get_options().metadata.gtid && gtid_manager_) {
-        auto gtid =
-            mrs::monitored::get_session_tracked_gtids_for_metadata_response(
-                session.get(), gtid_manager_);
+        auto gtid = mrs::monitored::get_last_gtid_for_metadata_response(
+            session.get(), gtid_manager_);
         if (!gtid.empty()) {
           custom_metadata["gtid"] = gtid;
         }
@@ -225,9 +224,8 @@ HttpResult HandlerDbObjectFunction::call(rest::RequestContext *ctxt,
 
       database::QueryRestFunction::CustomMetadata custom_metadata;
       if (get_options().metadata.gtid && gtid_manager_) {
-        auto gtid =
-            mrs::monitored::get_session_tracked_gtids_for_metadata_response(
-                session.get(), gtid_manager_);
+        auto gtid = mrs::monitored::get_last_gtid_for_metadata_response(
+            session.get(), gtid_manager_);
         if (!gtid.empty()) {
           custom_metadata["gtid"] = gtid;
         }

@@ -57,7 +57,7 @@ using testing::Test;
 
 FilterObjectGenerator filter(std::shared_ptr<Object> obj,
                              const char *filter_query) {
-  FilterObjectGenerator result{obj, true, 0};
+  FilterObjectGenerator result{obj, true};
   result.parse(filter_query);
 
   return result;

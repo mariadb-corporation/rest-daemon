@@ -14,6 +14,7 @@
 | 4 | GTID read-your-writes (`asof`, `_metadata.gtid`) on MariaDB GTIDs, together with the shell and plugins; the MySQL implementation is parked in the tree, `asof` is refused with a clear 400 | to do |
 | 5 | Packaging and CI | release builds, verification and publishing in place; self-hosted CI, real deb/rpm installs and MSI to do |
 | 6 | Galera failover of the daemon's own connections (`failover_mode=galera`; PLAN.md "Milestone 6") | implemented, M6.0–M6.6, on local stacked branches `wip/m6.0-galera-spike` … `wip/m6.6-failover-followups` (on top of `wip/galera-failover-plan`); not pushed, no PRs; tested on macOS against a Docker cluster only |
+| 4, 7 | Read-your-writes by GTID (`_metadata.gtid`, `$asof`) and failover for a primary with replicas (`failover_mode=replication`; PLAN.md "Milestones 4 and 7") | implemented, M7.0, M4.1, M7.1, M7.2, on local stacked branches `wip/m7.0-replication-spike`, `wip/m4.1-mariadb-gtids`, `wip/m7.1-replication-monitor`, `wip/m7.2-replica-lag` (on top of `wip/m6.6-failover-followups` and `wip/replica-failover-plan`); not pushed, no PRs; tested on macOS against Docker servers only |
 
 ## Architecture / key decisions
 
@@ -55,6 +56,7 @@
 8. Proposed, declined for now by the user: drop the `windows-arm64` build leg (it duplicates the x64 package, and its verification checks the unpublished copy) and verify `pkg-windows-x64` on `windows-11-arm`. MariaDB Shell's `cmake/bootstrap_vcpkg.cmake` has the same `VCPKG_ROOT` delete bug.
 
 9. Milestone 6 (Galera failover): review and merge the stacked `wip/m6.*` branches; build and test on Linux and Windows; test against a real cluster (the Proxmox deployment of the shell's dba plugin, when it is there). Untested: the pass-through pool's reconnect (needs a MariaDB Internal sign-in on the test cluster), a read's 1205 against a node that lags. Skipped review findings are listed in PLAN.md and PROGRESS.md.
+10. Milestones 4 and 7: review and merge the stacked branches after Milestone 6's; build and test on Linux and Windows. Open: the metadata monitor's reload leaves a 404 gap after a failed refresh; a write that fails with 1290 in a promotion could be sent again; untested are named replication connections and several domains. The SDKs' and the shell's `readOwnWrites` on MariaDB is in their repositories.
 
 ## Files that matter
 

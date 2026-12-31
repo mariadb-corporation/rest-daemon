@@ -401,7 +401,7 @@ void QueryRestTable::extend_where(sqlstring &where,
   const auto &result = fog.get_result();
   if (result.is_empty()) return;
 
-  if (fog.has_where(false)) {
+  if (fog.has_where()) {
     bool is_empty = where.is_empty();
 
     sqlstring r{"? ? ?"};

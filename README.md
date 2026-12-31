@@ -327,7 +327,7 @@ anything fails, what was created is removed again.
 | `--metadata-account`, `--data-account` | use these server accounts (passwords prompted for) instead of a generated one |
 | `--jwt-secret` | secret for signing JSON Web Tokens; the same for all instances of the same MRS metadata |
 | `--developer`, `--developer-debug-port` | also serve the services in development by this developer |
-| `--failover-nodes` | the other nodes of the server's Galera Cluster, `host[:port],...`; turns the [failover](#galera-cluster-failover) on |
+| `--failover-nodes` | the other nodes of the server's Galera Cluster, or the server's replicas, `host[:port],...`; turns the failover on ([Galera Cluster](#galera-cluster-failover), [primary with replicas](#failover-for-a-primary-with-replicas)) |
 | `--socket` | connect through a Unix socket (URI host `localhost`); the deployment uses it too |
 | `--ssl-mode`, `--ssl-ca`, `--ssl-capath`, `--ssl-crl`, `--ssl-crlpath`, `--ssl-cipher`, `--tls-version` | TLS to the MariaDB server, for the setup and the deployment |
 | `--conf-set-option=<section>.<option>=<value>` | set or add an option of the generated configuration, e.g. `http_server.port=8080` |
@@ -454,7 +454,7 @@ writes this, after checking that the nodes are in the server's cluster.
 
 | Option | |
 |---|---|
-| `failover_mode` | `none` (default) or `galera` |
+| `failover_mode` | `none` (default), `galera`, or `replication` ([below](#failover-for-a-primary-with-replicas)) |
 | `failover_check_interval` | seconds between two checks of a node (default 1, fractions allowed) |
 | `failover_check_timeout` | seconds a node has to answer a check (default 2) |
 | `failover_failback_delay` | seconds a returning node must be usable before it takes the writes back (default 30) |
@@ -492,6 +492,80 @@ answered `504`.
 A request that is running on a node that stops answering without closing its
 connections (a frozen host, a network partition) waits for the read timeout
 (30 s) before it is answered 503.
+
+### Failover for a primary with replicas
+
+With `failover_mode=replication` restd follows a primary and its asynchronous
+replicas: writes go to the primary, reads to the replicas. When another server
+is made the primary, restd's connections follow. restd doesn't promote a
+replica itself; that is the job of whoever runs the servers (MaxScale, a
+script, a person).
+
+```ini
+[mariadb_rest_service]
+read_write_destinations=db1:3306,db2:3306,db3:3306
+read_only_destinations=db1:3306,db2:3306,db3:3306
+failover_mode=replication
+```
+
+Name every server that may become the primary in both lists.
+`mariadb-restd --setup admin@db1:3306 --failover-nodes db2:3306,db3:3306`
+writes this when `db1` is the primary and the others replicate; for a server
+of a Galera Cluster the same command writes `failover_mode=galera`.
+
+- **Writes** go to the primary: the server of `read_write_destinations` that
+  is not read-only and replicates from nobody. It keeps the writes while it is
+  that.
+- **Reads** go in turn to the servers of `read_only_destinations` that
+  replicate and are not further behind the primary than
+  `failover_max_replica_lag`. When there is none, every replica that answers
+  takes reads, then the primary.
+- **A planned promotion** (the primary is made read-only, then a replica is
+  made the primary): requests that arrive in between wait for the new primary,
+  for up to twice the check interval plus the check timeout (6 s by default);
+  reads too, if no replica can take them.
+  The writes that were running on the old primary at that moment are answered
+  `503`; nothing was changed by them.
+- **A primary that fails**: writes are answered `503` until a replica is made
+  the primary; reads go on.
+- **An old primary that comes back** as it went down, not read-only, is a
+  second primary. restd names it in the log as an error and sends nothing to
+  it until it is made a replica. Start servers with `read_only=ON` to avoid
+  this.
+- **A client sees its own writes** only if it asks to: the answer of a write
+  carries `_metadata.gtid`, and a read with `{"$asof": "<gtid>"}` in its filter
+  waits on its replica for that transaction, for `sqlQuery.wait` seconds
+  (default 1), and then runs on the primary. Without `$asof` a read may miss a
+  write of a moment ago. The servers need the binary log.
+
+What the servers have to be like, because restd's accounts can only see so
+much:
+
+- A replica is `read_only`. One that isn't, and whose replication is stopped
+  or broken, looks like a primary.
+- A replica uses the default replication connection. One that replicates over
+  a named connection takes reads only when no other replica does.
+- Within a replication domain one server writes at a time
+  (`gtid_strict_mode=ON` keeps it so): restd compares positions by their
+  sequence numbers.
+- restd finds how far a replica is behind from its own checks, to the
+  precision of `failover_check_interval`, not from `Seconds_Behind_Master`.
+  After the primary is cut off the network a replica still counts as
+  replicating until the server notices (`slave_net_timeout`, 60 s by default).
+  When restd starts, and after a promotion, it takes up to the limit to find
+  that a replica is behind.
+
+| Option | |
+|---|---|
+| `failover_max_replica_lag` | seconds a replica may be behind the primary and still take reads (default 10; `0`: any; at most a year) |
+
+`failover_check_interval` and `failover_check_timeout` apply as for a Galera
+Cluster, and so do the log and `/api/20190715/daemon/failover`, which also
+returns each server's GTID position and, for a replica, `lagSeconds`: how far
+it is behind as far as restd knows, which is never more than the limit (and
+nothing with `failover_max_replica_lag=0`).
+`failover_failback_delay`, `failover_sync_reads` and `failover_discover_nodes`
+are for a Galera Cluster only.
 
 REST services, schemas and objects are defined in the REST metadata schema with
 the MariaDB shell's REST SQL (`CREATE REST SERVICE ...`) or its VS Code

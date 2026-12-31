@@ -44,8 +44,6 @@ class QueryRetry {
   virtual void before_query() = 0;
   virtual mysqlrouter::MySQLSession *get_session() = 0;
   virtual const FilterObjectGenerator &get_fog() = 0;
-
-  virtual bool should_retry(const uint64_t affected) const = 0;
 };
 
 }  // namespace interface

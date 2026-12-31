@@ -7,13 +7,31 @@ differently, for people and tools coming from MRS. Found while porting the MRS
 test suite (Milestone 2, see [PROGRESS.md](PROGRESS.md)); the test-suite
 entries are in `tests/mrs/disabled.def` and `tests/mrs/known_failures.def`.
 
+## Reads after writes (`$asof`)
+
+Read-your-writes works as in MRS, on MariaDB's GTIDs: the answer of a write
+carries `_metadata.gtid` (`domain-server-sequence`, from `@@last_gtid`), and a
+read with `{"$asof": "<gtid>"}` in its filter waits on its server until that
+transaction is there (`MASTER_GTID_WAIT`), for `sqlQuery.wait` seconds
+(default 1), and then runs on the server the writes go to. Differences:
+
+- The server needs the binary log; without it answers carry no GTID.
+- `$asof` takes one GTID. Anything else, a MySQL GTID included, is a 400.
+- `sqlQuery.embedWait` has no effect: the wait is a statement of its own.
+- `gtid.cache.refreshWhenIncreasesBy` has no effect: the cache holds one GTID
+  per domain and server, refreshed every `gtid.cache.refreshRate` seconds.
+- A domain must have one history (`gtid_strict_mode`, or one server that
+  writes): a later sequence number is taken to include every earlier one, as
+  `MASTER_GTID_WAIT` takes it.
+- A function's answer costs one more statement for its GTID (`SELECT
+  @@last_gtid`): the server reports it with an answer that has no rows only.
+- A read of a signed-in database user (`passthroughDbUser`) never moves to
+  another connection: when its server hasn't got the GTID, it is a 400.
+- The wait ends 5 s before the connection's read timeout at the latest.
+- A Galera Cluster needs none of this, see "Failover" below.
+
 ## Not available
 
-- **GTID based `asof` requests** (read-your-writes): MRS builds them on MySQL's
-  GTIDs (`session_track_gtids`, `gtid_executed`, `WAIT_FOR_EXECUTED_GTID_SET`),
-  which MariaDB doesn't have. Such requests fail with a clear 400; responses
-  carry no `_metadata.gtid`. A MariaDB implementation is Milestone 4, together
-  with the MariaDB shell and plugins.
 - **REST async tasks** (`mysql_tasks`) are not part of `mariadb-restd`:
   routines are always called directly, `POST` answers with the result, and
   there is no `{taskId}` status endpoint. The `mysqlTask` options in existing

@@ -24,8 +24,8 @@
 #include <string>
 #include <vector>
 
-#include "collector/destination_galera.h"
-#include "collector/galera_monitor.h"
+#include "collector/destination_failover.h"
+#include "collector/failover_monitor.h"
 #include "collector/galera_selector.h"
 #include "collector/mysql_cache_manager.h"
 #include "mock/mock_session.h"
@@ -33,10 +33,10 @@
 
 using namespace testing;
 using namespace std::chrono_literals;
-using collector::DestinationGalera;
+using collector::DestinationFailover;
 using collector::DestinationProvider;
-using collector::GaleraMonitor;
-using collector::GaleraNodeProbe;
+using collector::FailoverMonitor;
+using collector::FailoverNodeProbe;
 using collector::GaleraNodeStatus;
 using collector::GaleraSelector;
 using Node = GaleraSelector::Node;
@@ -351,13 +351,15 @@ class FakeCluster {
     return polls_[node.str()];
   }
 
-  GaleraMonitor::ProbeFactory probes() {
+  FailoverMonitor::ProbeFactory probes() {
     return [this](const Node &node) {
-      class Probe : public GaleraNodeProbe {
+      class Probe : public FailoverNodeProbe {
        public:
         Probe(FakeCluster *cluster, const Node &node)
             : cluster_{cluster}, node_{node} {}
-        GaleraNodeStatus check() override { return cluster_->get(node_); }
+        collector::FailoverNodeStatus check() override {
+          return cluster_->get(node_);
+        }
 
        private:
         FakeCluster *cluster_;
@@ -373,8 +375,8 @@ class FakeCluster {
   std::map<std::string, int> polls_;
 };
 
-GaleraMonitor::Options options(std::chrono::milliseconds interval) {
-  GaleraMonitor::Options result;
+FailoverMonitor::Options options(std::chrono::milliseconds interval) {
+  FailoverMonitor::Options result;
   result.check_interval = interval;
   result.check_timeout = 1s;
   result.failback_delay = 30s;
@@ -383,7 +385,7 @@ GaleraMonitor::Options options(std::chrono::milliseconds interval) {
 
 }  // namespace
 
-class GaleraMonitorTest : public Test {
+class FailoverMonitorTest : public Test {
  public:
   void SetUp() override {
     for (const auto &node : {kNode1, kNode2, kNode3})
@@ -391,14 +393,14 @@ class GaleraMonitorTest : public Test {
   }
 
   void make(std::chrono::milliseconds interval = 10ms) {
-    sut_ = std::make_shared<GaleraMonitor>(
+    sut_ = std::make_shared<FailoverMonitor>(
         std::vector<Node>{kNode1, kNode2, kNode3},
         std::vector<Node>{kNode2, kNode3}, options(interval),
         cluster_.probes());
-    rw_ = std::make_unique<DestinationGalera>(
-        sut_, DestinationGalera::Role::kReadWrite, mrs::SslConfiguration{});
-    ro_ = std::make_unique<DestinationGalera>(
-        sut_, DestinationGalera::Role::kReadOnly, mrs::SslConfiguration{});
+    rw_ = std::make_unique<DestinationFailover>(
+        sut_, DestinationFailover::Role::kReadWrite, mrs::SslConfiguration{});
+    ro_ = std::make_unique<DestinationFailover>(
+        sut_, DestinationFailover::Role::kReadOnly, mrs::SslConfiguration{});
   }
 
   // starts the monitor and waits until every node was polled once
@@ -409,12 +411,12 @@ class GaleraMonitorTest : public Test {
   }
 
   FakeCluster cluster_;
-  std::shared_ptr<GaleraMonitor> sut_;
-  std::unique_ptr<DestinationGalera> rw_;
-  std::unique_ptr<DestinationGalera> ro_;
+  std::shared_ptr<FailoverMonitor> sut_;
+  std::unique_ptr<DestinationFailover> rw_;
+  std::unique_ptr<DestinationFailover> ro_;
 };
 
-TEST_F(GaleraMonitorTest, writes_go_to_the_writer) {
+TEST_F(FailoverMonitorTest, writes_go_to_the_writer) {
   make();
   start();
   EXPECT_EQ(kNode1, rw_->get_node(DestinationProvider::kNoWait));
@@ -423,14 +425,14 @@ TEST_F(GaleraMonitorTest, writes_go_to_the_writer) {
 
 // a request that doesn't wait for a usable node still waits for the first
 // answer of a node that wasn't polled yet
-TEST_F(GaleraMonitorTest, a_request_waits_for_the_first_polls) {
+TEST_F(FailoverMonitorTest, a_request_waits_for_the_first_polls) {
   make();
   sut_->start();
   EXPECT_EQ(kNode1, rw_->get_node(DestinationProvider::kNoWait));
 }
 
 // but not once every node has answered and none can be used
-TEST_F(GaleraMonitorTest, no_wait_when_no_node_can_be_used) {
+TEST_F(FailoverMonitorTest, no_wait_when_no_node_can_be_used) {
   for (const auto &node : {kNode1, kNode2, kNode3}) cluster_.set(node, down());
   make(1s);
   start();
@@ -440,7 +442,7 @@ TEST_F(GaleraMonitorTest, no_wait_when_no_node_can_be_used) {
 }
 
 // before the monitor runs there is no node, and nothing to wait for
-TEST_F(GaleraMonitorTest, no_node_before_the_monitor_runs) {
+TEST_F(FailoverMonitorTest, no_node_before_the_monitor_runs) {
   make();
   EXPECT_FALSE(rw_->get_node(DestinationProvider::kNoWait));
   sut_->start();
@@ -448,7 +450,7 @@ TEST_F(GaleraMonitorTest, no_node_before_the_monitor_runs) {
 }
 
 // the debug control of the daemon stops and starts the service again
-TEST_F(GaleraMonitorTest, starts_again_after_a_reset) {
+TEST_F(FailoverMonitorTest, starts_again_after_a_reset) {
   make();
   start();
   sut_->stop();
@@ -463,7 +465,7 @@ TEST_F(GaleraMonitorTest, starts_again_after_a_reset) {
                 ->writer);
 }
 
-TEST_F(GaleraMonitorTest, reads_take_the_readers_in_turn) {
+TEST_F(FailoverMonitorTest, reads_take_the_readers_in_turn) {
   make();
   start();
   const auto first = ro_->get_node(DestinationProvider::kNoWait);
@@ -474,7 +476,7 @@ TEST_F(GaleraMonitorTest, reads_take_the_readers_in_turn) {
   EXPECT_EQ(first, third);
 }
 
-TEST_F(GaleraMonitorTest, reads_go_to_the_writer_without_a_reader) {
+TEST_F(FailoverMonitorTest, reads_go_to_the_writer_without_a_reader) {
   cluster_.set(kNode2, down());
   cluster_.set(kNode3, down());
   make();
@@ -485,7 +487,7 @@ TEST_F(GaleraMonitorTest, reads_go_to_the_writer_without_a_reader) {
 }
 
 // a pooled connection is kept only while its node is still the one to use
-TEST_F(GaleraMonitorTest, connections_to_the_old_writer_are_not_kept) {
+TEST_F(FailoverMonitorTest, connections_to_the_old_writer_are_not_kept) {
   make();
   start();
   ASSERT_EQ(kNode1, rw_->get_node(DestinationProvider::kNoWait));
@@ -502,7 +504,7 @@ TEST_F(GaleraMonitorTest, connections_to_the_old_writer_are_not_kept) {
   EXPECT_TRUE(rw_->is_node_supported(kNode2));
 }
 
-TEST_F(GaleraMonitorTest, no_node_is_reported_without_waiting) {
+TEST_F(FailoverMonitorTest, no_node_is_reported_without_waiting) {
   for (const auto &node : {kNode1, kNode2, kNode3}) cluster_.set(node, down());
   make();
   start();
@@ -515,7 +517,7 @@ TEST_F(GaleraMonitorTest, no_node_is_reported_without_waiting) {
 
 // the metadata monitor asks with a wait: it gets the node as soon as one is
 // usable again
-TEST_F(GaleraMonitorTest, a_waiting_request_gets_the_node_that_comes_back) {
+TEST_F(FailoverMonitorTest, a_waiting_request_gets_the_node_that_comes_back) {
   for (const auto &node : {kNode1, kNode2, kNode3}) cluster_.set(node, down());
   make();
   start();
@@ -525,7 +527,7 @@ TEST_F(GaleraMonitorTest, a_waiting_request_gets_the_node_that_comes_back) {
 }
 
 // a request that failed on a node has it polled at once, not at its turn
-TEST_F(GaleraMonitorTest, check_now_polls_at_once) {
+TEST_F(FailoverMonitorTest, check_now_polls_at_once) {
   make(1h);
   start();
   ASSERT_EQ(kNode1, rw_->get_node(DestinationProvider::kNoWait));
@@ -541,7 +543,7 @@ TEST_F(GaleraMonitorTest, check_now_polls_at_once) {
 }
 
 // what the pools and connections report: a failed node is polled at once
-TEST_F(GaleraMonitorTest, a_reported_failure_polls_the_node_at_once) {
+TEST_F(FailoverMonitorTest, a_reported_failure_polls_the_node_at_once) {
   make(1h);
   start();
 
@@ -554,7 +556,7 @@ TEST_F(GaleraMonitorTest, a_reported_failure_polls_the_node_at_once) {
 }
 
 // the daemon stops while something waits for a node
-TEST_F(GaleraMonitorTest, stop_ends_the_waits) {
+TEST_F(FailoverMonitorTest, stop_ends_the_waits) {
   for (const auto &node : {kNode1, kNode2, kNode3}) cluster_.set(node, down());
   make(1h);
   start();
@@ -594,10 +596,10 @@ class SessionOnNode : public NiceMock<MockMySQLSession> {
 
 }  // namespace
 
-class GaleraFailoverPoolTest : public GaleraMonitorTest {
+class GaleraFailoverPoolTest : public FailoverMonitorTest {
  public:
   void SetUp() override {
-    GaleraMonitorTest::SetUp();
+    FailoverMonitorTest::SetUp();
     make(1h);
     start();
     collector::ConnectionConfiguration configuration;
@@ -935,7 +937,7 @@ TEST(GaleraDiscoveryMonitor, members_are_polled_while_they_are_listed) {
   cluster.set(kNode2, member("n2", {"node1:3306", "node2:3306"}));
   auto opts = options(10ms);
   opts.discover_nodes = true;
-  GaleraMonitor sut{{kNode1}, {kNode1}, opts, cluster.probes()};
+  FailoverMonitor sut{{kNode1}, {kNode1}, opts, cluster.probes()};
   sut.start();
 
   const auto uses_node2 = [](const auto &s) {

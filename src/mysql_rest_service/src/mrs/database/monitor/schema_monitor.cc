@@ -27,6 +27,7 @@
 
 
 #include <cstring>
+#include "collector/failover_selector.h"
 #include "mrs/database/schema_monitor.h"
 #include "mrs/database/metadata_schema.h"
 
@@ -96,20 +97,10 @@ void check_supported_mrs_version(
 // restd: on a Galera node, a poll waits until the node has applied what the
 // cluster committed before it (wsrep_sync_wait, reads), so the node the
 // monitor moves to in a failover is not behind. `is_galera` caches the check
-// (a server without wsrep support has no @@wsrep_on).
+// (collector::is_wsrep_on()).
 void sync_wait_on_galera(mysqlrouter::MySQLSession *session,
                          std::optional<bool> *is_galera) {
-  if (!is_galera->has_value()) {
-    try {
-      auto row = session->query_one("SELECT @@wsrep_on");
-      const char *v = row && (*row)[0] ? (*row)[0] : "";
-      *is_galera = strcmp(v, "1") == 0 || strcmp(v, "ON") == 0;
-    } catch (const mysqlrouter::MySQLSession::Error &e) {
-      // only "no such variable" says the server has no wsrep support
-      if (e.code() != ER_UNKNOWN_SYSTEM_VARIABLE) throw;
-      *is_galera = false;
-    }
-  }
+  if (!is_galera->has_value()) *is_galera = collector::is_wsrep_on(session);
   if (!is_galera->value()) return;
 
   session->execute(collector::kSetGaleraSyncWait);

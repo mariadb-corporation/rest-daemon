@@ -51,7 +51,7 @@
 #include "mysqlrouter/mysql_rest_service_export.h"
 #include "mysqlrouter/server_compatibility.h"
 
-#include "collector/galera_monitor.h"
+#include "collector/failover_monitor.h"
 #include "collector/mysql_cache_manager.h"
 #include "helper/plugin_monitor.h"
 #include "helper/task_control.h"
@@ -120,7 +120,7 @@ class RestFailoverStatus : public RestApiHandler {
   static constexpr const char path_regex[] = "^/daemon/failover$";
 
   RestFailoverStatus(const std::string &require_realm,
-                     std::shared_ptr<collector::GaleraMonitor> monitor)
+                     std::shared_ptr<collector::FailoverMonitor> monitor)
       : RestApiHandler(require_realm, HttpMethod::Get),
         monitor_{std::move(monitor)} {}
 
@@ -134,7 +134,7 @@ class RestFailoverStatus : public RestApiHandler {
   }
 
  private:
-  const std::shared_ptr<collector::GaleraMonitor> monitor_;
+  const std::shared_ptr<collector::FailoverMonitor> monitor_;
 };
 
 // restd: the endpoint in the OpenAPI document the REST API serves
@@ -142,7 +142,7 @@ void failover_spec_adder(RestApiComponent::JsonDocument &spec_doc) {
   static const char kPath[] = R"({
     "get": {
       "tags": ["app"],
-      "description": "Get the state of the Galera Cluster failover",
+      "description": "Get the state of the failover: of a Galera Cluster, or of a primary with replicas",
       "responses": {
         "200": {
           "description": "the nodes and what the daemon sends to them",
@@ -154,7 +154,7 @@ void failover_spec_adder(RestApiComponent::JsonDocument &spec_doc) {
   static const char kDefinition[] = R"({
     "type": "object",
     "properties": {
-      "mode": {"type": "string"},
+      "mode": {"type": "string", "enum": ["galera", "replication"]},
       "writer": {"type": "string", "x-nullable": true},
       "nodes": {
         "type": "array",
@@ -167,10 +167,14 @@ void failover_spec_adder(RestApiComponent::JsonDocument &spec_doc) {
             "discovered": {"type": "boolean"},
             "state": {
               "type": "string",
-              "enum": ["synced", "desynced", "unusable", "unknown"]
+              "enum": ["synced", "desynced", "primary", "replica",
+                       "replica, not replicating", "read-only", "unusable",
+                       "unknown"]
             },
             "reason": {"type": "string"},
             "serverReadOnly": {"type": "boolean"},
+            "position": {"type": "string"},
+            "lagSeconds": {"type": "number"},
             "writes": {"type": "boolean"},
             "reads": {"type": "boolean"}
           }
@@ -289,8 +293,20 @@ class MrsModule {
     // restd: the connections need to know the nodes to go to: wait for the
     // first answers, but not for a node that doesn't answer
     if (auto &failover = configuration.failover_monitor_) {
-      log_system("Failover: following the Galera Cluster of %s",
-                 configuration.destinations_rw_.c_str());
+      if (configuration.failover_mode_ ==
+          mrs::Configuration::FailoverMode::kReplication) {
+        log_system("Failover: following the primary and its replicas of %s",
+                   configuration.destinations_rw_.c_str());
+        // what a node has is polled anyway: a read with `$asof` needn't
+        // ask, and a node that lost transactions isn't trusted for long
+        failover->set_position_observer([this](const auto &node,
+                                               const std::string &position) {
+          gtid_manager.reinitialize(node, mrs::database::to_position(position));
+        });
+      } else {
+        log_system("Failover: following the Galera Cluster of %s",
+                   configuration.destinations_rw_.c_str());
+      }
       failover->start();
       failover->wait_for(
           [](const auto &s) { return s.writer.has_value() || s.complete; });

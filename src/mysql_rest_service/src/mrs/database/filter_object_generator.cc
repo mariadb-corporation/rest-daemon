@@ -39,6 +39,7 @@
 #include "helper/json/text_to.h"
 #include "helper/json/to_string.h"
 #include "helper/mysql_column_types.h"
+#include "mrs/database/helper/gtid.h"
 #include "mrs/interface/rest_error.h"
 
 #include "mysql/harness/logging/logging.h"
@@ -278,31 +279,12 @@ mysqlrouter::sqlstring to_sqlstring(entry::Column *dfield, Value *value) {
 }
 
 FilterObjectGenerator::FilterObjectGenerator(
-    std::shared_ptr<database::entry::Object> object, bool joins_allowed,
-    uint64_t wait_timeout, bool use_wait_in_where)
-    : object_metadata_{object},
-      joins_allowed_{joins_allowed},
-      wait_timeout_{wait_timeout},
-      use_wait_in_where_{use_wait_in_where} {}
-
-void FilterObjectGenerator::reconfigure(uint64_t wait_timeout,
-                                        bool use_wait_in_where) {
-  wait_timeout_ = wait_timeout;
-  use_wait_in_where_ = use_wait_in_where;
-}
+    std::shared_ptr<database::entry::Object> object, bool joins_allowed)
+    : object_metadata_{object}, joins_allowed_{joins_allowed} {}
 
 mysqlrouter::sqlstring FilterObjectGenerator::get_result() const {
   mysqlrouter::sqlstring tmp;
   if (has_where()) tmp.append_preformatted(where_);
-
-  if (has_asof() && use_wait_in_where_) {
-    if (has_where()) tmp.append_preformatted(" AND ");
-
-    mysqlrouter::sqlstring wait{" 0=WAIT_FOR_EXECUTED_GTID_SET(?,?) "};
-    wait << asof_gtid_;
-    wait << wait_timeout_;
-    tmp.append_preformatted(wait);
-  }
 
   tmp.append_preformatted(order_);
   return tmp;
@@ -319,7 +301,7 @@ void FilterObjectGenerator::reset(const Clear clear) {
   }
   if (clear & Clear::kAsof) {
     log_debug2("Resetting asof");
-    asof_gtid_.reset("");
+    asof_gtid_.clear();
   }
 }
 
@@ -761,20 +743,16 @@ FilterObjectGenerator::parse_column_object(const std::string_view &column_name,
   return parse_complex_values(column_name, value, "$and");
 }
 
-mysqlrouter::sqlstring FilterObjectGenerator::get_asof() const {
-  return asof_gtid_;
-}
+std::string FilterObjectGenerator::get_asof() const { return asof_gtid_; }
 
-bool FilterObjectGenerator::has_where(bool filter_only) const {
-  if (!filter_only && has_asof() && use_wait_in_where_) {
-    return true;
-  }
-  return !where_.is_empty();
-}
+// restd: only the filter. Upstream could put MySQL's wait for the GTID of
+// `$asof` into the WHERE clause; MariaDB's MASTER_GTID_WAIT() is wrong on a
+// primary, so the wait is a statement of its own (wait_gtid_executed()).
+bool FilterObjectGenerator::has_where() const { return !where_.is_empty(); }
 
 bool FilterObjectGenerator::has_order() const { return !order_.is_empty(); }
 
-bool FilterObjectGenerator::has_asof() const { return !asof_gtid_.is_empty(); }
+bool FilterObjectGenerator::has_asof() const { return !asof_gtid_.empty(); }
 
 /*
  * wpair
@@ -805,12 +783,11 @@ void FilterObjectGenerator::parse_asof(Value *value) {
   log_debug2("Parser asof");
   if (!value->IsString())
     throw RestError("Wrong value for `asof`, requires string with GTID.");
-  // restd: the GTID implementation is MySQL's (gtid_executed,
-  // WAIT_FOR_EXECUTED_GTID_SET); refused here, before either path runs it
-  // (Milestone 4: MariaDB GTIDs, together with the shell and plugins)
-  throw RestError("GTID based 'asof' requests are not supported on MariaDB");
-  asof_gtid_.reset("?");
-  asof_gtid_ << value->GetString();
+  // restd: a MariaDB GTID, as `_metadata.gtid` of a write's answer gives it
+  if (!Gtid{value->GetString()}.valid())
+    throw RestError(
+        "Wrong value for `asof`, requires a GTID (domain-server-sequence).");
+  asof_gtid_ = value->GetString();
 }
 
 void FilterObjectGenerator::parse_order(Object object) {

@@ -46,6 +46,15 @@ namespace monitored {
 std::string get_session_tracked_gtids_for_metadata_response(
     collector::CountedMySQLSession *session, mrs::GtidManager *gtid_manager);
 
+/**
+ * The same for a statement that answers with rows, a function's `SELECT
+ * f()`: the client library reads what the server tracked only from an answer
+ * without rows, and after one with rows still holds what an earlier statement
+ * of the session left. So this asks the server, with a statement.
+ */
+std::string get_last_gtid_for_metadata_response(
+    collector::CountedMySQLSession *session, mrs::GtidManager *gtid_manager);
+
 }  // namespace monitored
 }  // namespace mrs
 

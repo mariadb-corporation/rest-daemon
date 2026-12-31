@@ -64,6 +64,8 @@ class PluginConfig : public ::mysql_harness::BasePluginConfig,
   const std::string k_option_failover_check_timeout = "failover_check_timeout";
   const std::string k_option_failover_failback_delay =
       "failover_failback_delay";
+  const std::string k_option_failover_max_replica_lag =
+      "failover_max_replica_lag";
   const std::string k_option_failover_sync_reads = "failover_sync_reads";
   const std::string k_option_failover_discover_nodes =
       "failover_discover_nodes";
@@ -79,8 +81,8 @@ class PluginConfig : public ::mysql_harness::BasePluginConfig,
   std::string get_default(std::string_view option) const override;
 
  private:
-  // failover_mode=galera: the monitor and the providers that read from it
-  void init_galera_failover();
+  // with a failover_mode: the monitor and the providers that read from it
+  void init_failover();
 
   // TLS settings for the connections to the backend MySQL servers
   SslConfiguration destination_ssl_;

@@ -673,6 +673,14 @@ http::Error RestRequestHandler::err_to_http_error(
   // node outside the cluster: not this request's fault, and not for good
   if (collector::is_node_failure(err.code()))
     return {HttpStatusCode::ServiceUnavailable};
+  // restd: a write on a server that is read-only: a primary that was made a
+  // replica a moment ago, before the failover saw it (which this error
+  // tells it to look for), or a server that takes no writes for now. The
+  // server has this error for its other options that refuse a statement
+  // too (secure_file_priv, skip_grant_tables): the server's setup, not the
+  // request, as well
+  if (err.code() == ER_OPTION_PREVENTS_STATEMENT)
+    return {HttpStatusCode::ServiceUnavailable};
 
   return {HttpStatusCode::InternalError};
 }

@@ -33,72 +33,56 @@ IMPORT_LOG_FUNCTIONS()
 namespace mrs {
 namespace database {
 
-static bool expect_single_row_bool_value(
-    std::unique_ptr<mysqlrouter::MySQLSession::ResultRow> row,
-    const bool default_value = false) {
-  if (row->size()) {
-    return ::helper::to_int((*row)[0]) > 0;
-  }
+// restd: MariaDB's side of upstream's helpers (gtid_executed, GTID_SUBSET,
+// WAIT_FOR_EXECUTED_GTID_SET on MySQL).
 
-  return default_value;
-}
-
-static std::vector<std::string> expect_single_row_array_strings(
-    std::unique_ptr<mysqlrouter::MySQLSession::ResultRow> row) {
-  if (row->size()) {
-    return mysql_harness::split_string((*row)[0], ',', false);
-  }
-
-  return {};
-}
-
-namespace {
-// restd: upstream's MySQL GTID functions, parked: MariaDB has neither
-// gtid_executed nor these functions, its GTIDs (domain-server-sequence) need
-// their own implementation (Milestone 4, see PLAN.md). $asof is refused at
-// parse time (FilterObjectGenerator::parse_asof), so this guard is a backstop.
-void require_mysql_gtids(mysqlrouter::MySQLSession *session) {
-  if (session->is_mariadb())
-    throw std::runtime_error(
-        "GTID based 'asof' requests are not supported on MariaDB yet");
-}
-}  // namespace
-
+// What the server has: a GTID per domain. @@gtid_current_pos is right on a
+// primary and on a replica; @@gtid_slave_pos is not on a primary.
 GtidSets get_gtid_executed(mysqlrouter::MySQLSession *session) {
-  require_mysql_gtids(session);
-  GtidSets result;
-  mysqlrouter::sqlstring get_gtids{"select @@GLOBAL.gtid_executed"};
-  auto gtidsets =
-      expect_single_row_array_strings(session->query_one(get_gtids));
-
-  for (const auto &gtidset : gtidsets) {
-    GtidSet set;
-
-    if (!set.parse(gtidset)) continue;
-    result.push_back(set);
-  }
-
-  return result;
+  auto row = session->query_one("SELECT @@gtid_current_pos");
+  if (!row || !row->size()) return {};
+  return (*row)[0] ? to_position((*row)[0]) : GtidSets{};
 }
 
-bool wait_gtid_executed(mysqlrouter::MySQLSession *session,
-                        const mysqlrouter::sqlstring &gtid, uint64_t timeout) {
-  require_mysql_gtids(session);
-  mysqlrouter::sqlstring check_gtid{
-      "SELECT 0=WAIT_FOR_EXECUTED_GTID_SET(?, ?)"};
-  check_gtid << gtid << timeout;
-  log_debug("query: %s", check_gtid.str().c_str());
-  return expect_single_row_bool_value(session->query_one(check_gtid));
+bool has_gtid(collector::CountedMySQLSession *session, GtidManager *cache,
+              const Gtid &gtid) {
+  const auto server = [session]() {
+    return session->get_connection_parameters().conn_opts.destination;
+  };
+  if (cache->is_executed_on_server(server(), gtid) ==
+      GtidAction::k_is_on_server)
+    return true;
+  const auto position = get_gtid_executed(session);
+  // the server once more: a session whose connection was lost connects again
+  // for the query, and that may be to another node
+  cache->reinitialize(server(), position);
+  return contains(position, gtid);
 }
 
-bool is_gtid_executed(mysqlrouter::MySQLSession *session,
-                      const mysqlrouter::sqlstring &gtid) {
-  require_mysql_gtids(session);
-  mysqlrouter::sqlstring check_gtid{
-      "SELECT GTID_SUBSET(?, @@GLOBAL.gtid_executed)"};
-  check_gtid << gtid;
-  log_debug("query: %s", check_gtid.str().c_str());
-  return expect_single_row_bool_value(session->query_one(check_gtid));
+// MASTER_GTID_WAIT() waits for the replication to reach the GTID: on a
+// primary it only times out, also for the primary's own writes. So only a
+// server that replicates waits (Slaves_running: it counts the named
+// connections too, which Slave_running doesn't), and the caller has compared
+// the position first. Not by the kind of the connection: a connection for
+// reads may well be one to the primary.
+bool wait_gtid_executed(mysqlrouter::MySQLSession *session, const Gtid &gtid,
+                        uint64_t timeout) {
+  // the answer has to come before the connection's read timeout: a longer
+  // wait would end as a lost connection, not as "not there in time"
+  const int k_margin = 5;
+  const int read_timeout = session->read_timeout();
+  if (read_timeout > k_margin &&
+      timeout > static_cast<uint64_t>(read_timeout - k_margin))
+    timeout = read_timeout - k_margin;
+
+  mysqlrouter::sqlstring wait{
+      "SELECT IF((SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS "
+      "WHERE VARIABLE_NAME = 'SLAVES_RUNNING') > 0, MASTER_GTID_WAIT(?, ?), "
+      "-1)"};
+  wait << gtid.to_string() << timeout;
+  log_debug("query: %s", wait.str().c_str());
+  auto row = session->query_one(wait);
+  return row && row->size() && (*row)[0] && ::helper::to_int((*row)[0]) == 0;
 }
 
 }  // namespace database

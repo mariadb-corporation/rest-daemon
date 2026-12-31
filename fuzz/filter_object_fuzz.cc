@@ -72,14 +72,14 @@ void check_sql(const std::string &sql, const std::string &input) {
 
 void run(std::shared_ptr<mrs::database::entry::Object> object, bool joins,
          const std::string &input) {
-  mrs::database::FilterObjectGenerator generator(object, joins, 0);
+  mrs::database::FilterObjectGenerator generator(object, joins);
   try {
     generator.parse(input);
   } catch (const std::exception &) {
     return;  // a 400 for the client
   }
   check_sql(generator.get_result().str(), input);
-  check_sql(generator.get_asof().str(), input);
+  check_sql(generator.get_asof(), input);
 }
 
 }  // namespace

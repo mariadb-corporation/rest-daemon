@@ -162,6 +162,10 @@ void MysqlFixedPoolManager::init(DestinationProvider *destination,
   for (size_t i = 0; i < num_instances_; i++) {
     std::unique_ptr<CountedMySQLSession> obj{new CountedMySQLSession()};
     obj->set_destination_provider(destination);
+    // restd: these connections are to the server the writes go to; their
+    // writes report a GTID as those of the daemon's own
+    // (mysql_cache_manager.cc)
+    obj->set_track_own_gtids(true);
     obj->connect_and_set_opts(conn_params, sync_wait);
     mrs::Counter<kEntityCounterMySQLConnectionsCreated>::increment();
 

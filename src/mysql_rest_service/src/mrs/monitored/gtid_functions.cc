@@ -40,28 +40,39 @@ IMPORT_LOG_FUNCTIONS()
 namespace mrs {
 namespace monitored {
 
-std::string get_most_relevant_gtid(const std::vector<std::string> &gtids) {
-  for (auto &g : gtids) {
-    log_debug("Received gtid: %s", g.c_str());
-  }
-  if (gtids.size() > 0) return gtids[0];
-  return {};
+namespace {
+
+std::string remembered(collector::CountedMySQLSession *session,
+                       mrs::GtidManager *gtid_manager, std::string gtid) {
+  if (gtid.empty()) return gtid;
+  Counter<kEntityCounterRestMetadataGtids>::increment();
+  gtid_manager->remember(
+      session->get_connection_parameters().conn_opts.destination, {gtid});
+  return gtid;
 }
+
+}  // namespace
 
 std::string get_session_tracked_gtids_for_metadata_response(
     collector::CountedMySQLSession *session, mrs::GtidManager *gtid_manager) {
-  auto gtids = session->get_session_tracker_data(SESSION_TRACK_GTIDS);
-  if (gtids.size()) {
-    Counter<kEntityCounterRestMetadataGtids>::increment();
-    auto addr = session->get_connection_parameters().conn_opts.destination;
-    for (auto &gtid : gtids) {
-      gtid_manager->remember(addr, {gtid});
-    }
-
-    return get_most_relevant_gtid(gtids);
+  // restd: MariaDB tracks @@last_gtid as a system variable: its name, then
+  // its value, in what the last answer of the server reported as changed.
+  // Nothing on a server without a binary log: the answer carries no GTID.
+  const auto tracked =
+      session->get_session_tracker_data(SESSION_TRACK_SYSTEM_VARIABLES);
+  for (size_t i = 0; i + 1 < tracked.size(); i += 2) {
+    if (tracked[i] == "last_gtid")
+      return remembered(session, gtid_manager, tracked[i + 1]);
   }
 
   return {};
+}
+
+std::string get_last_gtid_for_metadata_response(
+    collector::CountedMySQLSession *session, mrs::GtidManager *gtid_manager) {
+  auto row = session->query_one("SELECT @@last_gtid");
+  if (!row || !row->size() || !(*row)[0]) return {};
+  return remembered(session, gtid_manager, (*row)[0]);
 }
 
 }  // namespace monitored

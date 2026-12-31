@@ -15,15 +15,15 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
 */
 
-#ifndef ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_GALERA_H_
-#define ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_GALERA_H_
+#ifndef ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_FAILOVER_H_
+#define ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_FAILOVER_H_
 
 #include <atomic>
 #include <memory>
 #include <vector>
 
 #include "collector/destination_provider.h"
-#include "collector/galera_monitor.h"
+#include "collector/failover_monitor.h"
 
 namespace collector {
 
@@ -32,12 +32,12 @@ namespace collector {
  * the writer for read-write connections; for read-only ones the usable
  * readers in turn, and the writer when there are none.
  */
-class DestinationGalera : public DestinationProvider {
+class DestinationFailover : public DestinationProvider {
  public:
   enum class Role { kReadWrite, kReadOnly };
 
-  DestinationGalera(std::shared_ptr<GaleraMonitor> monitor, Role role,
-                    const SslConfiguration &ssl)
+  DestinationFailover(std::shared_ptr<FailoverMonitor> monitor, Role role,
+                      const SslConfiguration &ssl)
       : monitor_{std::move(monitor)}, role_{role}, ssl_{ssl} {}
 
   /// With a wait mode: up to the monitor's max_wait() for a usable node.
@@ -51,12 +51,12 @@ class DestinationGalera : public DestinationProvider {
  private:
   /// The nodes of this role: the readers; without one, and for writes, the
   /// writer.
-  std::vector<Node> candidates(const GaleraMonitor::Snapshot &snapshot) const;
+  std::vector<Node> candidates(const FailoverMonitor::Snapshot &snapshot) const;
   /// candidates() isn't empty
-  bool has_candidates(const GaleraMonitor::Snapshot &snapshot) const;
-  std::optional<Node> pick(const GaleraMonitor::Snapshot &snapshot);
+  bool has_candidates(const FailoverMonitor::Snapshot &snapshot) const;
+  std::optional<Node> pick(const FailoverMonitor::Snapshot &snapshot);
 
-  const std::shared_ptr<GaleraMonitor> monitor_;
+  const std::shared_ptr<FailoverMonitor> monitor_;
   const Role role_;
   const SslConfiguration ssl_;
   std::atomic<uint32_t> next_reader_{0};
@@ -64,4 +64,4 @@ class DestinationGalera : public DestinationProvider {
 
 }  // namespace collector
 
-#endif  // ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_GALERA_H_
+#endif  // ROUTER_SRC_MYSQL_REST_SERVICE_INCLUDE_COLLECTOR_DESTINATION_FAILOVER_H_

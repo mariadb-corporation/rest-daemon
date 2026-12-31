@@ -687,19 +687,207 @@ Done, in `src/mysql_rest_service` (`collector/`):
 - Failover tests on a real three-node cluster (`tests/galera/cluster.sh`, Docker; the
   nodes listen on 127.0.0.1:13301..13303). Started by hand, to keep the CI time down.
 
-### Open point
-Failover for a primary with asynchronous replicas: a different monitor on the same
-provider. Not planned here; it would follow Milestone 4, since reads from a lagging
-replica need the GTID work.
+## Milestones 4 and 7: a primary with replicas (draft, 2026-12-30)
 
-## Open point: GTID read-your-writes on MariaDB (Milestone 4)
+Two parts that need each other. Milestone 4: a read waits on its node for the GTID of
+the client's last write (`$asof`), as upstream did on MySQL. Milestone 7: the daemon's
+connections follow a primary with asynchronous replicas (`failover_mode=replication`):
+writes to the primary, reads to the replicas.
 
-`readOwnWrites`, `_metadata.gtid` and the `$asof` filter are built on MySQL's GTIDs
-(`session_track_gtids`, `gtid_executed`, `WAIT_FOR_EXECUTED_GTID_SET`); MariaDB's differ
-(`domain-server-sequence`, `last_gtid`, `MASTER_GTID_WAIT`). On MariaDB the daemon refuses
-`asof` with a clear error. The MariaDB shell and plugins carry the same open point
-("unverified on MariaDB"); it is solved, if needed, in the three repositories together.
-It only matters for deployments with read-only replicas.
+Galera needs neither: `failover_sync_reads` (M6.3) makes every read wait, without a
+GTID. `$asof` there would only spare the reads that follow no write that wait; not
+planned.
+
+### What is there
+- Upstream's flow is in the tree, parked: a write's answer carries `_metadata.gtid`
+  (from the session tracker), a read takes `{"$asof": "<gtid>"}` in its filter, the
+  `GtidManager` remembers per node what it has seen so that most reads need no wait, the
+  read waits on a reader and moves to the writer when the wait times out
+  (`QueryRetryOnRO`). Options per service/schema/object: `query.wait`, `query.embedWait`;
+  global: `gtid.cache.enable`, `gtid.cache.refreshRate`, `gtid.cache.refreshWhenIncreasesBy`.
+- All of it speaks MySQL: `session_track_gtids`, `gtid_executed`,
+  `WAIT_FOR_EXECUTED_GTID_SET`, `GTID_SUBSET`, GTIDs as `uuid:interval`. On MariaDB the
+  session tracker is not asked for, and `$asof` is refused with a 400.
+- The SDKs and the shell send `$asof` when `readOwnWrites` is set; their side is the
+  open point "unverified on MariaDB" of those repositories. The wire format stays:
+  a string in `_metadata.gtid`, the same string back in `$asof`.
+
+### MariaDB's side (seen in M7.0 on MariaDB 11.8, `tests/replication/`)
+- A GTID is `domain-server-sequence`; a position is one GTID per domain. Within a
+  domain the sequence alone orders: `MASTER_GTID_WAIT('0-9-2')` is true on a node at
+  `0-1-5`, and after a promotion the new primary goes on at `0-2-8` after `0-1-7`.
+- The session's last write is `@@last_gtid`, and `session_track_system_variables`
+  takes `last_gtid`: the answer of a write can carry it without a statement more.
+- `MASTER_GTID_WAIT(gtid, timeout)` on a replica: 0 when it is there, -1 at the
+  timeout, also for a replica that applies late (`MASTER_DELAY`); -1 at once with
+  timeout 0. Garbage is error 1941.
+- **On the primary it is -1 for the primary's own writes**: it looks at
+  `gtid_slave_pos`, which a primary doesn't move. A promoted replica has both
+  (`gtid_slave_pos=0-1-7`, `gtid_binlog_pos=0-2-8`). `@@gtid_current_pos` is right on
+  every node. So: on the writer no wait, on any node "is it there" by comparing with
+  `@@gtid_current_pos`.
+- What an account without privileges sees: `@@read_only`, the three positions, and
+  the status `Slave_running` (ON: both threads run and the primary is connected) and
+  `Slaves_running` (the count of configured, started replications). `SHOW REPLICA
+  STATUS` and `information_schema.SLAVE_STATUS` need `REPLICA MONITOR`: no
+  `Seconds_Behind_Master` for the daemon's accounts.
+  - replica, fine: `read_only=1 Slave_running=ON Slaves_running=1`
+  - replica, stopped or broken: `Slave_running=OFF Slaves_running=0`
+  - replica, its primary gone: `Slave_running=OFF Slaves_running=1`. At once when
+    the primary is killed; when it is cut off the network (`partition`), `Slave_running`
+    stays ON for `slave_net_timeout` (60 s by default) first: it is no proof that a
+    replica still gets its primary's writes.
+  - primary: `read_only=0 Slaves_running=0`, `Slaves_connected` counts its replicas
+- A write on a replica is 1290 for an account without `READ_ONLY ADMIN`; root writes
+  there, and breaks the replica.
+- **An old primary that comes back is a second primary** (`read_only=0`, at its old
+  position) until someone makes it a replica. It is the first in the configured order
+  as often as not: the order must not decide.
+- Galera without the binary log (the test cluster) has no GTIDs: `last_gtid` is empty,
+  `MASTER_GTID_WAIT` is -1. Answers carry no GTID there, and `$asof` isn't needed
+  (M6.3).
+
+### Design
+- **GTIDs:** a MariaDB `Gtid` and position next to the MySQL classes of `gtid.h`, which
+  go; the `GtidManager` keeps a position per node (the highest sequence per domain).
+  "Is it there" is a comparison, a wait is `MASTER_GTID_WAIT`.
+- **Monitor:** the poll threads, the snapshot and the provider of Milestone 6 stay; what
+  a poll asks and how a node is chosen is the mode's. Galera: as it is. Replication:
+  - writer: the node that is not read-only and replicates from nobody. It stays the
+    writer while it is one: a second such node (an old primary that came back) is
+    named in the log as an error and not used. With no writer yet and several
+    candidates: the one with the most replicas connected, then the highest position,
+    then the configured order. None: no writes.
+    A node that replicates and is not read-only (a replica restarted without
+    `read_only` in its configuration) is a replica: it takes reads, no writes.
+  - readers: the replicas that replicate (`Slave_running`) and are not behind by more
+    than `failover_max_replica_lag`; when there is none, every replica that answers
+    (their primary is gone: old data is what there is), then the primary.
+  - lag: the daemon's accounts can't read `Seconds_Behind_Master`. The monitor polls
+    the writer's position anyway: a replica is behind by the age of the oldest of
+    those positions it has not reached, to the poll interval's precision (M7.2).
+  - The daemon follows a promotion, it doesn't make one: that is the job of whoever
+    runs the servers (MaxScale, a script, a person).
+- **Reads after writes:** `$asof` (Milestone 4). Without it a read from a replica may
+  miss the client's last write; `failover_max_replica_lag` bounds by how much.
+- **Pools, errors, status endpoint, setup:** as Milestone 6. A write on a node that
+  turned replica fails with 1290, which already asks for a poll (M6.2).
+
+### Configuration (proposed)
+| Option | Meaning |
+|---|---|
+| `failover_mode` | adds `replication` |
+| `failover_max_replica_lag` | seconds a replica may be behind and still take reads (default 10; 0: any) |
+
+The other `failover_*` options apply as they are; `failover_sync_reads` and
+`failover_discover_nodes` are Galera's and refused with `replication`.
+
+### Phases, each on a branch of its own
+- **M7.0 spike (done):** a primary with two replicas in Docker (`tests/replication/
+  cluster.sh`: up, down, status, sql, kill, promote, replicate, readonly, delay,
+  replication stop/start, partition, heal, rejoin), and what the statements above
+  answer. Its servers start read-only; `readonly <n> off` on a primary that came back
+  makes the second primary of the finding above.
+- **M4.1 GTIDs of MariaDB and `$asof` (done, one branch):**
+  - `Gtid` and `GtidSet` of `gtid.h` are MariaDB's (a position: the highest sequence of
+    a domain); the `GtidManager` is upstream's, on them.
+  - Connections for writes ask for `last_gtid` in `session_track_system_variables`,
+    and a write's answer carries it as `_metadata.gtid`. No binary log: no GTID.
+  - `$asof` takes one valid GTID (else 400). A read looks at the node's position
+    (cached per node), then waits with `MASTER_GTID_WAIT` for `sqlQuery.wait` seconds,
+    but only on a node that replicates; then it moves to the writer, as upstream did.
+    A GTID no node has is a 400 after the wait on the reader.
+  - `sqlQuery.embedWait` is accepted and without effect: `MASTER_GTID_WAIT` inside the
+    statement would be wrong on a primary.
+  - Seen on `tests/replication` (`asof.py`): replicas in step, 1 of 300 reads missed
+    its write without `$asof`, none with it (median 1.4 and 2.9 ms); replicas 1 s
+    late, 20 of 20 against none (the reads then take the wait of 1 s and run on the
+    primary).
+  - Unit tests: `Gtid*`, `GtidSet*`, `GtidManagerTest*`. The MTR tests of upstream for
+    this need an InnoDB Cluster and stay disabled.
+- **M7.1 monitor (done):** `failover_mode=replication`.
+  - `FailoverMonitor` and `DestinationFailover` (renamed: no longer Galera's alone)
+    drive a `FailoverSelector`: `GaleraSelector` as it was, `ReplicationSelector` new.
+    A poll is one statement that needs no privilege (`ReplicationNodeStatus`).
+  - The selector's rules as designed, and two more that the tests asked for:
+    - The first writer is chosen once every node has answered or failed to: the first
+      primary to answer may be an old one.
+    - A primary that no node replicates from and that lacks transactions another node
+      has takes no writes: an old primary that is back while the primary is away.
+      (Sequence numbers decide, as everywhere: an old primary with unreplicated writes
+      of its own can look newer. Then the one with replicas wins, or nobody.)
+  - The monitor hands each polled position to the `$asof` cache (`GtidManager`), so a
+    node that lost transactions isn't trusted for `gtid.cache.refreshRate`.
+  - Review: a writer that no node replicates from gives the writes to a primary that
+    has replicas (an old primary that was chosen while the primary didn't answer).
+    Two things the polls can't tell, now requirements for the docs of M7.2: a replica
+    is `read_only` (one that isn't, with its replication stopped or broken, answers as
+    a primary does), and it uses the default replication connection (`Slave_running`
+    says nothing of a named one; such a replica takes reads only when no other
+    replicates. The wait of `$asof` counts named connections too).
+  - `failover_sync_reads` and `failover_discover_nodes` are refused with `replication`.
+  - A write refused by `read_only` (1290) is a 503, in every mode: it was a 500.
+  - Unit tests: `ReplicationSelectorTest*`, `ReplicationMonitorTest*`.
+  - Live (`tests/replication`, `restd.sh start failover`, load of 4 writers and 2
+    readers): a promotion under load lost no write, 76 writes got a 503 in the 60 ms
+    between "old primary read-only" and "new primary writable"; primary killed, replica
+    promoted 8 s later, old primary back, made a second primary, then a replica: no
+    write lost, 503 for writes while there was no primary, reads went on, the second
+    primary was named as an error and not used.
+  - Seen there, not the failover's: when the metadata refresh fails (no primary) and
+    works again, the metadata monitor starts over and removes and adds every URL
+    handler; a request in that millisecond is a 404 (two in that run). Open.
+- **M7.2 lag, promotion, visibility, setup, docs (done):**
+  - `failover_max_replica_lag` (default 10 s, 0: any; refused without
+    `failover_mode=replication`). The selector keeps the writer's positions of the last
+    `max_lag`, each with the time a poll first returned it, and one older: a replica is
+    behind by the age of the oldest of them it hasn't reached. A replica that trails by
+    a poll all the time is not behind; one that lacks the last transaction of a writer
+    that has been idle for an hour is, by that hour.
+  - A request waits through a promotion: when the writer answers and is no primary
+    any more, the snapshot says `awaiting_writer` for the monitor's `max_wait()`, and
+    the provider waits for the new writer instead of failing at once. Not when the
+    writer died: nobody promotes a replica that fast, and the requests would only pile
+    up.
+  - Status endpoint: `position` and `lagSeconds` per node, the states of this mode in
+    the OpenAPI document.
+  - `--setup --failover-nodes` finds the mode: `@@wsrep_on` says Galera (not the wsrep
+    status: a server built with Galera has it, "Disconnected", without a cluster),
+    else the server must be a primary and the nodes its replicas.
+  - README ("Failover for a primary with replicas", with what the servers have to be
+    like), sample configuration.
+  - Review: the lag is measured at the replica's own poll, not at the poll that came
+    last (with a check interval above the limit, the wait between polls counted as
+    lag); a replica that is behind stays so while it doesn't answer or its
+    replication is stopped, only a primary loses the verdict; the limit is at most a
+    year (more is a configuration error: it overflowed the clock's unit).
+  - Unit tests: `ReplicationLagTest*`, `ReplicationMonitorTest.a_write_waits_through_a_promotion`.
+  - Live (`restd.sh setup <n> failover`): a promotion under load: 2 writes of 1734
+    answered 503 (those running on the old primary as it became read-only, error
+    1290; 76 and 117 before the wait), none lost. A replica delayed by 30 s: named as
+    behind after 10 s and out of the readers, back 4 s after the delay was removed.
+  - Simplify pass: a replica that lacks even the oldest position known of the writer
+    (after the daemon's start, after a promotion) keeps the verdict it had, and so
+    does every replica while there is no writer: a promotion doesn't bring a replica
+    that is far behind back into the readers. The positions are kept at most 128 to
+    the limit. One `is_wsrep_on()` for the setup and the metadata monitor; the setup
+    says which mode it found.
+  - Open:
+    - The two writes that fail with 1290 changed nothing and could be sent again by
+      the daemon; a promotion logs "no node can take writes" as an error for its
+      second.
+    - `--setup` has no option to name the mode: a Galera node with `wsrep_on=OFF`, or
+      a Galera Cluster whose asynchronous replicas are to be followed, can't be set up
+      with `--failover-nodes` (the configuration can be written by hand).
+    - With a lag limit a replica that is within it provably replicates, whatever
+      `Slave_running` says: that could take the requirement of the default replication
+      connection away. And `@@gtid_strict_mode`, `@@log_bin` and `@@wsrep_on` could be
+      polled and a server that doesn't fit named in the log, where the README now
+      only asks for them.
+
+### Not in the daemon
+The SDKs' and the shell's `readOwnWrites` on MariaDB (their repositories); promoting
+a replica.
 
 ## Open point: ids and names shared with the shell and plugins (review later)
 
