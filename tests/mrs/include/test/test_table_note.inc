@@ -31,11 +31,11 @@ if ($mrs_schema_version == 2)
 if ($mrs_schema_version > 2)
 {
   INSERT INTO `rest_object` (`id`,`rest_schema_id`,`name`,`request_path`,`enabled`,`object_type`,`crud_operations`,`format`,`items_per_page`,`media_type`,`auto_detect_media_type`,`requires_auth`,`auth_stored_procedure`, `options`,`details`,`comments`) VALUES ('00000000-0000-0000-0000-000000000001',@schema_id,'note','/note',1,'TABLE','CREATE,READ,UPDATE,DELETE','FEED',NULL,NULL,0,1,'',NULL,NULL,'');
-  INSERT INTO `data_mapping` (`id`,`rest_object_id`,`name`,`kind`,`position`,`sdk_options`,`comments`, `row_ownership_field_id`,`options`) VALUES ('00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000001','MyServiceMrsNotesNote','RESULT',0,NULL,NULL, '00000000-0000-0000-0000-000000000009', '{"dataMappingViewInsert":true, "dataMappingViewUpdate":true, "dataMappingViewDelete":true}');
+  INSERT INTO `data_mapping` (`id`,`rest_object_id`,`name`,`kind`,`position`,`sdk_options`,`comments`, `row_ownership_field_id`,`options`) VALUES ('00000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-000000000001','MyServiceMrsNotesNote','RESULT',0,NULL,NULL, '00000000-0000-0000-0000-000000000009', '{"dualityViewInsert":true, "dualityViewUpdate":true, "dualityViewDelete":true}');
   INSERT INTO `data_mapping_reference` (`id`, `unnest`, `reference_mapping`, `options`)
     VALUES('00000000-0000-0000-0000-000000001001', 0, '{}', NULL);
 #    '{"kind": "n:1", "to_many": false, "constraint": "mrs_notes.fk_note_user1", "column_mapping": [{"ref": "id", "base": "user_id"}], "referenced_table": "user", "referenced_schema": "mrs_notes"}',
-#    '{"duality_view_delete": true, "duality_view_insert": true, "duality_view_update": true, "dataMappingViewDelete": true, "dataMappingViewInsert": true, "dataMappingViewUpdate": true}'
+#    '{"duality_view_delete": true, "duality_view_insert": true, "duality_view_update": true, "dualityViewDelete": true, "dualityViewInsert": true, "dualityViewUpdate": true}'
 #    );
   INSERT INTO `data_mapping_field` (`id`,`data_mapping_id`,`parent_reference_id`,`represents_reference_id`,`name`,`position`,`db_column`,`enabled`,`allow_filtering`,`allow_sorting`,`no_check`,`no_update`,`sdk_options`,`comments`)
       VALUES ('00000000-0000-0000-0000-000000000007','00000000-0000-0000-0000-000000000002',NULL,'00000000-0000-0000-0000-000000001001','user',102,NULL,0,1,0,0,0,NULL,NULL);

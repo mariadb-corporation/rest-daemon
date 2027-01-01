@@ -18,7 +18,8 @@ eval UPDATE `mariadb_rest_service`.`rest_object` SET crud_operations = "$mrs_add
 
 if ($mrs_schema_version > 2)
 {
-  let $_object_options=`SELECT JSON_MERGE_PATCH(JSON_OBJECT(), IF(FIND_IN_SET("CREATE","$mrs_add_db_object_op"),'{"dataMappingViewInsert":true}',"{}"), IF(FIND_IN_SET("UPDATE","$mrs_add_db_object_op"),'{"dataMappingViewUpdate":true}',"{}"), IF(FIND_IN_SET("UPDATE","$mrs_add_db_object_op"),'{"dataMappingViewDelete":true}',"{}"))`;
+  # The names of the flags that older shells stored, which restd still reads
+  let $_object_options=`SELECT JSON_MERGE_PATCH(JSON_OBJECT(), IF(FIND_IN_SET("CREATE","$mrs_add_db_object_op"),'{"duality_view_insert":true}',"{}"), IF(FIND_IN_SET("UPDATE","$mrs_add_db_object_op"),'{"duality_view_update":true}',"{}"), IF(FIND_IN_SET("UPDATE","$mrs_add_db_object_op"),'{"duality_view_delete":true}',"{}"))`;
   eval UPDATE `mariadb_rest_service`.`data_mapping` SET options='$_object_options' WHERE rest_object_id=$mrs_sql_id_variable;
 }
 

@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2023, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -305,13 +305,13 @@ QueryEntryObjectImpl::UniversalId QueryEntryObjectImpl::query_object(
   mysqlrouter::sqlstring q{
       metadata_query("SELECT data_mapping.id, data_mapping.kind,"
       " row_ownership_field_id,"
-      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping.options,'$.dataMappingViewInsert')),"
+      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping.options,'$.dualityViewInsert')),"
       " JSON_UNQUOTE(JSON_EXTRACT(data_mapping.options,'$.duality_view_insert'))) = 'true',"
-      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping.options,'$.dataMappingViewUpdate')),"
+      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping.options,'$.dualityViewUpdate')),"
       " JSON_UNQUOTE(JSON_EXTRACT(data_mapping.options,'$.duality_view_update'))) = 'true',"
-      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping.options,'$.dataMappingViewDelete')),"
+      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping.options,'$.dualityViewDelete')),"
       " JSON_UNQUOTE(JSON_EXTRACT(data_mapping.options,'$.duality_view_delete'))) = 'true',"
-      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping.options,'$.dataMappingViewNoCheck')),"
+      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping.options,'$.dualityViewNoCheck')),"
       " JSON_UNQUOTE(JSON_EXTRACT(data_mapping.options,'$.duality_view_no_check'))) = 'true'"
       "  FROM mariadb_rest_service.data_mapping"
       "  JOIN mariadb_rest_service.rest_object"
@@ -366,13 +366,13 @@ void QueryEntryObjectImpl::set_query_object_reference(
       " data_mapping_reference.unnest OR "
       "   data_mapping_reference.reduce_to_value_of_field_id IS NOT NULL,"
       " data_mapping_reference.row_ownership_field_id,"
-      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping_reference.options,'$.dataMappingViewInsert')),"
+      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping_reference.options,'$.dualityViewInsert')),"
       " JSON_UNQUOTE(JSON_EXTRACT(data_mapping_reference.options,'$.duality_view_insert'))) = 'true',"
-      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping_reference.options,'$.dataMappingViewUpdate')),"
+      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping_reference.options,'$.dualityViewUpdate')),"
       " JSON_UNQUOTE(JSON_EXTRACT(data_mapping_reference.options,'$.duality_view_update'))) = 'true',"
-      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping_reference.options,'$.dataMappingViewDelete')),"
+      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping_reference.options,'$.dualityViewDelete')),"
       " JSON_UNQUOTE(JSON_EXTRACT(data_mapping_reference.options,'$.duality_view_delete'))) = 'true',"
-      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping_reference.options,'$.dataMappingViewNoCheck')),"
+      " COALESCE(JSON_UNQUOTE(JSON_EXTRACT(data_mapping_reference.options,'$.dualityViewNoCheck')),"
       " JSON_UNQUOTE(JSON_EXTRACT(data_mapping_reference.options,'$.duality_view_no_check'))) = 'true'"
       " FROM mariadb_rest_service.data_mapping_field"
       " JOIN mariadb_rest_service.data_mapping_reference"

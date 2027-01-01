@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -57,8 +57,8 @@ class JsonMappingCheck : public DatabaseRestTableTest {
     } catch (const JSONInputError &e) {
       ADD_FAILURE() << "check() threw JSONInputError: " << e.what();
       throw;
-    } catch (const DataMappingViewError &e) {
-      ADD_FAILURE() << "check() threw DataMappingViewError: " << e.what();
+    } catch (const DualityViewError &e) {
+      ADD_FAILURE() << "check() threw DualityViewError: " << e.what();
       throw;
     } catch (const MySQLError &e) {
       ADD_FAILURE() << "check() threw MySQLError: " << e.what();

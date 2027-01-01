@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -82,40 +82,33 @@ inline void throw_duplicate_key(const std::string &table,
                        table + "` in JSON input");
 }
 
-class DataMappingViewError : public std::runtime_error {
+class DualityViewError : public std::runtime_error {
  public:
-  explicit DataMappingViewError(const std::string &msg)
-      : std::runtime_error(msg) {}
+  explicit DualityViewError(const std::string &msg)
+      : std::runtime_error("JSON-Relational Duality View " + msg) {}
 };
 
 inline void throw_ENOINSERT(const std::string &table) {
-  throw DataMappingViewError(
-      "Data Mapping View does not allow INSERT for table `" + table + "`");
+  throw DualityViewError("does not allow INSERT for table `" + table + "`");
 }
 
 inline void throw_ENOUPDATE(const std::string &table,
                             const std::string &field = "") {
   if (field.empty())
-    throw DataMappingViewError(
-        "Data Mapping View does not allow UPDATE for table `" + table + "`");
+    throw DualityViewError("does not allow UPDATE for table `" + table + "`");
   else
-    throw DataMappingViewError(
-        "Data Mapping View does not allow UPDATE for field \"" + field +
-        "\" of table `" + table + "`");
+    throw DualityViewError("does not allow UPDATE for field \"" + field +
+                           "\" of table `" + table + "`");
 }
 
 inline void throw_ENODELETE(const std::string &table = "") {
   if (table.empty())
-    throw DataMappingViewError(
-        "Data Mapping View does not allow DELETE for a referenced table");
+    throw DualityViewError("does not allow DELETE for a referenced table");
   else
-    throw DataMappingViewError(
-        "Data Mapping View does not allow DELETE for table `" + table + "`");
+    throw DualityViewError("does not allow DELETE for table `" + table + "`");
 }
 
-inline void throw_read_only() {
-  throw DataMappingViewError("Data Mapping View is read-only");
-}
+inline void throw_read_only() { throw DualityViewError("is read-only"); }
 
 }  // namespace database
 }  // namespace mrs

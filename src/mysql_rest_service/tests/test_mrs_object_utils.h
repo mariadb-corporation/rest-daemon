@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2023, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -59,7 +59,7 @@ using mrs::database::entry::Operation;
 
 using mrs::database::entry::JsonMapping;
 
-using mrs::database::DataMappingViewError;
+using mrs::database::DualityViewError;
 using mrs::database::JSONInputError;
 
 using MySQLError = mysqlrouter::MySQLSession::Error;

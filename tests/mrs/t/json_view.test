@@ -71,7 +71,8 @@ insert into sakila.compound values (1,1,'one'), (1,2,'two'), (3,1,'three');
 --let $mrs_add_db_object_join_on_other=country_id
 --let $mrs_add_db_object_join_columns=city
 --let $mrs_add_db_object_join_to_many=true
---let $mrs_add_db_object_join_reference_options={"dataMappingViewDelete":true}
+# The older name of the flag
+--let $mrs_add_db_object_join_reference_options={"duality_view_delete":true}
 --source ../include/mrs/db_object/add_join_subobj.inc
 
 --let $mrs_add_db_object=not_auto_inc

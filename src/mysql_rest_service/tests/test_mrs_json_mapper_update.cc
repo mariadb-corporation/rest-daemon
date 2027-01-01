@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -72,8 +72,8 @@ class JsonMappingUpdate : public DatabaseRestTableTest {
     } catch (const JSONInputError &e) {
       ADD_FAILURE() << "UPDATE threw JSONInputError: " << e.what();
       throw;
-    } catch (const DataMappingViewError &e) {
-      ADD_FAILURE() << "UPDATE threw DataMappingViewError: " << e.what();
+    } catch (const DualityViewError &e) {
+      ADD_FAILURE() << "UPDATE threw DualityViewError: " << e.what();
       throw;
     } catch (const MySQLError &e) {
       ADD_FAILURE() << "UPDATE threw MySQLError: " << e.what();
@@ -239,14 +239,14 @@ TEST_F(JsonMappingUpdate, root_noupdate) {
     "country": "AUSTRALIA"
 })*",
                   parse_pk("{\"country_id\":8}"), ids),
-      "Data Mapping View does not allow UPDATE for table `country`");
+      "JSON-Relational Duality View does not allow UPDATE for table `country`");
 
   EXPECT_DUALITY_ERROR(test_update(root_field, R"*({
     "id": 8,
     "country": "AUSTRALIA"
 })*",
                                    parse_pk("{\"country_id\":8}"), ids),
-                       "Data Mapping View does not allow UPDATE for field "
+                       "JSON-Relational Duality View does not allow UPDATE for field "
                        "\"country\" of table `country`");
 
   // noupdate field omitted (omit = no changes)
@@ -329,16 +329,16 @@ TEST_F(JsonMappingUpdate, child11_parent_noupdate) {
   // being updatable
   EXPECT_DUALITY_ERROR(
       test_update(root, test_empty, parse_pk("{\"film_id\":6}"), ids),
-      "Data Mapping View does not allow UPDATE for table `film`");
+      "JSON-Relational Duality View does not allow UPDATE for table `film`");
   EXPECT_DUALITY_ERROR(
       test_update(root, test_duppk_nochanges, parse_pk("{\"film_id\":6}"), ids),
-      "Data Mapping View does not allow UPDATE for table `film`");
+      "JSON-Relational Duality View does not allow UPDATE for table `film`");
   EXPECT_DUALITY_ERROR(
       test_update(root, test_duppk_changes, parse_pk("{\"film_id\":6}"), ids),
-      "Data Mapping View does not allow UPDATE for table `film`");
+      "JSON-Relational Duality View does not allow UPDATE for table `film`");
   EXPECT_DUALITY_ERROR(
       test_update(root, test_newpk, parse_pk("{\"film_id\":6}"), ids),
-      "Data Mapping View does not allow UPDATE for table `film`");
+      "JSON-Relational Duality View does not allow UPDATE for table `film`");
   EXPECT_UPDATE(root, test_nochanges, parse_pk("{\"film_id\":6}"), ids);
   EXPECT_UPDATE(root, test_changes_in_nested, parse_pk("{\"film_id\":6}"), ids);
 }
@@ -573,19 +573,19 @@ TEST_F(JsonMappingUpdate, child1n_none) {
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root, test_1n_add_duppk, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow INSERT for table `child_1n`");
+      "JSON-Relational Duality View does not allow INSERT for table `child_1n`");
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root, test_1n_add_newpk, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow INSERT for table `child_1n`");
+      "JSON-Relational Duality View does not allow INSERT for table `child_1n`");
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root, test_1n_del, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow DELETE for table `child_1n`");
+      "JSON-Relational Duality View does not allow DELETE for table `child_1n`");
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root, test_1n_upd, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow UPDATE for table `child_1n`");
+      "JSON-Relational Duality View does not allow UPDATE for table `child_1n`");
   reset();
   EXPECT_UPDATE(root, test_1n_upd_nop, parse_pk("{\"id\":10}"), ids);
 }
@@ -646,11 +646,11 @@ TEST_F(JsonMappingUpdate, child1n) {
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root_i, test_1n_del, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow DELETE for table `child_1n`");
+      "JSON-Relational Duality View does not allow DELETE for table `child_1n`");
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root_i, test_1n_upd, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow UPDATE for table `child_1n`");
+      "JSON-Relational Duality View does not allow UPDATE for table `child_1n`");
   reset();
   EXPECT_UPDATE(root_i, test_1n_upd_nop, parse_pk("{\"id\":10}"), ids);
   reset();
@@ -661,17 +661,17 @@ TEST_F(JsonMappingUpdate, child1n) {
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root_d, test_1n_add_duppk, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow INSERT for table `child_1n`");
+      "JSON-Relational Duality View does not allow INSERT for table `child_1n`");
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root_d, test_1n_add_newpk, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow INSERT for table `child_1n`");
+      "JSON-Relational Duality View does not allow INSERT for table `child_1n`");
   reset();
   EXPECT_UPDATE(root_d, test_1n_del, parse_pk("{\"id\":10}"), ids);
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root_d, test_1n_upd, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow UPDATE for table `child_1n`");
+      "JSON-Relational Duality View does not allow UPDATE for table `child_1n`");
   reset();
   EXPECT_UPDATE(root_d, test_1n_upd_nop, parse_pk("{\"id\":10}"), ids);
   reset();
@@ -685,7 +685,7 @@ TEST_F(JsonMappingUpdate, child1n) {
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root_u, test_1n_add_newpk, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow INSERT for table `child_1n`");
+      "JSON-Relational Duality View does not allow INSERT for table `child_1n`");
   reset();
   EXPECT_UPDATE(root_u, test_1n_del, parse_pk("{\"id\":10}"), ids);
   // XXX check abandoned
@@ -720,7 +720,7 @@ TEST_F(JsonMappingUpdate, child1n_noupdate) {
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root_di, test_1n_upd, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow UPDATE for table `child_1n`");
+      "JSON-Relational Duality View does not allow UPDATE for table `child_1n`");
   reset();
   EXPECT_UPDATE(root_di, test_1n_upd_nop, parse_pk("{\"id\":10}"), ids);
 }
@@ -743,7 +743,7 @@ TEST_F(JsonMappingUpdate, child1n_noinsert) {
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root_du, test_1n_add_newpk, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow INSERT for table `child_1n`");
+      "JSON-Relational Duality View does not allow INSERT for table `child_1n`");
   reset();
   EXPECT_UPDATE(root_du, test_1n_del, parse_pk("{\"id\":10}"), ids);
   reset();
@@ -799,11 +799,11 @@ TEST_F(JsonMappingUpdate, child1n_autoinc) {
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root_i, test_1n_del, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow DELETE for table `child_1n`");
+      "JSON-Relational Duality View does not allow DELETE for table `child_1n`");
   reset();
   EXPECT_DUALITY_ERROR(
       test_update(root_i, test_1n_upd, parse_pk("{\"id\":10}"), ids),
-      "Data Mapping View does not allow UPDATE for table `child_1n`");
+      "JSON-Relational Duality View does not allow UPDATE for table `child_1n`");
   reset();
   EXPECT_UPDATE(root_i, test_1n_upd_nop, parse_pk("{\"id\":10}"), ids);
   reset();

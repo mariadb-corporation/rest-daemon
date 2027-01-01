@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -54,8 +54,8 @@ class JsonMappingInsert : public DatabaseRestTableTest {
     } catch (const JSONInputError &e) {
       ADD_FAILURE() << "INSERT threw JSONInputError: " << e.what();
       throw;
-    } catch (const DataMappingViewError &e) {
-      ADD_FAILURE() << "INSERT threw DataMappingViewError: " << e.what();
+    } catch (const DualityViewError &e) {
+      ADD_FAILURE() << "INSERT threw DualityViewError: " << e.what();
       throw;
     } catch (const MySQLError &e) {
       ADD_FAILURE() << "INSERT threw MySQLError: " << e.what();
@@ -127,7 +127,7 @@ TEST_F(JsonMappingInsert, root_noinsert) {
     "id": 123,
     "data": "Test"
   })*"),
-      "Data Mapping View does not allow INSERT for table `root`");
+      "JSON-Relational Duality View does not allow INSERT for table `root`");
 
   // omitted pk
   EXPECT_JSON_ERROR(insert(root, R"*({
@@ -141,7 +141,7 @@ TEST_F(JsonMappingInsert, root_noinsert) {
     "id": null,
     "data": "Test"
   })*"),
-      "Data Mapping View does not allow INSERT for table `root`");
+      "JSON-Relational Duality View does not allow INSERT for table `root`");
 
   // existing pk
   EXPECT_DUALITY_ERROR(
@@ -149,7 +149,7 @@ TEST_F(JsonMappingInsert, root_noinsert) {
     "id": 1,
     "data": "Test"
   })*"),
-      "Data Mapping View does not allow INSERT for table `root`");
+      "JSON-Relational Duality View does not allow INSERT for table `root`");
 }
 
 TEST_F(JsonMappingInsert, root_insert) {
@@ -323,10 +323,10 @@ TEST_F(JsonMappingInsert, root_autoinc) {
   EXPECT_INSERT(root_1n_update, test_nested_newpk1, ids);
   EXPECT_DUALITY_ERROR(
       test_insert(root_1n_update, test_nested_newpk2, ids),
-      "Data Mapping View does not allow INSERT for table `child_1n`");
+      "JSON-Relational Duality View does not allow INSERT for table `child_1n`");
   EXPECT_DUALITY_ERROR(
       test_insert(root_1n_update, test_nested_nopk, ids),
-      "Data Mapping View does not allow INSERT for table `child_1n`");
+      "JSON-Relational Duality View does not allow INSERT for table `child_1n`");
 }
 
 TEST_F(JsonMappingInsert, root_uuid) {
@@ -673,9 +673,9 @@ TEST_F(JsonMappingInsert, child1n) {
   EXPECT_JSON_ERROR(test_insert(root, test_nopk, ids),
                     "ID for table `child_1n` missing in JSON input");
   EXPECT_DUALITY_ERROR(test_insert(root, test_newpk, ids),
-                       "Data Mapping View does not allow INSERT");
+                       "JSON-Relational Duality View does not allow INSERT");
   EXPECT_DUALITY_ERROR(test_insert(root, test_duppk, ids),
-                       "Data Mapping View does not allow INSERT");
+                       "JSON-Relational Duality View does not allow INSERT");
 
   EXPECT_JSON_ERROR(test_insert(root_insert, test_nopk, ids),
                     "ID for table `child_1n` missing in JSON input");
@@ -687,7 +687,7 @@ TEST_F(JsonMappingInsert, child1n) {
                     "ID for table `child_1n` missing in JSON input");
   EXPECT_DUALITY_ERROR(
       test_insert(root_update, test_newpk, ids),
-      "Data Mapping View does not allow INSERT for table `child_1n`");
+      "JSON-Relational Duality View does not allow INSERT for table `child_1n`");
   EXPECT_INSERT(root_update, test_duppk, ids);
 
   EXPECT_JSON_ERROR(test_insert(root_upsert, test_nopk, ids),
@@ -794,7 +794,7 @@ TEST_F(JsonMappingInsert, child1n_autoinc) {
 
   EXPECT_DUALITY_ERROR(
       test_insert(root_insert_update, test_newpk, ids),
-      "Data Mapping View does not allow INSERT for table `child_1n`");
+      "JSON-Relational Duality View does not allow INSERT for table `child_1n`");
   EXPECT_INSERT(root_insert_update, test_duppk, ids);
 
   EXPECT_INSERT(root_insert_upsert, test_newpk, ids);  // child inserted
@@ -933,7 +933,7 @@ TEST_F(JsonMappingInsert, unnest_1n) {
   "child1n": ["Test"]
 })*",
                                    ids),
-                       "Data Mapping View is read-only");
+                       "JSON-Relational Duality View is read-only");
 }
 
 TEST_F(JsonMappingInsert, inconsistent_input) {
