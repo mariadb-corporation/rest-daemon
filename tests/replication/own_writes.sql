@@ -71,10 +71,4 @@ INSERT INTO auth_app
 INSERT INTO service_has_auth_app (service_id, auth_app_id)
   SELECT id, @auth_app_id FROM service WHERE url_context_root = '/svc';
 
--- The account own_writes.py signs in with, registered here: a first sign-in
--- registers its user through the read connection, which a replica refuses.
-SET @user_id = get_sequence_id();
-INSERT INTO mrs_user (id, auth_app_id, name, vendor_user_id, login_permitted)
-  VALUES (@user_id, @auth_app_id, 'own_writes', 'own_writes@%', 1);
-INSERT INTO mrs_user_has_role (user_id, role_id)
-  SELECT @user_id, id FROM mrs_role WHERE caption = 'Full Access';
+-- The account own_writes.py signs in with is registered by its first sign-in.

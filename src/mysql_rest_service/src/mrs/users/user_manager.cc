@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2022, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -188,7 +188,7 @@ bool UserManager::user_get(AuthUser *out_user, SqlSessionCache *out_cache,
     return false;
   }
 
-  if (needs_update) {
+  const auto update_found_user = [&]() {
     // Copy/preserve data that are not provided by remote
     out_user->login_permitted = found_user->login_permitted;
     out_user->privileges = found_user->privileges;
@@ -199,10 +199,25 @@ bool UserManager::user_get(AuthUser *out_user, SqlSessionCache *out_cache,
     log_debug("Updating user from %s to %s", to_string(*found_user).c_str(),
               to_string(*out_user).c_str());
     return query_update_user(out_cache, found_user->user_id, out_user);
-  }
+  };
+
+  if (needs_update) return update_found_user();
 
   if (limit_to_existing_users_) {
     return false;
+  }
+
+  // restd: the user is not known where the reads go. Before it is
+  // registered, look where the writes go: a replica may not have a user
+  // yet who signed in a moment ago, and would get a second one.
+  out_cache->use_writer();
+  found_user = query_user(out_cache, out_user, needs_update_ptr);
+  if (found_user) {
+    log_debug("found where the writes go");
+    if (!found_user->login_permitted) return false;
+    if (needs_update) return update_found_user();
+    *out_user = *found_user;
+    return true;
   }
 
   // username can contain @ but hostname/IP can't
@@ -223,6 +238,7 @@ void UserManager::update_email(SqlSessionCache *out_cache, const UserId &id,
   }
 
   auto user_query = query_factory_->create_query_auth_user();
+  out_cache->use_writer();
   user_query->update_email(out_cache->get(), id, email);
 }
 
@@ -246,12 +262,16 @@ bool UserManager::query_update_user(SqlSessionCache *out_cache, const UserId id,
   user->user_id = id;
 
   auto user_query = query_factory_->create_query_auth_user();
+  out_cache->use_writer();
   return user_query->update_user(out_cache->get(), user);
 }
 
 bool UserManager::query_insert_user(SqlSessionCache *out_cache,
                                     AuthUser *user) {
   auto user_query = query_factory_->create_query_auth_user();
+  // restd: the request's metadata session is one for reads; the user is
+  // written, and then read back, where the writes go
+  out_cache->use_writer();
   auto user_id =
       user_query->insert_user(out_cache->get(), user, default_role_id_);
   user->has_user_id = true;

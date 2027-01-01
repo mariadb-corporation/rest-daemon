@@ -61,7 +61,7 @@
   - A writer sees its own writes: a POST, PUT or DELETE of a session on a data endpoint (`RestHandler::writes_data()`, not a sign-in) marks the session (`Session::note_write()`, before the dispatch and after it with the GTID). For one time-to-live that session's GETs of a cached endpoint skip the cache (`HandlerDbObjectTable::own_write_of()`, also checked by the procedure, function and script handlers) and their answers replace the entry. The read stays on the read connection and waits there for the GTID (`QueryRetryOnRO::wait_for_own_write()`): after `sqlQuery.wait` it moves to the write connection, and never fails the request. Not on the write connection from the start: that loads the primary (the user's decision). No wait with `failover_sync_reads`, none without a GTID (no binary log).
   - Write handlers hand their GTID over through `note_written_gtid()` / `RequestContext::written_gtid`, every commit path and a procedure's error path included; the session keeps the newest of a domain. A function asks with `SELECT @@last_gtid`, which is the connection's last one when the function wrote nothing.
   - Known limits: requests without a session (public endpoints) get no such guarantee; an answer another session cached from a lagging replica just after the write can outlast the writer's window by that lag; endpoints without a cache are read from a replica without a wait, as before.
-  - Tests: `tests/test_mrs_response_cache.cc`, `tests/mrs/t/response_cache*.test`; against replicas that lag: `tests/replication/restd.sh own-writes-setup` and `own_writes.py` (they need the daemon with TLS, and a user registered in SQL, see "Gotchas").
+  - Tests: `tests/test_mrs_response_cache.cc`, `tests/mrs/t/response_cache*.test`; against replicas that lag: `tests/replication/restd.sh own-writes-setup` and `own_writes.py` (they need the daemon with TLS).
 
 ## Next steps
 
@@ -122,7 +122,7 @@ When the user asks for "the full test suite" (or "all tests"), run every step be
 
 ## Gotchas / things not to repeat
 
-- `failover_mode=replication`: the first sign-in of a user the metadata does not know fails with 401. `UserManager::query_insert_user()` (and `update_user`, `update_email`) write through the read-only metadata connection, which a replica refuses. Not fixed; `tests/replication/own_writes.sql` registers its user itself.
+- A request's metadata session is one for reads, a read-only replica with `failover_mode=replication`. Code that writes metadata through it, or must see what was just written, calls `CachedObject::use_writer()` first (`UserManager`, `AuthorizeManager::refresh_session_user()`).
 - Do not rebuild a build tree while the functional suite runs from it, and a sign-in to a MariaDB Internal or MRS auth app needs HTTPS.
 - A sanitizer executable must load plugins of the same build: with plugins of a plain build ASan reports a container overflow in `net::io_context::AsyncOps` that is none (the report shows two libc++ ABI tags). A deployment whose configuration names a `plugin_folder` pins the build; `tests/galera/restd.sh` and `tests/replication/restd.sh` write none, and the daemon of a build tree finds its own.
 - **Commits:** only after the user has reviewed and approved the changes (also amends, history rewrites, pushes); a "yes" to a fix approves the edit, not a commit. Check the current branch first: the user switches the working tree. No `Co-Authored-By` (or any Claude) trailer. Messages describe the change only: no test counts, VM names or other details of the dev environment.
