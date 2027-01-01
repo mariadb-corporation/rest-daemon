@@ -1072,6 +1072,68 @@ stream of an HTTP/2 connection, not the connection.
   its handler is still waited for after them, as before.
 - Linux and Windows builds were only run by CI.
 
+## Milestone 9: the response cache as the normal path for reads (started 2027-01-01)
+
+Goal: a read that needs no fresh data is answered from the endpoint
+response cache, on the I/O thread, at the speed restd had before the request
+threads; a client still sees its own writes.
+
+### What was there
+
+- The cache is per endpoint and opt-in (`result.cacheTimeToLive`); entries
+  end by time only. Writes clear nothing.
+- A cache hit goes to a request thread like every REST request: 40,000
+  requests a second against 52,000 with `request_threads=0` (debug build,
+  macOS, 16 keep-alive clients). A read with one query: 9,700 against 10,100.
+- A hit takes a database connection from the pool before it looks in the
+  cache.
+- The key is the path and query (and the owner, with row ownership), not the
+  `Accept` variant that decides whether big integers are strings.
+- The cache holds 1 MB in all by default.
+
+### Decisions (with the user, 2027-01-01)
+
+- **One rule for staleness:** a cached answer is at most the endpoint's
+  time-to-live old, on every daemon. No invalidation between daemons: they
+  share no channel but the database, which cannot notify; polling gives what
+  a short time-to-live gives.
+- **No invalidation by table or endpoint either:** what a nested view reads
+  is known, what SQL views, procedures and functions read and write is not;
+  and a daemon that reads from a replica would fill the entry again with the
+  old row.
+- **A writer sees its own writes through its session:** after a write through
+  a daemon, the reads of that REST session skip the cache for one
+  time-to-live and wait on their server for the write's GTID, as `$asof`
+  does; the fresh answer replaces the entry. Relies on the sticky load
+  balancing OAuth2 needs anyway, and fails soft on another daemon.
+- **A daemon always has its write connection** (`read_write_destinations` is
+  required), so every daemon can take the write and remember it.
+- **The time-to-live does not follow the replication lag:** caching less when
+  a replica is behind loads it more, caching more makes old data older.
+- **The default comes from the tooling:** the extension and the shell plugin
+  write a short `cacheTimeToLive` (1 to 2 s) into new table and view
+  endpoints; never for procedures, functions and scripts, whose cached call
+  is not executed. Existing services keep their behaviour.
+- The SDKs' `readOwnWrites` stays the guarantee across daemons.
+
+### Steps
+
+1. **The cache is safe and big enough:** the `Accept` variant is part of
+   the key; the default size goes up; an answer written for a key that exists
+   replaces the entry.
+2. **Cache hits on the I/O thread:** `RestRequestHandler::handle_if_quick()`
+   answers a GET of an endpoint with a cache and without authentication when
+   the entry is there, and leaves everything else to the request threads. The
+   lookup comes before the database connection is taken. Endpoints with
+   authentication follow when the check of a session is known not to reach
+   the database (a stale user is reloaded there today).
+3. **The writer's session skips the cache** (above). Sessions only: a public
+   endpoint has none, and the peer address stands for many users behind a
+   load balancer.
+4. **Tooling** (other repositories): the default time-to-live for new table
+   and view endpoints, and the rule in the endpoint dialog and the SDK
+   documentation.
+
 ## Open point: ids and names shared with the shell and plugins (review later)
 
 Collected in M3.5 (2026-10-13) from the shell's and plugins' `main`; each needs a decision or
