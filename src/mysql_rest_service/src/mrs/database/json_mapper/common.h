@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2023, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -63,12 +63,40 @@ mysqlrouter::sqlstring join_sqlstrings(
 // restd: a JSON value as an SQL literal for a column. A number or a boolean
 // for a text column is its text, quoted: unquoted, MariaDB compares the
 // column as a number, and `name` = 0 matches every name that is no number.
+// The text of an integer for an integer column is the number: clients that
+// read a BIGINT as a string send it as one.
 mysqlrouter::sqlstring column_value(const Column &column,
                                     const rapidjson::Value &value);
 
-PrimaryKeyColumnValues ref_primary_key(const ForeignKeyReference &ref,
-                                       const rapidjson::Value &value,
-                                       bool throw_if_missing_or_null);
+// restd: the primary key of the row `value` stands for, empty if it does not
+// have all of it. A key column that is not in the document is taken from what
+// it references: the row's parent (`link` and `parent_pk`, for the rows of a
+// nested list), or a nested object (the `actor` of a `film_actor` row).
+PrimaryKeyColumnValues row_key(
+    const Table &table, const rapidjson::Value &value,
+    const ForeignKeyReference *link = nullptr,
+    const PrimaryKeyColumnValues *parent_pk = nullptr);
+
+// restd: whether `pk` has the value of the column (not yet, for a generated
+// key)
+bool is_known(const PrimaryKeyColumnValues &pk, const std::string &column);
+
+// restd: as rapidjson's ==, which compares each member of an object with all
+// of the other: a client could keep the server busy with a large one
+bool same_json(const rapidjson::Value &a, const rapidjson::Value &b);
+
+// restd: whether both stand for the same value of the column
+bool same_value(const Column &column, const rapidjson::Value &a,
+                const rapidjson::Value &b);
+
+// restd: the types a column with ON UPDATE CURRENT_TIMESTAMP can have
+bool is_date_and_time(const std::string &datatype);
+
+std::string key_to_string(const PrimaryKeyColumnValues &pk);
+
+// restd: moves the fields of unnested objects to where a request has them
+void unnest_row(const Table &table, rapidjson::Value *row,
+                rapidjson::Document::AllocatorType &allocator);
 
 void validate_primary_key_values(const entry::JsonMapping &view,
                                  const ObjectRowOwnership &row_ownership,

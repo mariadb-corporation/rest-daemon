@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2023, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -100,6 +100,11 @@ class JsonQueryBuilder {
         bigins_as_string_{for_bigins_as_string} {}
 
   void process_view(std::shared_ptr<entry::JsonMapping> view);
+
+  // restd: for rows of a nested table, selected on their own
+  void process_nested_table(std::shared_ptr<Table> table) {
+    process_table({}, std::move(table), "");
+  }
 
   mysqlrouter::sqlstring query() const {
     mysqlrouter::sqlstring q{"SELECT JSON_OBJECT(?) FROM ?"};

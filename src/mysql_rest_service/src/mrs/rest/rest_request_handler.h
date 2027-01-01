@@ -106,7 +106,7 @@ class RestRequestHandler : public ::http::base::RequestHandler {
   }
 
   static http::Error err_to_http_error(
-      const mrs::database::JSONInputError &err) {
+      const mrs::database::DocumentError &err) {
     return {HttpStatusCode::BadRequest, err.what()};
   }
 

@@ -1,0 +1,283 @@
+# MySQL Rest Service schema created.
+# MySQL Rest Service, server accounts configured.
+CREATE DATABASE racing;
+CREATE TABLE racing.sponsor (id INT PRIMARY KEY AUTO_INCREMENT, brand VARCHAR(20));
+CREATE TABLE racing.team (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(20), sponsor_id INT, FOREIGN KEY (sponsor_id) REFERENCES racing.sponsor(id));
+CREATE TABLE racing.driver (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(20), points INT DEFAULT 0, team_id INT, FOREIGN KEY (team_id) REFERENCES racing.team(id));
+INSERT INTO racing.sponsor VALUES (1, 'Oil'), (2, 'Tires');
+INSERT INTO racing.team VALUES (1, 'Red', 1), (2, 'Blue', NULL);
+INSERT INTO racing.driver VALUES (1, 'Ann', 5, 1), (2, 'Bob', 3, 1), (3, 'Cid', 9, 2);
+# Registred SERVICE at path: /svc
+# Registred DB_SCHEMA at path: /svc/racing
+# Registred DB_OBJECT at path: /svc/racing/team
+# Registred OBJECT_REF at racing.driver
+# Registred OBJECT_REF at racing.sponsor
+# Registred DB_OBJECT at path: /svc/racing/teamReadOnly
+# Registred OBJECT_REF at racing.driver
+
+## I. Change, remove and add rows of a list
+PUT /svc/racing/team/1 (payload-size:116)
+{
+    "id": 1,
+    "name": "Reds",
+    "drivers": [
+        {
+            "id": 1,
+            "name": "Anna",
+            "points": 6
+        },
+        {
+            "id": 4,
+            "name": "Dan",
+            "points": 0
+        }
+    ],
+    "sponsor": {
+        "id": 1,
+        "brand": "Oil"
+    },
+    "_metadata": {
+        "etag": "E554E6E9F360DE83F2FBFFCBB42EEC53762CAE8954BD7AB194BEC4B5E2BC360C"
+    }
+}
+OK
+SELECT * FROM racing.team ORDER BY id;
+id	name	sponsor_id
+1	Reds	1
+2	Blue	NULL
+SELECT * FROM racing.driver ORDER BY id;
+id	name	points	team_id
+1	Anna	6	1
+3	Cid	9	2
+4	Dan	0	1
+# Clients that read big integers as strings send the keys as strings
+PUT /svc/racing/team/1 (payload-size:109)
+{
+    "id": 1,
+    "name": "Reds",
+    "drivers": [
+        {
+            "id": 1,
+            "name": "Anna",
+            "points": 7
+        },
+        {
+            "id": 4,
+            "name": "Dan",
+            "points": 0
+        }
+    ],
+    "sponsor": {
+        "id": 1,
+        "brand": "Oil"
+    },
+    "_metadata": {
+        "etag": "A18126C5C0AF84E43F9FCD7391DC95B4EA78BBE858928CD1991099D807E081D8"
+    }
+}
+OK
+SELECT * FROM racing.driver ORDER BY id;
+id	name	points	team_id
+1	Anna	7	1
+3	Cid	9	2
+4	Dan	0	1
+
+## II. What is omitted stays as it is, an empty list removes all rows
+PUT /svc/racing/team/1 (payload-size:21)
+{
+    "id": 1,
+    "name": "Red",
+    "drivers": [
+        {
+            "id": 1,
+            "name": "Anna",
+            "points": 7
+        },
+        {
+            "id": 4,
+            "name": "Dan",
+            "points": 0
+        }
+    ],
+    "sponsor": {
+        "id": 1,
+        "brand": "Oil"
+    },
+    "_metadata": {
+        "etag": "11DC3BD4A2F9A447F7BA7BB2A0AA780C0411FC2FABE21A3E13F1E1746810DF0B"
+    }
+}
+OK
+PUT /svc/racing/team/1 (payload-size:34)
+{
+    "id": 1,
+    "name": "Red",
+    "drivers": [],
+    "sponsor": {
+        "id": 1,
+        "brand": "Oil"
+    },
+    "_metadata": {
+        "etag": "A77A600455432205934E44148EBB5B68B208D497E767C64D06D1F27E3E59CE01"
+    }
+}
+OK
+SELECT * FROM racing.driver ORDER BY id;
+id	name	points	team_id
+3	Cid	9	2
+
+## III. The object of a to-one relationship: another row, a new row, none
+PUT /svc/racing/team/1 (payload-size:56)
+{
+    "id": 1,
+    "name": "Red",
+    "drivers": [],
+    "sponsor": {
+        "id": 2,
+        "brand": "Tyres"
+    },
+    "_metadata": {
+        "etag": "3770F327D72481ADB3F6FA797343ECD5C8A3E384843BC60ECFE27908AEE9A777"
+    }
+}
+OK
+PUT /svc/racing/team/1 (payload-size:49)
+{
+    "id": 1,
+    "name": "Red",
+    "drivers": [],
+    "sponsor": {
+        "id": 3,
+        "brand": "Beans"
+    },
+    "_metadata": {
+        "etag": "A66975371EB7917210E172CC5D98589E2C84D06CB1DEA5975FC8B31252162E8B"
+    }
+}
+OK
+PUT /svc/racing/team/1 (payload-size:36)
+{
+    "id": 1,
+    "name": "Red",
+    "drivers": [],
+    "sponsor": {},
+    "_metadata": {
+        "etag": "D3C4D6FA9B4A83C1A0B57DF4D9C82784403C7CFA79BD652C927D9B7888DD32FF"
+    }
+}
+OK
+SELECT * FROM racing.sponsor ORDER BY id;
+id	brand
+1	Oil
+2	Tyres
+3	Beans
+SELECT * FROM racing.team ORDER BY id;
+id	name	sponsor_id
+1	Red	NULL
+2	Blue	NULL
+
+## IV. Requests that are refused change nothing
+# The document was changed since it was read
+PUT /svc/racing/team/2 (payload-size:138)
+{
+    "message": "Precondition failed",
+    "status": 412
+}
+OK
+# A field of an existing row is missing
+PUT /svc/racing/team/2 (payload-size:56)
+{
+    "message": "Invalid input JSON document: Field \"points\" for table `driver` missing in JSON input",
+    "status": 400
+}
+OK
+# The nested table is read-only: changed, removed and new rows
+PUT /svc/racing/teamReadOnly/2 (payload-size:65)
+{
+    "message": "JSON-Relational Duality View does not allow UPDATE for table `driver`",
+    "status": 400
+}
+OK
+PUT /svc/racing/teamReadOnly/2 (payload-size:35)
+{
+    "message": "JSON-Relational Duality View does not allow DELETE for table `driver`",
+    "status": 400
+}
+OK
+PUT /svc/racing/teamReadOnly/2 (payload-size:101)
+{
+    "message": "JSON-Relational Duality View does not allow INSERT for table `driver`",
+    "status": 400
+}
+OK
+# Its unchanged rows can be sent along
+PUT /svc/racing/teamReadOnly/2 (payload-size:68)
+{
+    "id": 2,
+    "name": "Blues",
+    "drivers": [
+        {
+            "id": 3,
+            "name": "Cid",
+            "points": 9
+        }
+    ],
+    "_metadata": {
+        "etag": "19B434D9D33E0618B78B22AF10E34EA9CFDC5EC34CE6233DDCD1B3180FF72FE9"
+    }
+}
+OK
+SELECT * FROM racing.driver ORDER BY id;
+id	name	points	team_id
+3	Cid	9	2
+
+## V. Insert and delete a document with its rows
+POST /svc/racing/team (payload-size:102)
+{
+    "id": 3,
+    "name": "Green",
+    "drivers": [
+        {
+            "id": 5,
+            "name": "Eve",
+            "points": 1
+        },
+        {
+            "id": 6,
+            "name": "Flo",
+            "points": 0
+        }
+    ],
+    "sponsor": {
+        "id": 1,
+        "brand": "Oil"
+    },
+    "_metadata": {
+        "etag": "4153960D9D1D9333222240DF1C71A0C38504F8CFD4FF85FD9B914DA6BAD7347B"
+    }
+}
+OK
+DELETE /svc/racing/team/3
+{
+    "itemsDeleted": 1
+}
+OK
+SELECT * FROM racing.sponsor ORDER BY id;
+id	brand
+1	Oil
+2	Tyres
+3	Beans
+SELECT * FROM racing.team ORDER BY id;
+id	name	sponsor_id
+1	Red	NULL
+2	Blues	NULL
+SELECT * FROM racing.driver ORDER BY id;
+id	name	points	team_id
+3	Cid	9	2
+DROP DATABASE racing;
+DROP SCHEMA mariadb_rest_service;
+DROP ROLE mariadb_rest_service_admin;
+DROP ROLE mariadb_rest_service_schema_admin;
+DROP ROLE mariadb_rest_service_meta_provider;
+DROP ROLE mariadb_rest_service_data_provider;
+DROP ROLE mariadb_rest_service_dev;

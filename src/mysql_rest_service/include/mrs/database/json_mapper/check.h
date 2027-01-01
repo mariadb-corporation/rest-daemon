@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -88,7 +88,16 @@ class Check : public JsonMappingUpdater::Operation {
   std::shared_ptr<std::set<std::string>> invalid_fields_;
   bool unnested_ = false;
   bool has_unnested_pk_ = false;
+  bool is_nested_ = false;
+  bool is_new_row_ = false;
   bool for_update_;
+  const ForeignKeyReference *link_ = nullptr;  // to the row this is nested in
+
+  bool is_linked(const Column &column) const;
+
+  // The columns that link this row and the nested one must not differ.
+  void check_same_key(const ForeignKeyReference &ref,
+                      const PrimaryKeyColumnValues &ref_pk) const;
 };
 
 }  // namespace dv

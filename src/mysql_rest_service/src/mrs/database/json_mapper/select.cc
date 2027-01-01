@@ -33,6 +33,7 @@
 #include <string>
 #include <vector>
 #include "helper/string/contains.h"
+#include "mrs/database/json_mapper/common.h"
 #include "mysql/harness/utility/string.h"
 
 #include "mysql/harness/logging/logging.h"
@@ -79,8 +80,7 @@ mysqlrouter::sqlstring format_where_expr(const Table &table,
 static const char *temporal_format(entry::ColumnType type,
                                    const std::string &datatype) {
   if (type != entry::ColumnType::STRING) return nullptr;
-  if (helper::starts_with(datatype, "datetime") ||
-      helper::starts_with(datatype, "timestamp"))
+  if (is_date_and_time(datatype))
     return "DATE_FORMAT(!.!,'%Y-%m-%d %H:%i:%s.%f')";
   if (helper::starts_with(datatype, "time")) return "TIME_FORMAT(!.!,'%H:%i:%s.%f')";
   return nullptr;

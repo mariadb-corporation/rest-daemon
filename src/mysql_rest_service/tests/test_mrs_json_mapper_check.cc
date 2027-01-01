@@ -349,9 +349,8 @@ TEST_F(JsonMappingCheck, insert_common) {
         "Invalid field \"badfield\" in table `actor` in JSON input");
 
     // null for reference
-    // @1:1
-    EXPECT_JSON_ERROR(
-        check(root, R"*({
+    // @1:1: as {}
+    EXPECT_NO_THROW(check(root, R"*({
     "id": 123,
     "title": "The Movie",
     "description": "Some test movie",
@@ -377,8 +376,7 @@ TEST_F(JsonMappingCheck, insert_common) {
       }
     ]
   })*",
-              true),
-        "Invalid value for \"language\" for table `film` in JSON input");
+                          true));
 
     // @1:n
     EXPECT_JSON_ERROR(check(root, R"*({

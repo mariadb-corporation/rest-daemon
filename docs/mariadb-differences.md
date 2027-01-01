@@ -219,6 +219,56 @@ transaction is there (`MASTER_GTID_WAIT`), for `sqlQuery.wait` seconds
   `duality_view_insert` and so on, which every version has written. The
   `dataMappingView...` flags of MRS 4.1 are not read.
 
+- **A document is updated with its nested rows, on every level.** A PUT takes
+  the whole document and makes the rows what it says; MRS failed with 500 for
+  most changes below the first level, updated rows the view keeps read-only
+  through `INSERT ... ON DUPLICATE KEY UPDATE`, and left grandchildren behind.
+  What each table allows is set with its own `@INSERT`, `@UPDATE` and
+  `@DELETE`; what it does not allow is refused with 400 and the table's name.
+
+  | In the document | List (1:n) | Object (n:1, 1:1), also unnested |
+  |---|---|---|
+  | changed values | row updated (`@UPDATE`) | row updated (`@UPDATE`), for all that refer to it |
+  | new, without its key | row inserted (`@INSERT`), omitted fields get their defaults | row inserted (`@INSERT`) and referred to |
+  | key of an existing row | row moved here, if the view may update its table | the reference changes (the parent's `@UPDATE`) |
+  | removed | row deleted with its own lists (`@DELETE`); without it the foreign key is set to NULL, which needs `@UPDATE` | `null` or `{}` ends the reference, the row stays |
+  | field omitted | unchanged; `[]` removes all rows | unchanged |
+  | unchanged | accepted, whatever the view allows | accepted |
+
+  - A nested table can only be changed if its key is in the document. Without
+    it, and for an unnested list, its rows can be sent along unchanged.
+  - A row the document has twice must have the same new values in both places.
+  - A row removed from one list that is still in another list of the same table
+    with another foreign key (`home` and `away` players) is not deleted: only
+    the foreign key of the first list is set to NULL.
+  - A nested row cannot name another parent than the document it is in: if the
+    view has the foreign key as a field, a different value is refused.
+  - A row can move to a new row of the document, but not out of one that the
+    same PUT removes: move it first, then remove its old parent.
+  - With row ownership, rows that belong to documents of other users cannot be
+    taken over, and nested rows of the owned table that belong to other users
+    cannot be changed or removed (403). The object of a to-one relationship is
+    only protected if its table is the owned one. Any other table counts as
+    shared: do not give it `@UPDATE`, or lists with `@DELETE`, if its rows
+    are private to a user.
+  - An existing row must be complete: an omitted field that is part of the
+    ETag is refused. Columns that do not change are not written, and dates keep
+    their value instead of following `ON UPDATE CURRENT_TIMESTAMP`.
+  - Suite test `duality_view_nested_updates`, unit tests `JsonMappingUpdate.*`.
+
+- **Compared with the Duality Views of Oracle Database 23ai**, the rights per
+  table and column, the insert, update and delete of nested rows, the ETag over
+  all levels and read-only keys work the same. These differ:
+  - A view without annotations is read-only in both, but `@NOCHECK` does not
+    make a changed read-only field be ignored: it is refused.
+  - A nested list or object that is omitted from a PUT stays as it is, and a
+    missing scalar field is refused; Oracle does not say what it does.
+  - Deleting a document never deletes the row of a to-one object, which other
+    documents can share; Oracle does with `WITH DELETE` once nobody refers to
+    it.
+  - A PUT without `_metadata.etag` is accepted and overwrites; one with an
+    outdated ETag gets 412 in both.
+
 - **No links by default.** Answers have `links` only when the service, the REST
   schema or the endpoint sets `{"result": {"includeLinks": true}}`; MRS
   includes them unless the option is `false`. The option also holds for the

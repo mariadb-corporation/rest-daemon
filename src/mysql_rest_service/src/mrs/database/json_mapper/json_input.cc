@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -32,68 +32,45 @@ namespace mrs {
 namespace database {
 namespace dv {
 
-JSONInputObject make_input_object(const JSONInputArray::ValueReference &ref,
-                                  const std::string &table,
-                                  const std::string &field) {
-  if (ref.has_new() && ref.has_old()) {
-    if (!ref.new_value().IsObject() || !ref.old_value().IsObject())
-      throw_invalid_type(table, field);
+JSONInputObject make_input_object(const rapidjson::Value &element,
+                                  const std::string &table) {
+  if (!element.IsObject()) throw_invalid_type(table, "");
 
-    return JSONInputObject(ref.new_value(), ref.old_value());
-  } else if (ref.has_new()) {
-    if (!ref.new_value().IsObject()) throw_invalid_type(table, field);
-
-    return JSONInputObject(ref.new_value());
-  } else if (ref.has_old()) {
-    if (!ref.old_value().IsObject()) throw_invalid_type(table, field);
-
-    return JSONInputObject(nullptr, ref.old_value());
-  } else {
-    return JSONInputObject();
-  }
+  return JSONInputObject(element);
 }
 
 JSONInputArray make_input_array(const JSONInputObject::MemberReference &ref,
                                 const std::string &table,
                                 const std::string &field) {
-  if (ref.has_new() && ref.has_old()) {
-    if (!ref.new_value().IsArray() || !ref.old_value().IsArray())
-      throw_invalid_type(table, field);
+  if (!ref.has_new()) return JSONInputArray();
 
-    return JSONInputArray(ref.new_value(), ref.old_value());
-  } else if (ref.has_new()) {
-    if (!ref.new_value().IsArray()) throw_invalid_type(table, field);
+  if (!ref.new_value().IsArray() ||
+      (ref.has_old() && !ref.old_value().IsArray()))
+    throw_invalid_type(table, field);
 
-    return JSONInputArray(ref.new_value());
-  } else if (ref.has_old()) {
-    if (!ref.old_value().IsArray()) throw_invalid_type(table, field);
-
-    return JSONInputArray(nullptr, ref.old_value());
-  } else {
-    return JSONInputArray();
-  }
+  if (ref.has_old()) return JSONInputArray(ref.new_value(), ref.old_value());
+  return JSONInputArray(ref.new_value());
 }
 
 JSONInputObject make_input_object(const JSONInputObject::MemberReference &ref,
                                   const std::string &table,
                                   const std::string &field) {
-  if (ref.has_new() && ref.has_old()) {
-    if (!ref.new_value().IsObject() || !ref.old_value().IsObject())
-      throw_invalid_type(table, field);
+  if (!ref.has_new()) return JSONInputObject();
 
-    return JSONInputObject(ref.new_value().GetObject(),
-                           ref.old_value().GetObject());
-  } else if (ref.has_new()) {
-    if (!ref.new_value().IsObject()) throw_invalid_type(table, field);
-
-    return JSONInputObject(ref.new_value().GetObject());
-  } else if (ref.has_old()) {
-    if (!ref.old_value().IsObject()) throw_invalid_type(table, field);
-
-    return JSONInputObject(nullptr, ref.old_value().GetObject());
-  } else {
-    return JSONInputObject();
+  // restd: null stands for no object, as {} does
+  if (ref.new_value().IsNull()) {
+    static const rapidjson::Value k_empty(rapidjson::kObjectType);
+    if (ref.has_old() && ref.old_value().IsObject())
+      return JSONInputObject(k_empty, ref.old_value());
+    return JSONInputObject(k_empty);
   }
+
+  if (!ref.new_value().IsObject() ||
+      (ref.has_old() && !ref.old_value().IsObject()))
+    throw_invalid_type(table, field);
+
+  if (ref.has_old()) return JSONInputObject(ref.new_value(), ref.old_value());
+  return JSONInputObject(ref.new_value());
 }
 
 }  // namespace dv

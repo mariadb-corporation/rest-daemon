@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -65,14 +65,17 @@ class RowDeleteBase : public RowChangeOperation {
  public:
   void run(MySQLSession *session) override;
 
+  void process(JSONInputObject input) override;
+
   void process_to_many(const ForeignKeyReference &ref,
                        JSONInputArray input) override;
 
   void process_to_one(const ForeignKeyReference &, JSONInputObject) override;
 
  protected:
-  virtual void do_delete(MySQLSession *session);
-  virtual mysqlrouter::sqlstring delete_sql() const = 0;
+  mysqlrouter::sqlstring delete_sql() const;
+
+  virtual void check_deleted() const {}
 
   bool has_undeletable_fks_ = false;
 };
@@ -83,11 +86,6 @@ class RowDelete : public RowDeleteBase {
             const PrimaryKeyColumnValues &pk_values,
             const ObjectRowOwnership &row_ownership)
       : RowDeleteBase({}, table, pk_values, row_ownership) {}
-
-  void process(JSONInputObject input) override;
-
- private:
-  mysqlrouter::sqlstring delete_sql() const override;
 };
 
 class RowDeleteMany : public RowDeleteBase {
@@ -96,36 +94,30 @@ class RowDeleteMany : public RowDeleteBase {
                 const ObjectRowOwnership &row_ownership)
       : RowDeleteBase({}, table, row_ownership), filter_(std::move(filter)) {}
 
-  void process(JSONInputObject input) override;
+  void append_match_condition(mysqlrouter::sqlstring &sql) const override;
+
+ private:
+  mysqlrouter::sqlstring filter_;
+};
+
+// Deletes the rows of a nested list, or the given ones of them
+class RowDeleteReferencing : public RowDeleteBase {
+ public:
+  RowDeleteReferencing(std::shared_ptr<Operation> parent,
+                       const ForeignKeyReference &fk,
+                       std::vector<PrimaryKeyColumnValues> rows,
+                       const ObjectRowOwnership &row_ownership)
+      : RowDeleteBase(std::move(parent), fk.ref_table, row_ownership),
+        fk_(fk),
+        rows_(std::move(rows)) {}
 
   void append_match_condition(mysqlrouter::sqlstring &sql) const override;
 
  private:
-  mysqlrouter::sqlstring delete_sql() const override;
+  void check_deleted() const override;
 
-  mysqlrouter::sqlstring filter_;
-};
-
-class RowDeleteReferencing : public RowDeleteBase {
- public:
-  RowDeleteReferencing(std::shared_ptr<Operation> parent,
-                       std::shared_ptr<Table> owning_table,
-                       const ObjectRowOwnership &row_ownership)
-      : RowDeleteBase(parent, owning_table, row_ownership) {}
-
-  RowDeleteReferencing(std::shared_ptr<Operation> parent,
-                       std::shared_ptr<Table> owning_table,
-                       const PrimaryKeyColumnValues &pk_values,
-                       const ObjectRowOwnership &row_ownership)
-      : RowDeleteBase(parent, owning_table, pk_values, row_ownership) {}
-
-  void delete_rows(std::vector<PrimaryKeyColumnValues> rows);
-
- protected:
-  mysqlrouter::sqlstring delete_sql() const override;
-
- private:
-  std::vector<PrimaryKeyColumnValues> rows_to_delete_;
+  const ForeignKeyReference &fk_;
+  std::vector<PrimaryKeyColumnValues> rows_;
 };
 
 }  // namespace dv

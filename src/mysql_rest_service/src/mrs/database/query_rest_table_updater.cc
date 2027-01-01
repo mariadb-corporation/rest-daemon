@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2023, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -134,15 +134,30 @@ PrimaryKeyColumnValues JsonMappingUpdater::insert(
   if (view_->is_read_only()) throw_read_only();
 
   check(doc);
-  auto root_insert = make_row_insert({}, view_, m_row_ownership_info);
+  return apply(session, doc, nullptr,
+               make_row_insert({}, view_, m_row_ownership_info));
+}
 
-  root_insert->process(JSONInputObject(doc.GetObject()));
+PrimaryKeyColumnValues JsonMappingUpdater::apply(
+    MySQLSession *session, const rapidjson::Document &doc,
+    const rapidjson::Document *current_doc,
+    const std::shared_ptr<Operation> &root) {
+  DocumentChanges changes;
+  changes.session = session;
+  changes.root = view_;
+  changes.document = &doc;
+  changes.current_document = current_doc;
 
-  root_insert->run(session);
+  root->set_changes(&changes);
+  root->process(current_doc ? JSONInputObject(doc, *current_doc)
+                            : JSONInputObject(doc));
 
-  m_affected += root_insert->affected();
+  for (const auto &op : changes.first) op->run(session);
+  root->run(session);
 
-  return root_insert->primary_key();
+  m_affected += root->affected();
+
+  return root->primary_key();
 }
 
 PrimaryKeyColumnValues JsonMappingUpdater::update(
@@ -175,15 +190,8 @@ PrimaryKeyColumnValues JsonMappingUpdater::update(
 
   if (current_doc.empty()) {
     if (upsert && view_->with_insert()) {
-      auto root_insert = make_row_insert({}, view_, m_row_ownership_info);
-
-      root_insert->process(JSONInputObject(doc.GetObject()));
-
-      root_insert->run(session);
-
-      m_affected += root_insert->affected();
-
-      return root_insert->primary_key();
+      return apply(session, doc, nullptr,
+                   make_row_insert({}, view_, m_row_ownership_info));
     }
 
     // restd: a PUT of a row that does not exist, on an object that cannot
@@ -193,27 +201,14 @@ PrimaryKeyColumnValues JsonMappingUpdater::update(
     if (!is_owned) throw http::Error(HttpStatusCode::Forbidden);
   }
 
-  std::shared_ptr<RowUpdate> root_update;
-
   check_etag(current_doc, doc);
 
-  root_update =
-      make_row_update(std::shared_ptr<JsonMappingUpdater::Operation>{}, view_,
-                      pk_values, row_ownership_info());
+  rapidjson::Document old_doc;
+  old_doc.Parse(current_doc.data(), current_doc.size());
+  unnest_row(*view_, &old_doc, old_doc.GetAllocator());
 
-  {
-    rapidjson::Document old_doc;
-    old_doc.Parse(current_doc.data(), current_doc.size());
-
-    root_update->process(JSONInputObject(doc.GetObject(), old_doc.GetObject()));
-  }
-
-  // On success it commits.
-  root_update->run(session);
-
-  m_affected += root_update->affected();
-
-  return root_update->primary_key();
+  return apply(session, doc, &old_doc,
+               make_row_update({}, view_, pk_values, row_ownership_info()));
 }
 
 uint64_t JsonMappingUpdater::delete_(
@@ -308,7 +303,10 @@ void JsonMappingUpdater::check_etag(const std::string &original_doc,
 std::string JsonMappingUpdater::select_one(
     MySQLSession *session, const PrimaryKeyColumnValues &pk_values,
     bool &is_owned, RowLockType lock_rows) const {
+  // as the database has it: the checksum and the operations need the objects
+  // of unnested references
   QueryRestTableSingleRow q(nullptr, false, false, lock_rows);
+  q.set_raw();
 
   q.query_entry(session, view_, pk_values, {}, "url", m_row_ownership_info, {},
                 false, {}, true);

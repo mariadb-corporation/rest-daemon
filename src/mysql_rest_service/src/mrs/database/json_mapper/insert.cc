@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -28,7 +28,6 @@
 #include "mrs/database/json_mapper/insert.h"
 #include "helper/json/rapid_json_to_text.h"
 #include "helper/json/to_sqlstring.h"
-#include "mrs/database/json_mapper/update.h"
 #include "mysqlrouter/base64.h"
 namespace mrs {
 namespace database {
@@ -56,9 +55,7 @@ static std::function<mysqlrouter::sqlstring(MySQLSession *)> g_generate_uuid =
 }  // namespace
 
 void RowInsert::run(MySQLSession *session) {
-  for (auto op : before_) {
-    op->run(session);
-  }
+  run_before_operations(session);
 
   on_pre_insert(session);
 
@@ -83,50 +80,9 @@ void RowInsert::process_to_many(const ForeignKeyReference &fk,
                                 JSONInputArray input) {
   assert(fk.to_many);
 
-  auto table = fk.ref_table;
+  if (!input.has_new()) return;
 
-  for (size_t i = 0; i < input.size(); i++) {
-    auto elem = input.get(i);
-
-    if (table->with_insert() && table->with_update()) {
-      auto upsert = add_upsert_referencing_this(fk);
-
-      on_referencing_row(fk, upsert);
-
-      upsert->process(make_input_object(elem, table_->table));
-    } else if (table->with_insert()) {
-      auto insert = add_insert_referencing_this(fk);
-
-      on_referencing_row(fk, insert);
-
-      insert->process(make_input_object(elem, table_->table));
-    } else if (table->with_update()) {
-      auto pk = ref_primary_key(fk, elem.new_value(), false);
-      assert(!pk.empty());  // validated in JSON check
-
-      // update if PK exists else ENOINSERT
-      constexpr bool error_if_not_found = true;
-
-      auto update = add_update_referencing_this(fk, pk, error_if_not_found);
-
-      on_referencing_row(fk, update);
-
-      update->process(make_input_object(elem, table_->table));
-    } else {
-      throw_ENOINSERT(table->table);
-    }
-  }
-}
-
-std::shared_ptr<RowChangeOperation>
-RowInsert::add_dummy_update_referenced_from_this(
-    const ForeignKeyReference &fk, const PrimaryKeyColumnValues &pk) {
-  auto update = make_row_no_update_or_ignore(shared_from_this(), fk.ref_table,
-                                             pk, row_ownership_);
-
-  run_after(update);
-
-  return update;
+  for (const auto &row : input.new_array()) add_listed_row(fk, row);
 }
 
 mysqlrouter::sqlstring RowInsert::insert_sql() const {
@@ -144,18 +100,6 @@ mysqlrouter::sqlstring RowInsert::insert_sql() const {
 
     sql << table_->schema << table_->table << join_sqlstrings(columns_, ", ")
         << join_sqlstrings(values_, ", ");
-  }
-
-  if (upsert_) {
-    // restd: VALUES() instead of a row alias (INSERT ... AS new)
-    sql.append_preformatted(" ON DUPLICATE KEY UPDATE ");
-    bool first = true;
-    for (const auto &c : columns_) {
-      mysqlrouter::sqlstring tmp(first ? "!=VALUES(!)" : ", !=VALUES(!)");
-      tmp << c << c;
-      sql.append_preformatted(tmp);
-      first = false;
-    }
   }
 
   return sql;
@@ -195,44 +139,30 @@ void ReverseUuidRowInsert::on_pre_insert(MySQLSession *session) {
   }
 }
 
-std::shared_ptr<RowInsert> _make_row_insert(
+std::shared_ptr<RowInsert> make_row_insert(
     std::shared_ptr<JsonMappingUpdater::Operation> parent,
-    std::shared_ptr<Table> table, const ObjectRowOwnership &row_ownership,
-    bool upsert) {
+    std::shared_ptr<Table> table, const ObjectRowOwnership &row_ownership) {
   auto column = table->try_get_generated_id_column();
 
   if (!column) {
-    return std::make_shared<RowInsert>(parent, table, row_ownership, upsert);
+    return std::make_shared<RowInsert>(parent, table, row_ownership);
   } else {
     switch (column->id_generation) {
       case entry::IdGenerationType::REVERSE_UUID:
         return std::make_shared<ReverseUuidRowInsert>(parent, table, column,
-                                                      row_ownership, upsert);
+                                                      row_ownership);
 
       case entry::IdGenerationType::AUTO_INCREMENT:
         return std::make_shared<AutoIncRowInsert>(parent, table, column,
-                                                  row_ownership, upsert);
+                                                  row_ownership);
 
       case entry::IdGenerationType::NONE:
-        return std::make_shared<RowInsert>(parent, table, row_ownership,
-                                           upsert);
+        return std::make_shared<RowInsert>(parent, table, row_ownership);
     }
 
     assert(0);
     throw std::logic_error("internal error");
   }
-}
-
-std::shared_ptr<RowInsert> make_row_insert(
-    std::shared_ptr<JsonMappingUpdater::Operation> parent,
-    std::shared_ptr<Table> table, const ObjectRowOwnership &row_ownership) {
-  return _make_row_insert(parent, table, row_ownership, false);
-}
-
-std::shared_ptr<RowInsert> make_row_upsert(
-    std::shared_ptr<JsonMappingUpdater::Operation> parent,
-    std::shared_ptr<Table> table, const ObjectRowOwnership &row_ownership) {
-  return _make_row_insert(parent, table, row_ownership, true);
 }
 
 }  // namespace dv

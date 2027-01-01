@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -54,30 +54,17 @@ namespace mrs {
 namespace database {
 namespace dv {
 
-class RowUpdateBase : public RowChangeOperation {
- public:
-  RowUpdateBase(std::shared_ptr<JsonMappingUpdater::Operation> parent,
-                std::shared_ptr<Table> table, const PrimaryKeyColumnValues &pk,
-                const ObjectRowOwnership &row_ownership);
-
-  RowUpdateBase(std::shared_ptr<JsonMappingUpdater::Operation> parent,
-                std::shared_ptr<Table> table,
-                const ObjectRowOwnership &row_ownership);
-
-  void process_to_many(const ForeignKeyReference &fk,
-                       JSONInputArray input) override;
-
-  void run(MySQLSession *session) override;
-
- protected:
-  virtual void do_update(MySQLSession *session) = 0;
-};
-
-class RowUpdate : public RowUpdateBase {
+// Changes the columns of a row whose values are not those of the current row.
+class RowUpdate : public RowChangeOperation {
  public:
   RowUpdate(std::shared_ptr<JsonMappingUpdater::Operation> parent,
             std::shared_ptr<Table> table, const PrimaryKeyColumnValues &pk,
             const ObjectRowOwnership &row_ownership);
+
+  void run(MySQLSession *session) override;
+
+  void process_to_many(const ForeignKeyReference &fk,
+                       JSONInputArray input) override;
 
   void on_value(const Column &column,
                 const JSONInputObject::MemberReference &value) override;
@@ -88,85 +75,39 @@ class RowUpdate : public RowUpdateBase {
   void on_no_value(const Column &column,
                    const JSONInputObject::MemberReference &) override;
 
-  void on_referenced_row(
-      const ForeignKeyReference &fk, const JSONInputObject &input,
-      std::optional<PrimaryKeyColumnValues> child_pk) override;
-
-  void set_error_if_not_found(bool flag) { error_if_not_found_ = flag; }
-
  protected:
-  void do_update(MySQLSession *session) override;
-
-  bool feed_columns(mysqlrouter::sqlstring &sql, bool is_null,
-                    const char *separator) const;
-
-  RowUpdate(std::shared_ptr<JsonMappingUpdater::Operation> parent,
-            std::shared_ptr<Table> table,
-            const ObjectRowOwnership &row_ownership)
-      : RowUpdateBase(parent, table, row_ownership) {}
+  bool row_exists() const override { return true; }
 
  private:
-  // whether to error if affected rows = 0
-  bool error_if_not_found_ = false;
+  // unchanged dates and times, which ON UPDATE CURRENT_TIMESTAMP would change
+  std::vector<std::string> kept_columns_;
 
   mysqlrouter::sqlstring update_sql() const;
 };
 
-class RowUpdateReferencing : public RowUpdate {
+// restd: sets the foreign key of the rows of a nested list, or of the given
+// ones of them, to NULL
+class RowUnlinkReferencing : public JsonMappingUpdater::Operation {
  public:
-  RowUpdateReferencing(std::shared_ptr<JsonMappingUpdater::Operation> parent,
-                       std::shared_ptr<Table> table,
-                       const ObjectRowOwnership &row_ownership);
+  RowUnlinkReferencing(std::shared_ptr<JsonMappingUpdater::Operation> parent,
+                       const ForeignKeyReference &fk,
+                       std::vector<PrimaryKeyColumnValues> rows,
+                       const ObjectRowOwnership &row_ownership)
+      : Operation(std::move(parent), fk.ref_table, row_ownership),
+        fk_(fk),
+        rows_(std::move(rows)) {}
 
- protected:
-  void do_update(MySQLSession *session) override;
-
-  mysqlrouter::sqlstring update_sql() const;
-};
-
-class RowNoUpdateOrIgnore : public RowUpdateBase {
- public:
-  RowNoUpdateOrIgnore(std::shared_ptr<JsonMappingUpdater::Operation> parent,
-                      std::shared_ptr<Table> table,
-                      const PrimaryKeyColumnValues &pk,
-                      const ObjectRowOwnership &row_ownership)
-      : RowUpdateBase(parent, table, pk, row_ownership) {}
-
- protected:
-  void do_update([[maybe_unused]] MySQLSession *session) override { /* no-op */
-  }
-};
-
-class RowNoUpdateOrError : public RowUpdate {
- public:
-  RowNoUpdateOrError(std::shared_ptr<JsonMappingUpdater::Operation> parent,
-                     std::shared_ptr<Table> table,
-                     const PrimaryKeyColumnValues &pk,
-                     const ObjectRowOwnership &row_ownership)
-      : RowUpdate(parent, table, pk, row_ownership) {}
-
- protected:
-  void do_update(MySQLSession *session) override;
+  void run(MySQLSession *session) override;
 
  private:
-  mysqlrouter::sqlstring update_sql() const;
+  void process_to_many(const ForeignKeyReference &, JSONInputArray) override {}
+  void process_to_one(const ForeignKeyReference &, JSONInputObject) override {}
 
-  void on_row(const ResultRow &r) override;
-
-  bool input_matches_row_;
+  const ForeignKeyReference &fk_;
+  std::vector<PrimaryKeyColumnValues> rows_;
 };
 
 std::shared_ptr<RowUpdate> make_row_update(
-    std::shared_ptr<JsonMappingUpdater::Operation> parent,
-    std::shared_ptr<Table> table, const PrimaryKeyColumnValues &pk,
-    const ObjectRowOwnership &row_ownership);
-
-std::shared_ptr<RowNoUpdateOrIgnore> make_row_no_update_or_ignore(
-    std::shared_ptr<JsonMappingUpdater::Operation> parent,
-    std::shared_ptr<Table> table, const PrimaryKeyColumnValues &pk,
-    const ObjectRowOwnership &row_ownership);
-
-std::shared_ptr<RowNoUpdateOrError> make_row_no_update_or_error(
     std::shared_ptr<JsonMappingUpdater::Operation> parent,
     std::shared_ptr<Table> table, const PrimaryKeyColumnValues &pk,
     const ObjectRowOwnership &row_ownership);

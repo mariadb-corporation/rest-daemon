@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2022, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -1008,6 +1008,11 @@ void DatabaseRestTableTest::prepare(TestSchema schema) {
   for (const char *sql : k_sql.at(schema)) {
     m_->execute(sql);
   }
+
+  // restd: back to no default database, as the sessions of the service
+  m_->execute("CREATE OR REPLACE SCHEMA mrstestdb_none");
+  m_->execute("USE mrstestdb_none");
+  m_->execute("DROP SCHEMA mrstestdb_none");
 }
 
 int DatabaseRestTableTest::num_rows_added(const std::string &table) {
