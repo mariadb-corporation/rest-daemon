@@ -175,6 +175,7 @@ class ItemEndpointResponseCache : public EndpointResponseCache {
                                              std::string_view req_body);
 
  private:
+  std::shared_ptr<CacheEntry> lookup_counted(const std::string &key);
   void remove_entry_nolock(std::shared_ptr<CacheEntry> entry,
                            bool ejected) override;
 };

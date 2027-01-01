@@ -103,10 +103,11 @@ class HandlerDbObjectTable : public mrs::rest::Handler {
 
   uint64_t slow_query_timeout() const;
 
-  // restd: the cache's key has the owner of the rows and no more. Answers
-  // that depend on the user's groups, or on the database account of the
-  // user, are not cached: one user would get another's.
-  bool may_use_cache() const;
+  // restd: a routine's key has no owner either: with row ownership the
+  // user's id is an argument of the call
+  bool may_use_routine_cache() const {
+    return response_cache_ && !ownership_.user_ownership_enforced;
+  }
 
   mrs::GtidManager *gtid_manager_;
   collector::MysqlCacheManager *cache_;

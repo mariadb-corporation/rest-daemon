@@ -321,7 +321,12 @@ HandlerDbObjectTable::HandlerDbObjectTable(
   service_entry_ = ep_service->get();
   ownership_ = get_user_ownership(entry_->name, entry_->object_description);
 
-  if (get_options().result.cache_ttl_ms > 0 && response_cache) {
+  // restd: the cache's key has the owner of the rows and no more. Answers
+  // that depend on the user's groups, or on the database account of the
+  // user, are not cached: one user would get another's.
+  if (get_options().result.cache_ttl_ms > 0 && response_cache &&
+      entry_->row_group_security.empty() &&
+      !get_options().query.passthrough_db_user) {
     response_cache_ = std::make_shared<ItemEndpointResponseCache>(
         response_cache, get_options().result.cache_ttl_ms);
   }
@@ -338,13 +343,11 @@ uint64_t HandlerDbObjectTable::slow_query_timeout() const {
                               : mrs::database::k_default_sql_query_timeout_ms);
 }
 
-bool HandlerDbObjectTable::may_use_cache() const {
-  return response_cache_ && entry_->row_group_security.empty() &&
-         !get_options().query.passthrough_db_user;
-}
-
 bool HandlerDbObjectTable::find_cached_get(rest::RequestContext *ctxt) {
-  if (!may_use_cache()) return false;
+  if (!response_cache_) return false;
+  // without a user there is an error to report, not an answer
+  if (ownership_.user_ownership_enforced && !ctxt->user.has_user_id)
+    return false;
   try {
     // the key as handle_get() makes it
     const bool bigints_as_strings =
@@ -363,6 +366,14 @@ bool HandlerDbObjectTable::find_cached_get(rest::RequestContext *ctxt) {
 }
 
 HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
+  // restd: what find_cached_get() found, after the checks that come before
+  // the cache below
+  if (const auto entry = std::move(ctxt->cached_response)) {
+    response_cache_->count_hit();
+    Counter<kEntityCounterRestReturnedItems>::increment(entry->items);
+    return {std::string{entry->data}};
+  }
+
   auto object = entry_->object_description;
   database::dv::ObjectFieldFilter field_filter;
   std::optional<std::string> target_field;
@@ -377,18 +388,12 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
       accepted_content_type == MediaType::typeXieee754ClientJson;
   const auto row_ownership = row_ownership_info(ctxt, object);
 
-  const bool use_cache = may_use_cache();
   const std::string cache_owner =
       row_ownership.enabled() ? row_ownership.owner_user_id() : "";
 
-  if (use_cache) {
-    auto entry = ctxt->cached_response;
-    if (entry) {
-      response_cache_->count_hit();
-    } else {
-      entry = response_cache_->lookup_table(
-          ctxt->request->get_uri(), cache_owner, opt_encode_bigints_as_string);
-    }
+  if (response_cache_) {
+    const auto entry = response_cache_->lookup_table(
+        ctxt->request->get_uri(), cache_owner, opt_encode_bigints_as_string);
     if (entry) {
       Counter<kEntityCounterRestReturnedItems>::increment(entry->items);
       return {std::string{entry->data}};
@@ -471,7 +476,7 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
 
       Counter<kEntityCounterRestReturnedItems>::increment(rest.items);
 
-      if (use_cache) {
+      if (response_cache_) {
         response_cache_->create_table_entry(
             ctxt->request->get_uri(), cache_owner, opt_encode_bigints_as_string,
             rest.response, rest.items);
@@ -528,7 +533,7 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
       if (rest.items == 0) throw http::Error(HttpStatusCode::NotFound);
       Counter<kEntityCounterRestReturnedItems>::increment(rest.items);
 
-      if (use_cache) {
+      if (response_cache_) {
         response_cache_->create_table_entry(
             ctxt->request->get_uri(), cache_owner, opt_encode_bigints_as_string,
             rest.response, rest.items);

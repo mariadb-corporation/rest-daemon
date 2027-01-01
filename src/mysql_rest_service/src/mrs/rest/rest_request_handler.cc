@@ -277,7 +277,7 @@ void RestRequestHandler::trace_error(const Handler::HttpResult &e) {
 }
 
 void RestRequestHandler::trace_http(const char *type,
-                                    interface::ReqRes &options,
+                                    const interface::ReqRes &options,
                                     HttpMethod::key_type method,
                                     const std::string &path,
                                     const HttpHeaders &headers,
@@ -358,7 +358,7 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
         .append("')");
   });
 
-  auto options = handler->get_options();
+  const auto &options = handler->get_options();
   const auto &ih = ctxt.request->get_input_headers();
   auto &oh = ctxt.request->get_output_headers();
 

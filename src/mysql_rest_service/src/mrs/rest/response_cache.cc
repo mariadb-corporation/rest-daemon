@@ -256,6 +256,11 @@ std::shared_ptr<CacheEntry> EndpointResponseCache::create_entry(
   owner_->push(entry);
   if (replaced) owner_->remove(replaced);
 
+  // restd: another thread may have taken the key between the map and the
+  // list: it found this entry not in the list yet and left it alone. An
+  // entry no lookup finds would stay in the list until it is the oldest.
+  if (lookup(entry->key) != entry) owner_->remove(entry);
+
   return entry;
 }
 
@@ -335,7 +340,12 @@ std::shared_ptr<CacheEntry> ItemEndpointResponseCache::create_routine_entry(
 
 std::shared_ptr<CacheEntry> ItemEndpointResponseCache::lookup_table(
     const Uri &uri, const std::string &user_id, const bool bigints_as_strings) {
-  auto r = lookup(make_table_key(uri, user_id, bigints_as_strings));
+  return lookup_counted(make_table_key(uri, user_id, bigints_as_strings));
+}
+
+std::shared_ptr<CacheEntry> ItemEndpointResponseCache::lookup_counted(
+    const std::string &key) {
+  auto r = lookup(key);
   if (r && r->is_expired()) {
     owner_->remove(r);
     r.reset();
@@ -363,17 +373,7 @@ void ItemEndpointResponseCache::count_hit() {
 
 std::shared_ptr<CacheEntry> ItemEndpointResponseCache::lookup_routine(
     const Uri &uri, std::string_view req_body) {
-  auto r = lookup(make_routine_key(uri, req_body));
-  if (r) {
-    if (r->is_expired()) {
-      owner_->remove(r);
-      r.reset();
-    }
-    Counter<kEntityCounterRestCacheItemHits>::increment();
-  } else {
-    Counter<kEntityCounterRestCacheItemMisses>::increment();
-  }
-  return r;
+  return lookup_counted(make_routine_key(uri, req_body));
 }
 
 void ItemEndpointResponseCache::remove_entry_nolock(

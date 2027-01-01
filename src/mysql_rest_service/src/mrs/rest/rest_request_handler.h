@@ -78,7 +78,7 @@ class RestRequestHandler : public ::http::base::RequestHandler {
   void trace_error(const std::exception &e);
   void trace_error(const Handler::HttpResult &e);
 
-  void trace_http(const char *type, interface::ReqRes &options,
+  void trace_http(const char *type, const interface::ReqRes &options,
                   HttpMethod::key_type method, const std::string &path,
                   const HttpHeaders &headers, HttpBuffer &buffer) const;
 

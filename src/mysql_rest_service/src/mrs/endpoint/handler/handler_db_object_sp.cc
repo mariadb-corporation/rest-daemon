@@ -1,6 +1,6 @@
 /*
  Copyright (c) 2021, 2026, Oracle and/or its affiliates.
- Copyright (c) 2026, MariaDB plc.
+ Copyright (c) 2026, 2027, MariaDB plc.
 
  This program is free software; you can redistribute it and/or modify
  it under the terms of the GNU General Public License, version 2.0,
@@ -218,7 +218,7 @@ HttpResult HandlerDbObjectSP::handle_get(rest::RequestContext *ctxt) {
   const auto &query_kv = requests_uri.get_query_elements();
 
   // cache likely dynamically rendered content
-  if (response_cache_) {
+  if (may_use_routine_cache()) {
     auto entry =
         response_cache_->lookup_routine(ctxt->request->get_uri(), {});
     if (entry) {
@@ -228,7 +228,7 @@ HttpResult HandlerDbObjectSP::handle_get(rest::RequestContext *ctxt) {
 
   auto res = call(ctxt, query_kv);
 
-  if (response_cache_ && res.status == HttpStatusCode::Ok) {
+  if (may_use_routine_cache() && res.status == HttpStatusCode::Ok) {
     auto entry = response_cache_->create_routine_entry(
         ctxt->request->get_uri(), {}, res.response);
   }
