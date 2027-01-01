@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2022, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -151,7 +151,7 @@ TEST_F(DatabaseQueryDelete, plain_nodelete) {
 
   EXPECT_DUALITY_ERROR(
       test_delete(root, {{"actor_id", "111"}}),
-      "Data Mapping View does not allow DELETE for table `actor`");
+      "JSON-Relational Duality View does not allow DELETE for table `actor`");
 
   EXPECT_ROWS_ADDED("actor", 0);
 }

@@ -1205,3 +1205,8 @@ See `.claude/PROJECT_CONTEXT.md` (`/read-checkpoint`), kept up to date by `/chec
 - Answers and ETags are the same bytes: the old and the new `post_process_json()` and `compute_checksum()` gave the same for 840,000 random views and documents. One difference: a broken row past the page limit no longer fails the request.
 - Looked at and left alone: refilling an expired cache entry only once (a 1 s cache already answers as fast as a 60 s one), and joining the statements that set up a connection again after a procedure call (one round trip less, but other error handling).
 - Tests: `ObjectChecksum.rows_of_any_size`, `QueryRestTable.the_row_past_the_limit_only_tells_there_are_more`, `LoggingLowLevelTest.any_takes_follows_the_most_verbose_handler`.
+
+### 2027-01-01: JSON-Relational Duality Views
+
+- REST views are called JSON-Relational Duality Views again, in all MariaDB tools; upstream had renamed them to REST data mapping views in MRS 4.1. In the daemon that is the text of the write errors (`DualityViewError`) and the names of the flags it reads (`dualityViewInsert`, ...). The metadata tables `data_mapping*` and the internal `JsonMapping` classes keep their names: they also describe the parameters and results of routines.
+- Metadata of older shells needs no change: they stored each flag a second time as `duality_view_*`, which the daemon falls back to.

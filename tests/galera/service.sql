@@ -1,4 +1,4 @@
--- Copyright (c) 2026, MariaDB plc.
+-- Copyright (c) 2026, 2027, MariaDB plc.
 --
 -- This program is free software; you can redistribute it and/or modify
 -- it under the terms of the GNU General Public License as published by
@@ -48,8 +48,8 @@ INSERT INTO mariadb_rest_service.rest_object
 SET @mapping_id = mariadb_rest_service.get_sequence_id();
 INSERT INTO mariadb_rest_service.data_mapping (id, rest_object_id, name, options)
   VALUES (@mapping_id, @object_id, 'note',
-          '{"dataMappingViewInsert": true, "dataMappingViewUpdate": true,
-            "dataMappingViewDelete": true}');
+          '{"dualityViewInsert": true, "dualityViewUpdate": true,
+            "dualityViewDelete": true}');
 
 INSERT INTO mariadb_rest_service.data_mapping_field
   (id, name, data_mapping_id, enabled, position, db_column)

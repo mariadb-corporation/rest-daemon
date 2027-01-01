@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -55,8 +55,8 @@ class JsonMappingDelete : public DatabaseRestTableTest {
     } catch (const JSONInputError &e) {
       ADD_FAILURE() << "DELETE threw JSONInputError: " << e.what();
       throw;
-    } catch (const DataMappingViewError &e) {
-      ADD_FAILURE() << "DELETE threw DataMappingViewError: " << e.what();
+    } catch (const DualityViewError &e) {
+      ADD_FAILURE() << "DELETE threw DualityViewError: " << e.what();
       throw;
     } catch (const MySQLError &e) {
       ADD_FAILURE() << "DELETE threw MySQLError: " << e.what();
@@ -190,7 +190,7 @@ TEST_F(JsonMappingDelete, key_nodelete) {
 
   EXPECT_DUALITY_ERROR(
       test_delete(root1, parse_pk(R"*({"id": 100})*")),
-      "Data Mapping View does not allow DELETE for table `root`");
+      "JSON-Relational Duality View does not allow DELETE for table `root`");
   expect_rows_added({{"root", 0},
                      {"child_1n", 0},
                      {"child_1n_1n", 0},
@@ -226,7 +226,7 @@ TEST_F(JsonMappingDelete, key_nodelete) {
 
   EXPECT_DUALITY_ERROR(
       test_delete(root2, parse_pk(R"*({"id": 100})*")),
-      "Data Mapping View does not allow DELETE for table `root`");
+      "JSON-Relational Duality View does not allow DELETE for table `root`");
   expect_rows_added({{"root", 0},
                      {"child_1n", 0},
                      {"child_1n_1n", 0},
@@ -336,7 +336,7 @@ TEST_F(JsonMappingDelete, key_delete) {
 
     EXPECT_DUALITY_ERROR(
         test_delete(root_none, parse_pk(R"*({"id": 100})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
     expect_rows_added({{"root", 0},
                        {"child_11", 0},
                        {"child_1n", 0},
@@ -347,7 +347,7 @@ TEST_F(JsonMappingDelete, key_delete) {
     reset();
     EXPECT_DUALITY_ERROR(
         test_delete(root_none, parse_pk(R"*({"id": 101})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
     expect_rows_added({{"root", 0},
                        {"child_11", 0},
                        {"child_1n", 0},
@@ -368,7 +368,7 @@ TEST_F(JsonMappingDelete, key_delete) {
     reset();
     EXPECT_DUALITY_ERROR(
         test_delete(root_none, parse_pk(R"*({"id": 103})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
   }
   {
     reset();
@@ -400,7 +400,7 @@ TEST_F(JsonMappingDelete, key_delete) {
 
     EXPECT_DUALITY_ERROR(
         test_delete(root_1n, parse_pk(R"*({"id": 100})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
     expect_rows_added({{"root", 0},
                        {"child_11", 0},
                        {"child_1n", 0},
@@ -411,7 +411,7 @@ TEST_F(JsonMappingDelete, key_delete) {
     reset();
     EXPECT_DUALITY_ERROR(
         test_delete(root_1n, parse_pk(R"*({"id": 101})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
     expect_rows_added({{"root", 0},
                        {"child_11", 0},
                        {"child_1n", 0},
@@ -431,7 +431,7 @@ TEST_F(JsonMappingDelete, key_delete) {
     reset();
     EXPECT_DUALITY_ERROR(
         test_delete(root_1n, parse_pk(R"*({"id": 103})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
   }
   {
     reset();
@@ -464,7 +464,7 @@ TEST_F(JsonMappingDelete, key_delete) {
 
     EXPECT_DUALITY_ERROR(
         test_delete(root_1n_1n, parse_pk(R"*({"id": 100})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
     expect_rows_added({{"root", 0},
                        {"child_11", 0},
                        {"child_1n", 0},
@@ -475,7 +475,7 @@ TEST_F(JsonMappingDelete, key_delete) {
     reset();
     EXPECT_DUALITY_ERROR(
         test_delete(root_1n_1n, parse_pk(R"*({"id": 101})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
     expect_rows_added({{"root", 0},
                        {"child_11", 0},
                        {"child_1n", 0},
@@ -495,7 +495,7 @@ TEST_F(JsonMappingDelete, key_delete) {
     reset();
     EXPECT_DUALITY_ERROR(
         test_delete(root_1n_1n, parse_pk(R"*({"id": 103})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
   }
   {
     reset();
@@ -527,7 +527,7 @@ TEST_F(JsonMappingDelete, key_delete) {
 
     EXPECT_DUALITY_ERROR(
         test_delete(root_nm, parse_pk(R"*({"id": 100})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
     expect_rows_added({{"root", 0},
                        {"child_11", 0},
                        {"child_1n", 0},
@@ -538,7 +538,7 @@ TEST_F(JsonMappingDelete, key_delete) {
     reset();
     EXPECT_DUALITY_ERROR(
         test_delete(root_nm, parse_pk(R"*({"id": 101})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
     expect_rows_added({{"root", 0},
                        {"child_11", 0},
                        {"child_1n", 0},
@@ -673,7 +673,7 @@ TEST_F(JsonMappingDelete, undeletable_child) {
 
     EXPECT_DUALITY_ERROR(
         test_delete(root_none, parse_pk(R"*({"id": 100})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
     expect_rows_added({{"root", 0},
                        {"child_11", 0},
                        {"child_1n", 0},
@@ -684,7 +684,7 @@ TEST_F(JsonMappingDelete, undeletable_child) {
     reset();
     EXPECT_DUALITY_ERROR(
         test_delete(root_none, parse_pk(R"*({"id": 101})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
     expect_rows_added({{"root", 0},
                        {"child_11", 0},
                        {"child_1n", 0},
@@ -807,7 +807,7 @@ TEST_F(JsonMappingDelete, undeletable_child) {
 
     EXPECT_DUALITY_ERROR(
         test_delete(root_1n_1n, parse_pk(R"*({"id": 100})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
     expect_rows_added({{"root", 0},
                        {"child_11", 0},
                        {"child_1n", 0},
@@ -818,7 +818,7 @@ TEST_F(JsonMappingDelete, undeletable_child) {
     reset();
     EXPECT_DUALITY_ERROR(
         test_delete(root_1n_1n, parse_pk(R"*({"id": 101})*")),
-        "Data Mapping View does not allow DELETE for a referenced table");
+        "JSON-Relational Duality View does not allow DELETE for a referenced table");
     expect_rows_added({{"root", 0},
                        {"child_11", 0},
                        {"child_1n", 0},
@@ -861,7 +861,7 @@ TEST_F(JsonMappingDelete, filter_nodelete) {
   })*";
   EXPECT_DUALITY_ERROR(
       test_delete(root, filter),
-      "Data Mapping View does not allow DELETE for table `root`");
+      "JSON-Relational Duality View does not allow DELETE for table `root`");
 }
 
 TEST_F(JsonMappingDelete, filter_delete) {

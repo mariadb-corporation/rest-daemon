@@ -44,8 +44,8 @@ INSERT INTO rest_object
 SET @mapping_id = get_sequence_id();
 INSERT INTO data_mapping (id, rest_object_id, name, options)
   VALUES (@mapping_id, @object_id, 'notec',
-          '{"dataMappingViewInsert": true, "dataMappingViewUpdate": true,
-            "dataMappingViewDelete": true}');
+          '{"dualityViewInsert": true, "dualityViewUpdate": true,
+            "dualityViewDelete": true}');
 
 INSERT INTO data_mapping_field
   (id, name, data_mapping_id, enabled, position, db_column)

@@ -36,7 +36,7 @@ if ($mrs_sql_id_variable_ob)
     
     if ($mrs_schema_version > 2)
     {
-      let $_object_options=`SELECT JSON_MERGE_PATCH(JSON_OBJECT(), IF(FIND_IN_SET("INSERT","$mrs_add_db_object_with_flags"),'{"dataMappingViewInsert":true}',"{}"), IF(FIND_IN_SET("UPDATE","$mrs_add_db_object_with_flags"),'{"dataMappingViewUpdate":true}',"{}"), IF(FIND_IN_SET("DELETE","$mrs_add_db_object_with_flags"),'{"dataMappingViewDelete":true}',"{}"), IF(FIND_IN_SET("NOCHECK","$mrs_add_db_object_with_flags"),'{"dataMappingViewNoCheck":true}',"{}"))`;
+      let $_object_options=`SELECT JSON_MERGE_PATCH(JSON_OBJECT(), IF(FIND_IN_SET("INSERT","$mrs_add_db_object_with_flags"),'{"dualityViewInsert":true}',"{}"), IF(FIND_IN_SET("UPDATE","$mrs_add_db_object_with_flags"),'{"dualityViewUpdate":true}',"{}"), IF(FIND_IN_SET("DELETE","$mrs_add_db_object_with_flags"),'{"dualityViewDelete":true}',"{}"), IF(FIND_IN_SET("NOCHECK","$mrs_add_db_object_with_flags"),'{"dualityViewNoCheck":true}',"{}"))`;
       eval INSERT INTO mariadb_rest_service.data_mapping(id, rest_object_id, name, options) VALUES($mrs_sql_id_variable_ob, $mrs_sql_id_variable, "$mrs_add_db_object", '$_object_options');
     }
     if ($mrs_schema_version == 2)

@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2023, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -124,7 +124,7 @@ struct String_msg {
   EXPECT_THROW_LIKE(statement, mysqlrouter::MySQLSession::Error, msg)
 
 #define EXPECT_DUALITY_ERROR(statement, msg) \
-  EXPECT_THROW_LIKE(statement, mrs::database::DataMappingViewError, msg)
+  EXPECT_THROW_LIKE(statement, mrs::database::DualityViewError, msg)
 
 #define EXPECT_JSON_ERROR(statement, msg) \
   EXPECT_THROW_LIKE(statement, mrs::database::JSONInputError, msg)

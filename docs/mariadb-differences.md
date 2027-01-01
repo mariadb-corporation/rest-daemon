@@ -212,6 +212,13 @@ transaction is there (`MASTER_GTID_WAIT`), for `sqlQuery.wait` seconds
   lost the others its schema or service had set. A null is a value of its own
   and hides the inherited one.
 
+- **JSON-Relational Duality Views** are what MRS 4.1 and later call REST data
+  mapping views. The flags in the options of `data_mapping` and
+  `data_mapping_reference` are `dualityViewInsert`, `dualityViewUpdate`,
+  `dualityViewDelete` and `dualityViewNoCheck`; without them restd reads
+  `duality_view_insert` and so on, which every version has written. The
+  `dataMappingView...` flags of MRS 4.1 are not read.
+
 - **No links by default.** Answers have `links` only when the service, the REST
   schema or the endpoint sets `{"result": {"includeLinks": true}}`; MRS
   includes them unless the option is `false`. The option also holds for the
