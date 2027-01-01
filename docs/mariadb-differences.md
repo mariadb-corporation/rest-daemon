@@ -222,10 +222,11 @@ transaction is there (`MASTER_GTID_WAIT`), for `sqlQuery.wait` seconds
   - An expired entry counts as a miss (MRS: a hit), and a newer answer
     replaces the entry of its key.
   - **A client sees its own writes:** after a POST, PUT or DELETE of a REST
-    session, that session's reads of a cached endpoint skip the cache for one
+    session on a data endpoint, that session's reads of a cached endpoint skip the cache for one
     time-to-live of the endpoint and wait on their server for the write's
     GTID, as a read with `$asof` does (`sqlQuery.wait`, then they run where
-    the writes go). Their answers replace the cached ones. The servers need
+    the writes go; the wait fails no request). Their answers replace the
+    cached ones. The servers need
     the binary log for the wait; with Galera's `failover_sync_reads` every
     read waits for the cluster and none for a GTID. Other sessions, requests without
     a session, and the same user on another daemon get the cached answer

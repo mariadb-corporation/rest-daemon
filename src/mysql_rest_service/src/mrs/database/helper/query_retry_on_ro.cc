@@ -1,5 +1,5 @@
 /* Copyright (c) 2023, 2026, Oracle and/or its affiliates.
-   Copyright (c) 2026, MariaDB plc.
+   Copyright (c) 2026, 2027, MariaDB plc.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License, version 2.0,
@@ -61,15 +61,26 @@ QueryRetryOnRO::QueryRetryOnRO(collector::MysqlCacheManager *cache,
   }
 }
 
+void QueryRetryOnRO::wait_for_own_write(const std::string &gtid) {
+  if (filter_object_has_asof_ || gtid.empty() || cache_->reads_in_sync())
+    return;
+  own_write_ = true;
+  gtid_ = Gtid{gtid};
+}
+
 void QueryRetryOnRO::before_query() {
-  if (!filter_object_has_asof_) return;
+  if (!filter_object_has_asof_ && !own_write_) return;
 
   const bool is_session_rw =
       fixed_session_ || is_rw(cache_->get_type(session_));
-  if (is_session_rw)
+  if (own_write_) {
+    // the server of the writes has what the session wrote
+    if (is_session_rw) return;
+  } else if (is_session_rw) {
     using_rw_connection();
-  else
+  } else {
     using_ro_connection();
+  }
 
   if (has_gtid(session_.get(), gtid_manager_, gtid_)) return;
 
@@ -83,7 +94,7 @@ void QueryRetryOnRO::before_query() {
   // the reader hasn't got it in time: the writer has, if anyone
   if (is_session_rw) throw_timeout();
   session_ = cache_->get_instance(collector::kMySQLConnectionUserdataRW, false);
-  switch_ro_to_rw();
+  if (!own_write_) switch_ro_to_rw();
   before_query();
 }
 

@@ -60,9 +60,6 @@ class FilterObjectGenerator {
   bool has_where() const;
   bool has_order() const;
   bool has_asof() const;
-  /// restd: a GTID to wait for that the filter did not name (the session's
-  /// own write); a valid one
-  void set_asof(const std::string &gtid) { asof_gtid_ = gtid; }
 
   enum Clear { kWhere = 1, kOrder = 2, kAsof = 4, kAll = 7 };
   void reset(const Clear clear = Clear::kAll);

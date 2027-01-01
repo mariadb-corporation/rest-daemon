@@ -113,6 +113,9 @@ class EndpointResponseCache {
   using Uri = ::http::base::Uri;
   using UniversalId = ::mrs::database::entry::UniversalId;
 
+  // restd: how long an answer is served (0: until it is pushed out)
+  std::chrono::milliseconds ttl() const { return ttl_; }
+
  protected:
   EndpointResponseCache(ResponseCache *owner, uint64_t ttl_ms);
   virtual ~EndpointResponseCache() = default;
@@ -128,11 +131,6 @@ class EndpointResponseCache {
 
   std::shared_ptr<CacheEntry> lookup(const std::string &key) const;
 
- public:
-  // restd: how long an answer is served (0: until it is pushed out)
-  std::chrono::milliseconds ttl() const { return ttl_; }
-
- protected:
   friend class ResponseCache;
 
   ResponseCache *owner_;

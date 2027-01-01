@@ -346,7 +346,21 @@ uint64_t HandlerDbObjectTable::slow_query_timeout() const {
 std::optional<std::string> HandlerDbObjectTable::own_write_of(
     const rest::RequestContext *ctxt) const {
   if (!response_cache_ || !ctxt->session) return std::nullopt;
-  return ctxt->session->own_write_within(response_cache_->ttl());
+  // an answer that stays until it is pushed out: ten years will do
+  using namespace std::chrono_literals;
+  const auto ttl = response_cache_->ttl();
+  return ctxt->session->own_write_within(ttl.count() ? ttl : 24h * 3650);
+}
+
+std::string HandlerDbObjectTable::note_written_gtid(
+    rest::RequestContext *ctxt, collector::CountedMySQLSession *session) {
+  const bool shown = get_options().metadata.gtid;
+  if (!shown && !ctxt->session) return {};
+
+  ctxt->written_gtid =
+      mrs::monitored::get_session_tracked_gtids_for_metadata_response(
+          session, gtid_manager_);
+  return shown ? ctxt->written_gtid : std::string{};
 }
 
 bool HandlerDbObjectTable::find_cached_get(rest::RequestContext *ctxt) {
@@ -457,14 +471,6 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
                       "Raw media requests do not support $asof");
   }
 
-  // restd: the read waits on its server for the session's own write, as one
-  // with `$asof` does (and runs where the writes go if the server doesn't
-  // get there in time). Not where every read waits for the cluster anyway.
-  if (own_write && !own_write->empty() && !raw_requested && !fog.has_asof() &&
-      !cache_->reads_in_sync()) {
-    fog.set_asof(*own_write);
-  }
-
   if (pk.empty()) {
     uint64_t offset = 0;
     uint64_t limit = get_items_on_page();
@@ -483,6 +489,7 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
           fog,
           get_options().query.wait,
           get_options().query.passthrough_db_user};
+      if (own_write) query_retry.wait_for_own_write(*own_write);
 
       query_retry.before_query();
       const bool is_default_limit = get_items_on_page() == limit;
@@ -542,6 +549,7 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
           fog,
           get_options().query.wait,
           get_options().query.passthrough_db_user};
+      if (own_write) query_retry.wait_for_own_write(*own_write);
 
       query_retry.before_query();
       execute_and_handle_timeout([&]() {
@@ -641,12 +649,7 @@ HttpResult HandlerDbObjectTable::handle_post(
             // commit needs to happen after reading back the posted row
             transaction.commit();
 
-            // restd: always: the session's reads wait for it
-            ctxt->written_gtid =
-                mrs::monitored::get_session_tracked_gtids_for_metadata_response(
-                    session.get(), gtid_manager_);
-            return get_options().metadata.gtid ? ctxt->written_gtid
-                                               : std::string{};
+            return note_written_gtid(ctxt, session.get());
           });
     });
 
@@ -716,9 +719,7 @@ HttpResult HandlerDbObjectTable::handle_delete(rest::RequestContext *ctxt) {
         session.get(), get_options().query.timeout);
   }
 
-  auto gtid = mrs::monitored::get_session_tracked_gtids_for_metadata_response(
-      session.get(), gtid_manager_);
-  ctxt->written_gtid = gtid;
+  const auto gtid = note_written_gtid(ctxt, session.get());
 
   helper::json::SerializerToText stt{accepted_content_type ==
                                      MediaType::typeXieee754ClientJson};
@@ -726,11 +727,9 @@ HttpResult HandlerDbObjectTable::handle_delete(rest::RequestContext *ctxt) {
     auto obj = stt.add_object();
     obj->member_add_value("itemsDeleted", count);
 
-    if (get_options().metadata.gtid) {
-      if (count && !gtid.empty()) {
-        auto metadata = obj->member_add_object("_metadata");
-        metadata->member_add_value("gtid", gtid);
-      }
+    if (count && !gtid.empty()) {
+      auto metadata = obj->member_add_object("_metadata");
+      metadata->member_add_value("gtid", gtid);
     }
   }
   return {stt.get_result(), accepted_content_type};
@@ -796,12 +795,7 @@ HttpResult HandlerDbObjectTable::handle_put(rest::RequestContext *ctxt) {
           // commit needs to happen after reading back the posted row
           transaction.commit();
 
-          // restd: always: the session's reads wait for it
-          ctxt->written_gtid =
-              mrs::monitored::get_session_tracked_gtids_for_metadata_response(
-                  session.get(), gtid_manager_);
-          return get_options().metadata.gtid ? ctxt->written_gtid
-                                             : std::string{};
+          return note_written_gtid(ctxt, session.get());
         });
   });
 

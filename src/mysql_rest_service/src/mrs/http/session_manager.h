@@ -151,7 +151,7 @@ class SessionManager {
     // GTID when the handler learned one.
     void note_write(const std::string &gtid = {}) {
       std::lock_guard<std::mutex> lck{write_mutex_};
-      last_write_ = system_clock::now();
+      last_write_ = system_clock::now().time_since_epoch().count();
       if (!gtid.empty()) last_write_gtid_ = gtid;
     }
 
@@ -160,8 +160,12 @@ class SessionManager {
     // is under way, a procedure whose GTID nobody asked for).
     std::optional<std::string> own_write_within(
         system_clock::duration window) const {
+      // without the lock for a session that did not write: most reads
+      const system_clock::time_point last{
+          system_clock::duration{last_write_.load()}};
+      if (last + window <= system_clock::now()) return std::nullopt;
+
       std::lock_guard<std::mutex> lck{write_mutex_};
-      if (last_write_ + window <= system_clock::now()) return std::nullopt;
       return last_write_gtid_;
     }
 
@@ -199,7 +203,8 @@ class SessionManager {
     friend class SessionManager;
     std::unique_ptr<SessionData> data_;
     mutable std::mutex write_mutex_;
-    system_clock::time_point last_write_{};
+    // since the clock's epoch; 0: the session did not write
+    std::atomic<system_clock::rep> last_write_{0};
     std::string last_write_gtid_;
     SessionId id_;
     system_clock::time_point access_time_;

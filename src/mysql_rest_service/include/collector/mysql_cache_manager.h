@@ -133,7 +133,6 @@ class MysqlCacheManager {
   MysqlCacheManager(const mrs::Configuration &configuration)
       : default_mysql_cache_instances_{
             configuration.default_mysql_cache_instances_},
-        reads_in_sync_{configuration.failover_syncs_reads()},
         callbacks_metadata_ro_{
             {collector::kMySQLConnectionMetadataRO, configuration},
             mrs::database::metadata_role("meta_provider")},
@@ -160,7 +159,9 @@ class MysqlCacheManager {
   /// restd: every read waits until its node has applied what the cluster
   /// committed before it (failover_sync_reads): no read needs to wait for a
   /// GTID of its own.
-  bool reads_in_sync() const { return reads_in_sync_; }
+  bool reads_in_sync() const {
+    return callbacks_userdata_ro_.get_connection_configuration().sync_reads_;
+  }
 
   virtual CachedObject get_empty(collector::MySQLConnection type, bool wait) {
     switch (type) {
@@ -293,7 +294,6 @@ class MysqlCacheManager {
   }
 
   uint32_t default_mysql_cache_instances_;
-  bool reads_in_sync_{false};
   MysqlCacheCallbacks callbacks_metadata_ro_;
   MysqlCacheCallbacks callbacks_userdata_ro_;
   MysqlCacheCallbacks callbacks_metadata_rw_;

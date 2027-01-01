@@ -1103,12 +1103,14 @@ threads; a client still sees its own writes.
   old row.
 - **A writer sees its own writes through its session:** after a write through
   a daemon, the reads of that REST session skip the cache for one
-  time-to-live and run where the writes go; the fresh answer replaces the
-  entry. Relies on the sticky load balancing OAuth2 needs anyway, and fails
+  time-to-live (always, for an endpoint whose answers do not expire); the
+  fresh answer replaces the entry. Relies on the sticky load balancing OAuth2 needs anyway, and fails
   soft on another daemon.
   - The reads wait on their server for the write's GTID, as one with
     `$asof` does, and run where the writes go only if the server doesn't get
-    there within `sqlQuery.wait`: the primary takes no reads for this. (A
+    there within `sqlQuery.wait`: the primary takes no reads for this.
+    Unlike `$asof` the wait never fails a request, and a `$asof` of the
+    client goes first. (A
     first version sent them to the write connection; the user, 2027-01-01:
     that loads the primary.) Without a GTID (no binary log, a write under
     way) the read skips the cache and waits for nothing. With
@@ -1137,7 +1139,8 @@ threads; a client still sees its own writes.
    the database (a stale user is reloaded there today).
 3. **The writer's session skips the cache** (above). Sessions only: a public
    endpoint has none, and the peer address stands for many users behind a
-   load balancer. A POST, PUT or DELETE counts as a write, whatever it calls;
+   load balancer. A POST, PUT or DELETE of a data endpoint counts as a write,
+   whatever it calls (a sign-in does not);
    a GET of a procedure or function does not. Only endpoints with a cache are
    concerned: a read of an endpoint without one goes to a replica as before
    and waits for nothing.

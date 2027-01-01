@@ -554,8 +554,7 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
   if (session_writes) ctxt.session->note_write();
   const auto dispatch_and_note = [&]() {
     auto result = dispatch();
-    if (session_writes && !ctxt.written_gtid.empty())
-      ctxt.session->note_write(ctxt.written_gtid);
+    if (session_writes) ctxt.session->note_write(ctxt.written_gtid);
     return result;
   };
 

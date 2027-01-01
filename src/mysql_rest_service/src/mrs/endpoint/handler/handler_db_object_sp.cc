@@ -120,7 +120,7 @@ HttpResult HandlerDbObjectSP::call(rest::RequestContext *ctxt,
   } catch (const mysqlrouter::MySQLSession::Error &e) {
     return handler_mysqlerror(e, db.get_sql_state());
   }
-  ctxt->written_gtid = db.written_gtid;
+  ctxt->written_gtid = std::move(db.written_gtid);
 
   return {HttpStatusCode::Ok, std::move(db.response),
           HttpResult::Type::typeJson};

@@ -222,7 +222,8 @@ void QueryRestSP::query_entries(
   response_template_->begin();
 
   Query::OnResultSetEnd on_resultset_end = []() -> void {};
-  std::string gtid{};
+  written_gtid.clear();
+  auto &gtid = written_gtid;
   if (gtid_manager) {
     on_resultset_end = [&gtid, &gtid_manager, &session]() -> void {
       auto last_gtid =
@@ -235,7 +236,6 @@ void QueryRestSP::query_entries(
   }
   prepare_and_execute(session, query_, pt, on_resultset_end);
 
-  written_gtid = gtid;
   JsonTemplate::CustomMetadata custom_metadata;
   if (!gtid.empty() && gtid_in_metadata) {
     custom_metadata["gtid"] = gtid;

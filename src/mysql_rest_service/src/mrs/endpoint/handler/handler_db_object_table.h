@@ -109,6 +109,11 @@ class HandlerDbObjectTable : public mrs::rest::Handler {
   // restd: set when the request's session wrote within the time-to-live of
   // this endpoint's cache (Session::note_write()): no answer from the
   // cache. The value is the write's GTID, empty when it is not known.
+  // restd: the GTID of the write this request just made, kept for the
+  // session (RequestContext::written_gtid) when it has one; returned for the
+  // answer's metadata if the endpoint shows it (`metadata.gtid`).
+  std::string note_written_gtid(rest::RequestContext *ctxt,
+                                collector::CountedMySQLSession *session);
   std::optional<std::string> own_write_of(
       const rest::RequestContext *ctxt) const;
 
