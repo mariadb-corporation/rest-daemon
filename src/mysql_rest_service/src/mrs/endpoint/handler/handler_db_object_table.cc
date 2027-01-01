@@ -346,10 +346,7 @@ uint64_t HandlerDbObjectTable::slow_query_timeout() const {
 std::optional<std::string> HandlerDbObjectTable::own_write_of(
     const rest::RequestContext *ctxt) const {
   if (!response_cache_ || !ctxt->session) return std::nullopt;
-  // an answer that stays until it is pushed out: ten years will do
-  using namespace std::chrono_literals;
-  const auto ttl = response_cache_->ttl();
-  return ctxt->session->own_write_within(ttl.count() ? ttl : 24h * 3650);
+  return ctxt->session->own_write_within(response_cache_->ttl());
 }
 
 std::string HandlerDbObjectTable::note_written_gtid(

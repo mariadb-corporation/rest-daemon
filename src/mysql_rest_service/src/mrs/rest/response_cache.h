@@ -113,7 +113,8 @@ class EndpointResponseCache {
   using Uri = ::http::base::Uri;
   using UniversalId = ::mrs::database::entry::UniversalId;
 
-  // restd: how long an answer is served (0: until it is pushed out)
+  // restd: how long an answer is served (0, the file cache: until it is
+  // pushed out)
   std::chrono::milliseconds ttl() const { return ttl_; }
 
  protected:

@@ -1103,7 +1103,7 @@ threads; a client still sees its own writes.
   old row.
 - **A writer sees its own writes through its session:** after a write through
   a daemon, the reads of that REST session skip the cache for one
-  time-to-live (always, for an endpoint whose answers do not expire); the
+  time-to-live; the
   fresh answer replaces the entry. Relies on the sticky load balancing OAuth2 needs anyway, and fails
   soft on another daemon.
   - The reads wait on their server for the write's GTID, as one with
