@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -131,8 +131,8 @@ class MysqlCacheManager {
 
  public:
   MysqlCacheManager(const mrs::Configuration &configuration)
-      : default_mysql_cache_instances_{configuration
-                                           .default_mysql_cache_instances_},
+      : default_mysql_cache_instances_{
+            configuration.default_mysql_cache_instances_},
         callbacks_metadata_ro_{
             {collector::kMySQLConnectionMetadataRO, configuration},
             mrs::database::metadata_role("meta_provider")},
@@ -148,11 +148,15 @@ class MysqlCacheManager {
                                    collector::kMySQLConnectionUserdataRW,
                                    configuration,
                                },
-                               mrs::database::metadata_role("data_provider")} {}
+                               mrs::database::metadata_role("data_provider")} {
+    link_writers();
+  }
   MysqlCacheManager(Callbacks *callbacks_meta, Callbacks *callbacks_user)
       : default_mysql_cache_instances_{10},
         cache_manager_metadata_ro_{callbacks_meta},
-        cache_manager_userdata_ro_{callbacks_user} {}
+        cache_manager_userdata_ro_{callbacks_user} {
+    link_writers();
+  }
 
   virtual ~MysqlCacheManager() = default;
 
@@ -175,9 +179,9 @@ class MysqlCacheManager {
   virtual collector::MySQLConnection get_type(const CachedObject &obj) {
     if (obj.parent_ == &cache_manager_metadata_ro_)
       return collector::kMySQLConnectionMetadataRO;
-    else if (obj.parent_ == &cache_manager_metadata_ro_)
-      return collector::kMySQLConnectionMetadataRW;
     else if (obj.parent_ == &cache_manager_metadata_rw_)
+      return collector::kMySQLConnectionMetadataRW;
+    else if (obj.parent_ == &cache_manager_userdata_ro_)
       return collector::kMySQLConnectionUserdataRO;
     else if (obj.parent_ == &cache_manager_userdata_rw_)
       return collector::kMySQLConnectionUserdataRW;
@@ -284,6 +288,13 @@ class MysqlCacheManager {
 
   DestinationProvider *writer_provider() const {
     return callbacks_userdata_rw_.get_connection_configuration().provider_;
+  }
+
+  // restd: a session for reads that has to write after all (a sign-in that
+  // registers its user) moves to the server of the writes
+  // (CachedObject::use_writer()): a replica refuses the write.
+  void link_writers() {
+    cache_manager_metadata_ro_.set_writer(&cache_manager_metadata_rw_);
   }
 
   uint32_t default_mysql_cache_instances_;

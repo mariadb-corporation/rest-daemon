@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -107,6 +107,16 @@ class CacheManager {
 
     CacheManager *get_parent() const { return parent_; }
 
+    /**
+     * restd: what comes next writes: take the object from the manager of
+     * the writable ones (CacheManager::set_writer()), if this one's manager
+     * has one. An object already held goes back to its manager.
+     */
+    void use_writer() {
+      if (!parent_ || !parent_->writer_) return;
+      *this = CachedObject(parent_->writer_, wait_);
+    }
+
     CacheManager *parent_;
     bool wait_{false};
     Object object_;
@@ -129,6 +139,10 @@ class CacheManager {
  public:
   CacheManager(Callbacks *callbacks, uint32_t limit = 20)
       : objects_limit_{limit}, callbacks_{callbacks} {}
+
+  /// restd: the manager whose objects may write what this one's only read
+  /// (CachedObject::use_writer()).
+  void set_writer(CacheManager *writer) { writer_ = writer; }
 
   virtual ~CacheManager() {
     while (!objects_.empty()) {
@@ -206,6 +220,7 @@ class CacheManager {
   std::mutex object_container_mutex_;
   std::list<Object> objects_;
   Callbacks *callbacks_{nullptr};
+  CacheManager *writer_{nullptr};
 };
 
 }  // namespace collector

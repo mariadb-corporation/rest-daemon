@@ -1,6 +1,6 @@
 /*
  Copyright (c) 2021, 2026, Oracle and/or its affiliates.
- Copyright (c) 2026, MariaDB plc.
+ Copyright (c) 2026, 2027, MariaDB plc.
 
  This program is free software; you can redistribute it and/or modify
  it under the terms of the GNU General Public License, version 2.0,
@@ -939,6 +939,10 @@ bool AuthorizeManager::refresh_session_user(rest::RequestContext &ctxt,
   AuthUser fresh;
   bool found = false;
   try {
+    // restd: where the writes go: the change that made the session stale
+    // (a new user's default role, a role given or taken) may not have
+    // reached a replica yet, which would answer with the old user or none
+    ctxt.sql_session_cache.use_writer();
     found = user_manager_.user_get_by_id(user_id, &fresh,
                                          &ctxt.sql_session_cache);
   } catch (...) {
