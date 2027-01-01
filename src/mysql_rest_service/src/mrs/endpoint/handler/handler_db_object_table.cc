@@ -658,6 +658,9 @@ HttpResult HandlerDbObjectTable::handle_post(
     return std::move(fetch_one.response);
   } else {
     transaction.commit();
+    // restd: no row to read back (no primary key): the session's reads
+    // wait for this write all the same
+    note_written_gtid(ctxt, session.get());
     return {};
   }
 }
@@ -800,6 +803,9 @@ HttpResult HandlerDbObjectTable::handle_put(rest::RequestContext *ctxt) {
   });
 
   transaction.commit();
+  // restd: the row was not read back (it is committed here, not above):
+  // the session's reads wait for this write all the same
+  if (ctxt->written_gtid.empty()) note_written_gtid(ctxt, session.get());
 
   Counter<kEntityCounterRestReturnedItems>::increment(fetch_one.items);
   return std::move(fetch_one.response);

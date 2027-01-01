@@ -553,9 +553,17 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
        method == HttpMethod::Delete);
   if (session_writes) ctxt.session->note_write();
   const auto dispatch_and_note = [&]() {
-    auto result = dispatch();
-    if (session_writes) ctxt.session->note_write(ctxt.written_gtid);
-    return result;
+    try {
+      auto result = dispatch();
+      if (session_writes) ctxt.session->note_write(ctxt.written_gtid);
+      return result;
+    } catch (...) {
+      // what the handler committed before it failed (a procedure) is
+      // written all the same
+      if (session_writes && !ctxt.written_gtid.empty())
+        ctxt.session->note_write(ctxt.written_gtid);
+      throw;
+    }
   };
 
   try {

@@ -93,8 +93,20 @@ void QueryRetryOnRO::before_query() {
 
   // the reader hasn't got it in time: the writer has, if anyone
   if (is_session_rw) throw_timeout();
+  if (own_write_) {
+    // no server takes the writes now (a failover): the read stays where it
+    // is, the wait fails no request
+    try {
+      session_ =
+          cache_->get_instance(collector::kMySQLConnectionUserdataRW, false);
+    } catch (const std::exception &e) {
+      log_debug("own write: no connection for writes (%s), the read stays",
+                e.what());
+    }
+    return;
+  }
   session_ = cache_->get_instance(collector::kMySQLConnectionUserdataRW, false);
-  if (!own_write_) switch_ro_to_rw();
+  switch_ro_to_rw();
   before_query();
 }
 

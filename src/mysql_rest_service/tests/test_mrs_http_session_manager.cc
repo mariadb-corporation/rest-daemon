@@ -136,4 +136,12 @@ TEST_F(SessionManagerTestSuite, a_session_remembers_its_write_for_a_window) {
   // A write that is under way keeps the last known GTID to wait for.
   session->note_write();
   EXPECT_EQ("0-1-7", *session->own_write_within(1h));
+
+  // Nor does an older GTID of the same domain take its place.
+  session->note_write("0-1-5");
+  EXPECT_EQ("0-1-7", *session->own_write_within(1h));
+  session->note_write("0-2-8");
+  EXPECT_EQ("0-2-8", *session->own_write_within(1h));
+  session->note_write("1-1-3");
+  EXPECT_EQ("1-1-3", *session->own_write_within(1h));
 }

@@ -118,6 +118,8 @@ HttpResult HandlerDbObjectSP::call(rest::RequestContext *ctxt,
         },
         session.get(), get_options().query.timeout);
   } catch (const mysqlrouter::MySQLSession::Error &e) {
+    // restd: what the procedure committed before it failed is written
+    ctxt->written_gtid = std::move(db.written_gtid);
     return handler_mysqlerror(e, db.get_sql_state());
   }
   ctxt->written_gtid = std::move(db.written_gtid);

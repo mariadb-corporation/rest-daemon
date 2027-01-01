@@ -40,6 +40,7 @@
 #include "collector/mysql_fixed_pool_manager.h"
 #include "mrs/database/entry/auth_user.h"
 #include "mrs/database/entry/universal_id.h"
+#include "mrs/database/helper/gtid.h"
 
 namespace mrs {
 
@@ -152,7 +153,16 @@ class SessionManager {
     void note_write(const std::string &gtid = {}) {
       std::lock_guard<std::mutex> lck{write_mutex_};
       last_write_ = system_clock::now().time_since_epoch().count();
-      if (!gtid.empty()) last_write_gtid_ = gtid;
+      if (gtid.empty()) return;
+      // Not back to an older GTID of the same domain: two writes of the
+      // session may end in the other order, and a function that wrote
+      // nothing reports its connection's last one (@@last_gtid).
+      const database::Gtid noted{gtid}, known{last_write_gtid_};
+      if (noted.valid() && known.valid() &&
+          noted.get_uid() == known.get_uid() &&
+          noted.sequence() <= known.sequence())
+        return;
+      last_write_gtid_ = gtid;
     }
 
     // The GTID of the session's last write, if it wrote within `window`;
