@@ -1,5 +1,5 @@
 /*  Copyright (c) 2022, 2026, Oracle and/or its affiliates.
-    Copyright (c) 2026, MariaDB plc.
+    Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -27,7 +27,10 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include <map>
+#include <set>
+#include <string>
 
+#include "helper/json/merge.h"
 #include "helper/json/rapid_json_to_map.h"
 #include "helper/json/rapid_json_to_struct.h"
 #include "helper/json/serializer_to_text.h"
@@ -380,4 +383,34 @@ TEST(JsonNesting, text_to_refuses_too_deep_documents) {
   const auto deep = nested("{\"a\":", "1", "}", k_max_nesting_depth + 1);
   EXPECT_FALSE(text_to_handler<RapidReaderHandlerToMapOfSimpleValues>(deep)
                    .has_value());
+}
+
+namespace {
+
+std::string merge(const std::string &options, const std::string &parent,
+                  const std::set<std::string> &skip = {},
+                  const std::set<std::string> &overwrite = {}) {
+  return merge_objects(options, parent, skip, overwrite);
+}
+
+}  // namespace
+
+TEST(JsonMerge, nested_objects_inherit_member_by_member) {
+  EXPECT_EQ(
+      R"({"result":{"cacheTimeToLive":1,"includeLinks":false},"a":{"b":{"c":1,"d":2}},"x":3})",
+      merge(
+          R"({"result":{"cacheTimeToLive":1},"a":{"b":{"c":1}}})",
+          R"({"result":{"cacheTimeToLive":60,"includeLinks":false},"a":{"b":{"c":9,"d":2}},"x":3})"));
+}
+
+TEST(JsonMerge, a_value_of_its_own_is_kept_whatever_its_type) {
+  EXPECT_EQ(R"({"a":null,"b":{"c":null},"d":[1]})",
+            merge(R"({"a":null,"b":{"c":null},"d":[1]})",
+                  R"({"a":{"x":1},"b":{"c":2},"d":[2,3]})"));
+}
+
+TEST(JsonMerge, skipped_and_overwritten_attributes) {
+  EXPECT_EQ(R"({"n":{"skip":1},"over":2})",
+            merge(R"({"over":1,"n":{}})",
+                  R"({"skip":1,"over":2,"n":{"skip":1}})", {"skip"}, {"over"}));
 }

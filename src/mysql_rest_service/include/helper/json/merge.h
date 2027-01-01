@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2025, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -36,7 +36,10 @@ namespace json {
  * @brief Merge fields from j2 into j1, which must be JSON objects.
  *
  * Returns a new JSON object with all fields of j1 plus fields of j2 which are
- * not in j1 (ie j2 has default values).
+ * not in j1 (ie j2 has default values). Objects that both have are merged the
+ * same way, so that naming one option of a group, such as
+ * result.cacheTimeToLive, leaves the others of the group inherited. A null in
+ * j1 is a value of its own.
  *
  * If skip_attributes is given, then these fields will not be merged from j2
  * even if they're missing in j1.

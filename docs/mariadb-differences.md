@@ -206,6 +206,12 @@ transaction is there (`MASTER_GTID_WAIT`), for `sqlQuery.wait` seconds
   restd does not know lets no group's rows through and is logged. Attack test
   `test_row_groups.py`.
 
+- **Options are inherited one by one.** An endpoint takes each option it does
+  not name from its REST schema, then the service, also inside groups such as
+  `result` or `sqlQuery`. In MRS an endpoint that named one option of a group
+  lost the others its schema or service had set. A null is a value of its own
+  and hides the inherited one.
+
 - **The endpoint response cache** (`result.cacheTimeToLive` in an endpoint's
   options):
   - A cached answer is at most its time-to-live old; nothing else ends an

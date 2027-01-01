@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -27,6 +27,7 @@
 
 #include "mrs/rest/handler.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <utility>
@@ -130,7 +131,8 @@ class ParseOptions
     } else if (key == "result.includeLinks") {
       result_.result.include_links = to_bool(vt);
     } else if (key == "result.cacheTimeToLive") {
-      result_.result.cache_ttl_ms = to_double(vt) * 1000;
+      // A negative time doesn't fit the unsigned one: no caching
+      result_.result.cache_ttl_ms = std::max(0.0, to_double(vt) * 1000);
     }
   }
 
