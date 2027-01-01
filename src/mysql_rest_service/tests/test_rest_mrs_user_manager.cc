@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2022, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -176,6 +176,41 @@ TEST_F(UserManagerFixture, fetch_user_from_database) {
   ASSERT_EQ("/svc",
             user.privileges[0].select_by.service_name);
   ASSERT_EQ(2, user.privileges[0].crud);
+}
+
+// restd: a user the first lookup does not find (a replica that has not got
+// it yet) is looked up once more, where the writes go, and not registered a
+// second time.
+TEST_F(UserManagerFixture, a_user_not_found_is_looked_up_again_not_inserted) {
+  const mrs::UniversalId k_app_id{2};
+  SqlSessionCache cache{nullptr, false, &session_};
+  mrs::database::QueryFactory qf;
+  UserManager um{false, mrs::UniversalId{3}, &qf};
+
+  AuthUser user;
+  user.app_id = k_app_id;
+  user.email = "john_doe@doe.com";
+  user.login_permitted = true;
+  user.name = "John Doe";
+  user.vendor_user_id = "4000040400004";
+
+  InSequence sequence;
+  // the first lookup: no such user. Any INSERT would fail the strict mock.
+  EXPECT_CALL(session_,
+              query(ContainsRegex("FROM mariadb_rest_service.mrs_user WHERE "
+                                  ".*vendor_user_id='4000040400004'"),
+                    _, _))
+      .WillOnce(Invoke([](Unused, const RowProcessor &,
+                          const FieldValidator &fv) { fv(8, nullptr); }))
+      .RetiresOnSaturation();
+  expect_query_user({k_row_for_user_4000040400004,
+                     k_row_for_user_4000040400004_privs,
+                     {},
+                     k_user_4000040400004_id_sql_str});
+
+  ASSERT_TRUE(um.user_get(&user, &cache));
+  ASSERT_TRUE(user.has_user_id);
+  ASSERT_EQ(k_user_4000040400004_id, user.user_id);
 }
 
 TEST_F(UserManagerFixture, fetch_user_from_database_once) {

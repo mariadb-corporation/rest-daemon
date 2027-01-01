@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2022, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -139,4 +139,32 @@ TEST_F(MysqlCacheManagerTest, cache_may_only_keep_one_object_and_reuseit) {
   }
   Mock::VerifyAndClearExpectations(&mock_callbacks_);
   EXPECT_CALL(mock_callbacks_, object_remove(&mock_session_)).Times(1);
+}
+
+// restd: a session for reads that has to write moves to the pool of the
+// writable ones; what it held goes back to its own pool first.
+TEST_F(MysqlCacheManagerTest, a_session_for_reads_moves_to_the_writers) {
+  auto meta = sut_.get_empty(collector::kMySQLConnectionMetadataRO, false);
+  ASSERT_EQ(collector::kMySQLConnectionMetadataRO, sut_.get_type(meta));
+  meta.use_writer();
+  EXPECT_EQ(collector::kMySQLConnectionMetadataRW, sut_.get_type(meta));
+  EXPECT_TRUE(meta.empty());
+  meta.use_writer();
+  EXPECT_EQ(collector::kMySQLConnectionMetadataRW, sut_.get_type(meta));
+
+  // only the metadata's sessions have a use for it
+  auto user = sut_.get_empty(collector::kMySQLConnectionUserdataRO, false);
+  user.use_writer();
+  EXPECT_EQ(collector::kMySQLConnectionUserdataRO, sut_.get_type(user));
+
+  EXPECT_CALL(mock_callbacks_, object_allocate(false))
+      .WillOnce(Return(&mock_session_));
+  auto held = sut_.get_instance(collector::kMySQLConnectionMetadataRO, false);
+  EXPECT_CALL(mock_callbacks_, object_before_cache(&mock_session_, _))
+      .WillOnce(Return(false));
+  EXPECT_CALL(mock_callbacks_, object_remove(&mock_session_)).Times(1);
+  held.use_writer();
+  Mock::VerifyAndClearExpectations(&mock_callbacks_);
+  EXPECT_TRUE(held.empty());
+  EXPECT_EQ(collector::kMySQLConnectionMetadataRW, sut_.get_type(held));
 }
