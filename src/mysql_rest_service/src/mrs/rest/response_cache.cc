@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2024, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -40,8 +40,10 @@ namespace mrs {
 
 namespace {
 std::string make_table_key(const http::base::Uri &uri,
-                           const std::string &user_id) {
-  return uri.join_path() + (user_id.empty() ? "" : "\nuser_id=" + user_id);
+                           const std::string &user_id,
+                           const bool bigints_as_strings) {
+  return uri.join_path() + (user_id.empty() ? "" : "\nuser_id=" + user_id) +
+         (bigints_as_strings ? "\nbigints=strings" : "");
 }
 
 std::string make_routine_key(const http::base::Uri &uri,
@@ -105,8 +107,7 @@ auto parse_json_options(const std::string &config_key,
 void ResponseCache::configure(const std::string &options) {
   auto cache_options = parse_json_options(config_key_, options);
 
-  max_size_ =
-      cache_options.max_cache_size.value_or(k_default_object_cache_size);
+  max_size_ = cache_options.max_cache_size.value_or(default_size_);
 
   if (cache_size_ > max_size_) {
     std::lock_guard<std::mutex> lock(entries_mutex_);
@@ -118,9 +119,10 @@ void ResponseCache::shrink_object_cache(size_t extra_size) {
   auto now = CacheEntry::TimeType::clock::now();
 
   while (oldest_entry_ && cache_size_ + extra_size > max_size_.load()) {
-    oldest_entry_->owner->remove_entry(oldest_entry_,
-                                       now < oldest_entry_->expiration_time);
-    remove_nolock(oldest_entry_);
+    // restd: a copy, remove_nolock() moves oldest_entry_ on
+    auto oldest = oldest_entry_;
+    oldest->owner->remove_entry(oldest, now < oldest->expiration_time);
+    remove_nolock(oldest);
   }
 }
 
@@ -134,6 +136,7 @@ void ResponseCache::push(std::shared_ptr<CacheEntry> entry) {
 
   cache_size_ += size;
 
+  entry->linked = true;
   entry->next_ptr = newest_entry_;
   if (newest_entry_) newest_entry_->prev_ptr = entry;
   newest_entry_ = entry;
@@ -141,16 +144,19 @@ void ResponseCache::push(std::shared_ptr<CacheEntry> entry) {
 }
 
 void ResponseCache::remove(std::shared_ptr<CacheEntry> entry) {
-  entry->owner->remove_entry(entry, false);
-
+  // restd: two threads may find the same expired entry: the one that takes
+  // it out of the list takes it out of its endpoint's map (and the counters)
   {
     std::lock_guard<std::mutex> lock(entries_mutex_);
 
+    if (!entry->linked) return;
     remove_nolock(entry);
   }
+  entry->owner->remove_entry(entry, false);
 }
 
 void ResponseCache::remove_nolock(std::shared_ptr<CacheEntry> entry) {
+  entry->linked = false;
   cache_size_ -= entry->data.size();
 
   if (entry->prev_ptr)
@@ -162,6 +168,9 @@ void ResponseCache::remove_nolock(std::shared_ptr<CacheEntry> entry) {
     entry->next_ptr->prev_ptr = entry->prev_ptr;
   else
     oldest_entry_ = entry->prev_ptr;
+
+  entry->next_ptr = nullptr;
+  entry->prev_ptr = nullptr;
 }
 
 int ResponseCache::remove_all(EndpointResponseCache *cache) {
@@ -181,6 +190,7 @@ int ResponseCache::remove_all(EndpointResponseCache *cache) {
       ++count;
 
       cache_size_ -= ptr->data.size();
+      ptr->linked = false;
       ptr->next_ptr = nullptr;
       ptr->prev_ptr = nullptr;
     } else {
@@ -232,12 +242,26 @@ std::shared_ptr<CacheEntry> EndpointResponseCache::create_entry(
   else
     entry->expiration_time = CacheEntry::TimeType::clock::now() + ttl_;
 
-  owner_->push(entry);
+  // restd: the newer answer takes the key; the entry it replaces leaves the
+  // list too (emplace() kept the old one and the new one was never found).
+  // Into the map first: an entry in the list is one its endpoint can find.
+  std::shared_ptr<CacheEntry> replaced;
   {
     std::unique_lock lock(cache_mutex_);
 
-    cache_.emplace(entry->key, entry);
+    auto &slot = cache_[entry->key];
+    replaced = std::move(slot);
+    slot = entry;
   }
+  // The replaced entry leaves first: counted together with its successor it
+  // could push an entry out that has room.
+  if (replaced) owner_->remove(replaced);
+  owner_->push(entry);
+
+  // restd: another thread may have taken the key between the map and the
+  // list: it found this entry not in the list yet and left it alone. An
+  // entry no lookup finds would stay in the list until it is the oldest.
+  if (lookup(entry->key) != entry) owner_->remove(entry);
 
   return entry;
 }
@@ -252,7 +276,9 @@ void EndpointResponseCache::remove_entry(std::shared_ptr<CacheEntry> entry,
 
 void EndpointResponseCache::remove_entry_nolock(
     std::shared_ptr<CacheEntry> entry, [[maybe_unused]] bool ejected) {
-  cache_.erase(entry->key);
+  // restd: the key may be another entry's by now (create_entry())
+  auto it = cache_.find(entry->key);
+  if (it != cache_.end() && it->second == entry) cache_.erase(it);
 }
 
 std::shared_ptr<CacheEntry> EndpointResponseCache::lookup(
@@ -272,19 +298,18 @@ ItemEndpointResponseCache::ItemEndpointResponseCache(ResponseCache *owner,
     : EndpointResponseCache(owner, ttl_ms) {}
 
 ItemEndpointResponseCache::~ItemEndpointResponseCache() {
-  int count;
-  {
-    std::unique_lock lock(cache_mutex_);
-    count = owner_->remove_all(this);
-  }
+  // restd: without cache_mutex_: a thread that shrinks the cache holds the
+  // list's mutex and takes cache_mutex_, the other way around
+  const int count = owner_->remove_all(this);
   Counter<kEntityCounterRestCachedEndpoints>::increment(-1);
   Counter<kEntityCounterRestCachedItems>::increment(-count);
 }
 
 std::shared_ptr<CacheEntry> ItemEndpointResponseCache::create_table_entry(
-    const Uri &uri, const std::string &user_id, const std::string &data,
-    int64_t items) {
-  auto r = create_entry(make_table_key(uri, user_id), data, items);
+    const Uri &uri, const std::string &user_id, const bool bigints_as_strings,
+    const std::string &data, int64_t items) {
+  auto r = create_entry(make_table_key(uri, user_id, bigints_as_strings), data,
+                        items);
   if (r) {
     Counter<kEntityCounterRestCacheItemLoads>::increment();
     Counter<kEntityCounterRestCachedItems>::increment();
@@ -316,33 +341,41 @@ std::shared_ptr<CacheEntry> ItemEndpointResponseCache::create_routine_entry(
 }
 
 std::shared_ptr<CacheEntry> ItemEndpointResponseCache::lookup_table(
-    const Uri &uri, const std::string &user_id) {
-  auto r = lookup(make_table_key(uri, user_id));
+    const Uri &uri, const std::string &user_id, const bool bigints_as_strings) {
+  return lookup_counted(make_table_key(uri, user_id, bigints_as_strings));
+}
+
+std::shared_ptr<CacheEntry> ItemEndpointResponseCache::lookup_counted(
+    const std::string &key) {
+  auto r = lookup(key);
+  if (r && r->is_expired()) {
+    owner_->remove(r);
+    r.reset();
+  }
+  // restd: an entry that has expired is a miss (it counted as a hit)
   if (r) {
-    if (r->is_expired()) {
-      owner_->remove(r);
-      r.reset();
-    }
-    Counter<kEntityCounterRestCacheItemHits>::increment();
+    count_hit();
   } else {
     Counter<kEntityCounterRestCacheItemMisses>::increment();
   }
   return r;
 }
 
+std::shared_ptr<CacheEntry> ItemEndpointResponseCache::peek_table(
+    const Uri &uri, const std::string &user_id,
+    const bool bigints_as_strings) const {
+  auto r = lookup(make_table_key(uri, user_id, bigints_as_strings));
+  if (r && r->is_expired()) r.reset();
+  return r;
+}
+
+void ItemEndpointResponseCache::count_hit() {
+  Counter<kEntityCounterRestCacheItemHits>::increment();
+}
+
 std::shared_ptr<CacheEntry> ItemEndpointResponseCache::lookup_routine(
     const Uri &uri, std::string_view req_body) {
-  auto r = lookup(make_routine_key(uri, req_body));
-  if (r) {
-    if (r->is_expired()) {
-      owner_->remove(r);
-      r.reset();
-    }
-    Counter<kEntityCounterRestCacheItemHits>::increment();
-  } else {
-    Counter<kEntityCounterRestCacheItemMisses>::increment();
-  }
-  return r;
+  return lookup_counted(make_routine_key(uri, req_body));
 }
 
 void ItemEndpointResponseCache::remove_entry_nolock(

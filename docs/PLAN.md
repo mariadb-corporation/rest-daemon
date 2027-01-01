@@ -970,6 +970,184 @@ The other `failover_*` options apply as they are; `failover_sync_reads` and
 The SDKs' and the shell's `readOwnWrites` on MariaDB (their repositories); promoting
 a replica.
 
+## Milestone 8: HTTP/2 streams (done, 2026-12-31)
+
+Asked for by the user: a long-running request should occupy only its own
+stream of an HTTP/2 connection, not the connection.
+
+### What was there
+
+- libcno speaks HTTP/2, but the server never let a client choose it: no ALPN,
+  and the prior-knowledge preface was refused.
+- A request ran to its end on the I/O thread of its connection, inside
+  libcno's callback. Streams would have been served one after the other, and
+  a slow request held up every connection of that thread.
+
+### What was built (`wip/http2-multiplexing`)
+
+- **Choosing HTTP/2:** ALPN `h2` over TLS, the preface without TLS
+  (`ServerConnection::consume()` looks at the first bytes; libcno starts once
+  the version is known). `Upgrade: h2c` stays off, as libcno advises.
+- **Request threads:** `RequestThreadPool` runs the handlers
+  (`request_threads`, default twice the I/O threads, at least 8). Only the
+  I/O thread uses libcno: a response from another thread is queued and
+  written by a function posted to the I/O thread.
+- **Lifetime:** a request is shared between its connection and its handler's
+  thread, and reaches the connection through a `ConnectionLink` that the
+  connection leaves when it goes. A response for a connection or a stream
+  that is gone is dropped; a request whose stream ended before its handler
+  started isn't run.
+- **HTTP/1.1** keeps one request at a time: nothing is read while a request
+  is with its handler (libcno's stream limit is 1, it stops at a pipelined
+  request), and reading goes on after the response.
+- **Flow control:** what the client's window doesn't take of a response body
+  is kept with the stream and written on `on_flow_increase`.
+- **Limits:** `http2_max_concurrent_streams` (100) is announced, and it also
+  bounds the requests of a connection that are with their handlers: a client
+  that resets its streams at once gets 503 beyond it.
+- **A request refused on an HTTP/2 connection** (body too large, bad headers,
+  unknown method) loses its stream, not the connection. So does one whose
+  response can't be written (the stream is reset), and one whose handler
+  throws (500), with or without request threads.
+- **Memory:** the request bodies of one HTTP/2 connection together stay under
+  four times `max_request_body_size` (`kHttp2RequestBodyBudgetFactor`), 503
+  beyond it. Without it a connection could hold one full body per stream
+  before any handler or authentication ran.
+- **Shutdown:** `ServerConnection::stop()` sends GOAWAY, refuses the
+  requests that are not complete (REFUSED_STREAM) and closes when the last
+  stream is gone and its output is sent. The close must not cancel the
+  socket while the response is being sent: found live, the unit test's
+  socket did not cancel sends until then. The base connection's `stop()`
+  now waits for the output, for HTTP/1.1 too. `Server::stop()` closes what
+  is still open after 30 seconds (a client that never reads).
+- **Response memory:** what is written and not sent plus what waits for the
+  client's window stays under four times `max_response_body_size` per
+  HTTP/2 connection (`kHttp2ResponseBodyBudgetFactor`); a response that
+  would go over it becomes 503, and no new request is run for a client
+  that is over it already.
+- **Requests that can't take long** run on the I/O thread: a handler says
+  so per request (`RequestHandler::handle_if_quick()`), and the router's
+  `route_or_defer()` handles the request or returns what a request thread
+  runs. Quick are a static file up to 256 KiB and an unknown path, both
+  only without a realm (a password hash is computed). The 6-byte static
+  file is back at 52,000 requests a second, as with `request_threads=0`.
+  No REST handler is quick; `HandlerString` and `HandlerRedirection`
+  without authentication could be.
+- **The host of a request** stays the header `:authority` for both versions,
+  as libcno hands it on and as the request router and OAuth2 read it.
+- **libcno, changed:** a WINDOW_UPDATE or RST_STREAM for a stream that has
+  ended is ignored, as RFC 9113 5.1 says; libcno closed the connection with a
+  protocol error unless the stream was one of the last ten it had reset.
+  And `read4()` shifts unsigned values: a frame whose first length byte is
+  128 or more was undefined behaviour (found by the fuzzers within a minute
+  of their first HTTP/2 seeds). HPACK's multi-byte integer is read as
+  `size_t`: as `unsigned long` its shift was undefined on Windows.
+
+### Measured (macOS, the Docker Galera cluster of `tests/galera`)
+
+- One HTTP/2 connection over TLS, a function that sleeps 3 s and five reads:
+  the reads were answered after 6 ms, the function after 3.0 s. With
+  `request_threads=0` the reads waited 3.0 s too.
+- Twenty parallel downloads of 3 MB on one connection: all complete.
+- A static file of 6 bytes over HTTP/1.1 keep-alive, 16 clients: 39,000
+  requests a second with the request threads, 53,000 with
+  `request_threads=0`. The hand-over to another thread costs about a quarter
+  of the peak for requests that do nothing; a request that asks the database
+  takes a millisecond or more.
+
+### Not done
+
+- `Upgrade: h2c`, server push, priorities, trailers of a response.
+- The TLS requirements of RFC 9113 9.2 (TLS 1.2 cipher block list) are not
+  checked for an HTTP/2 connection.
+- A handler that runs can't be stopped when its client goes; its response is
+  dropped.
+- A lingering close: the server closes a stopped connection when its output
+  is sent, without waiting for the client to close. What the client sends
+  in that moment (a WINDOW_UPDATE) can make the TCP stack reset the
+  connection before the client has read the end of its response. Not seen
+  in the live runs (2 MB responses over loopback).
+- The 30 seconds the server gives its connections at a stop
+  (`kStopGracePeriod`) are not an option. An HTTP/1.1 request that is with
+  its handler is still waited for after them, as before.
+- Linux and Windows builds were only run by CI.
+
+## Milestone 9: the response cache as the normal path for reads (started 2027-01-01)
+
+Goal: a read that needs no fresh data is answered from the endpoint
+response cache, on the I/O thread, at the speed restd had before the request
+threads; a client still sees its own writes.
+
+### What was there
+
+- The cache is per endpoint and opt-in (`result.cacheTimeToLive`); entries
+  end by time only. Writes clear nothing.
+- A cache hit goes to a request thread like every REST request: 40,000
+  requests a second against 52,000 with `request_threads=0` (debug build,
+  macOS, 16 keep-alive clients). A read with one query: 9,700 against 10,100.
+- A hit takes a database connection from the pool before it looks in the
+  cache.
+- The key is the path and query (and the owner, with row ownership), not the
+  `Accept` variant that decides whether big integers are strings.
+- The cache holds 1 MB in all by default.
+
+### Decisions (with the user, 2027-01-01)
+
+- **One rule for staleness:** a cached answer is at most the endpoint's
+  time-to-live old, on every daemon. No invalidation between daemons: they
+  share no channel but the database, which cannot notify; polling gives what
+  a short time-to-live gives.
+- **No invalidation by table or endpoint either:** what a nested view reads
+  is known, what SQL views, procedures and functions read and write is not;
+  and a daemon that reads from a replica would fill the entry again with the
+  old row.
+- **A writer sees its own writes through its session:** after a write through
+  a daemon, the reads of that REST session skip the cache for one
+  time-to-live; the
+  fresh answer replaces the entry. Relies on the sticky load balancing OAuth2 needs anyway, and fails
+  soft on another daemon.
+  - The reads wait on their server for the write's GTID, as one with
+    `$asof` does, and run where the writes go only if the server doesn't get
+    there within `sqlQuery.wait`: the primary takes no reads for this.
+    Unlike `$asof` the wait never fails a request, and a `$asof` of the
+    client goes first. (A
+    first version sent them to the write connection; the user, 2027-01-01:
+    that loads the primary.) Without a GTID (no binary log, a write under
+    way) the read skips the cache and waits for nothing. With
+    `failover_sync_reads` (Galera) no read waits for a GTID: each waits for
+    the cluster anyway.
+- **A daemon always has its write connection** (`read_write_destinations` is
+  required), so every daemon can take the write and remember it.
+- **The time-to-live does not follow the replication lag:** caching less when
+  a replica is behind loads it more, caching more makes old data older.
+- **The default comes from the tooling:** the extension and the shell plugin
+  write a short `cacheTimeToLive` (1 to 2 s) into new table and view
+  endpoints; never for procedures, functions and scripts, whose cached call
+  is not executed. Existing services keep their behaviour.
+- The SDKs' `readOwnWrites` stays the guarantee across daemons.
+
+### Steps
+
+1. **The cache is safe and big enough:** the `Accept` variant is part of
+   the key; the default size goes up; an answer written for a key that exists
+   replaces the entry.
+2. **Cache hits on the I/O thread:** `RestRequestHandler::handle_if_quick()`
+   answers a GET of an endpoint with a cache and without authentication when
+   the entry is there, and leaves everything else to the request threads. The
+   lookup comes before the database connection is taken. Endpoints with
+   authentication follow when the check of a session is known not to reach
+   the database (a stale user is reloaded there today).
+3. **The writer's session skips the cache** (above). Sessions only: a public
+   endpoint has none, and the peer address stands for many users behind a
+   load balancer. A POST, PUT or DELETE of a data endpoint counts as a write,
+   whatever it calls (a sign-in does not);
+   a GET of a procedure or function does not. Only endpoints with a cache are
+   concerned: a read of an endpoint without one goes to a replica as before
+   and waits for nothing.
+4. **Tooling** (other repositories): the default time-to-live for new table
+   and view endpoints, and the rule in the endpoint dialog and the SDK
+   documentation.
+
 ## Open point: ids and names shared with the shell and plugins (review later)
 
 Collected in M3.5 (2026-10-13) from the shell's and plugins' `main`; each needs a decision or
@@ -1257,3 +1435,6 @@ mrsd/
   client-facing proxy code isn't ported.
 - 2026-12-30: finding the cluster's nodes automatically is the last phase of Milestone 6
   (M6.5), opt-in (user). Failover for asynchronous replicas stays out.
+- 2026-12-31: HTTP/2 on by default (`http2=1`): only a client that asks for it gets
+  it. Requests run on request threads by default (`request_threads`), HTTP/1.1
+  included, so that no request holds up an I/O thread; `0` gives the old behaviour.

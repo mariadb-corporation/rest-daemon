@@ -80,7 +80,9 @@ int on_stream_end(void *cb_data, uint32_t id, uint32_t /*code*/,
   return guarded([&] { return get_cno(cb_data)->on_cno_stream_end(id); });
 }
 
-int on_flow_increase(void * /*cb_data*/, uint32_t /*id*/) { return 0; }
+int on_flow_increase(void *cb_data, uint32_t id) {
+  return guarded([&] { return get_cno(cb_data)->on_cno_flow_increase(id); });
+}
 
 int on_message_head(void *cb_data, uint32_t id,
                     const struct cno_message_t *msg) {

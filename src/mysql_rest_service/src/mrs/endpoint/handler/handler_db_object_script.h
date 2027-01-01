@@ -1,6 +1,6 @@
 /*
  Copyright (c) 2024, 2026, Oracle and/or its affiliates.
- Copyright (c) 2026, MariaDB plc.
+ Copyright (c) 2026, 2027, MariaDB plc.
 
  This program is free software; you can redistribute it and/or modify
  it under the terms of the GNU General Public License, version 2.0,
@@ -44,6 +44,9 @@ class HandlerDbObjectScript : public HandlerDbObjectTable {
 
   // what the routine runs commits statement by statement
   bool writes_in_one_transaction() const override { return false; }
+  // restd: the table handler's lookup has another key than a routine's
+  // cache, and handle_get() here does not answer with what it finds
+  bool find_cached_get(rest::RequestContext *) override { return false; }
   HttpResult handle_get(rest::RequestContext *ctxt) override;
   HttpResult handle_delete(rest::RequestContext *ctxt) override;
   HttpResult handle_put(rest::RequestContext *ctxt) override;

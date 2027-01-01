@@ -1,5 +1,5 @@
 /* Copyright (c) 2023, 2026, Oracle and/or its affiliates.
-   Copyright (c) 2026, MariaDB plc.
+   Copyright (c) 2026, 2027, MariaDB plc.
 
    This program is free software; you can redistribute it and/or modify
    it under the terms of the GNU General Public License, version 2.0,
@@ -46,6 +46,13 @@ class QueryRetryOnRO : public mrs::interface::QueryRetry {
                  GtidManager *gtid_manager, FilterObjectGenerator &fog,
                  uint64_t wait_gtid_timeout, bool fixed_session = false);
 
+  // restd: the session wrote `gtid` a moment ago: the query waits on its
+  // server for it and moves to the server of the writes if it doesn't get
+  // there in time. Unlike a client's `$asof` this never fails the request,
+  // and a `$asof` of the client goes first. Nothing to wait for where
+  // every read waits for the cluster (failover_sync_reads).
+  void wait_for_own_write(const std::string &gtid);
+
   void before_query() override;
   mysqlrouter::MySQLSession *get_session() override;
   const FilterObjectGenerator &get_fog() override;
@@ -62,6 +69,7 @@ class QueryRetryOnRO : public mrs::interface::QueryRetry {
   collector::MysqlCacheManager *cache_;
   FilterObjectGenerator &fog_;
   bool filter_object_has_asof_{false};
+  bool own_write_{false};
   Gtid gtid_;
   uint64_t wait_gtid_timeout_;
   // restd: a session that is not the cache's, a signed-in user's own of

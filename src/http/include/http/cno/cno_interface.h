@@ -52,6 +52,11 @@ class HTTP_COMMON_EXPORT CnoInterface {
   virtual int on_cno_stream_end(const uint32_t id) = 0;
   virtual int on_cno_close() = 0;
   virtual int on_settings() = 0;
+  /**
+   * restd: the peer accepts more data on a stream of an HTTP/2 connection,
+   * or, with `id` 0, on all of them.
+   */
+  virtual int on_cno_flow_increase(const uint32_t /*id*/) { return 0; }
 };
 
 }  // namespace cno

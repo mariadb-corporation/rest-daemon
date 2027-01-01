@@ -116,6 +116,69 @@ TEST(ServerConnection, exception_in_handler_closes_the_connection) {
   EXPECT_TRUE(http::test::is_callback_exception(io_error)) << io_error;
 }
 
+// restd: the driver with the request handlers kept for later, as the fuzz
+// target http_streams_fuzz uses it: an HTTP/2 request is answered when the
+// held handler runs, between the steps of the connection.
+TEST(ServerConnection, driver_runs_held_handlers_of_http2_requests) {
+  using namespace std::string_literals;
+  // the preface, an empty SETTINGS frame, and HEADERS of stream 1:
+  // GET http://h/ with END_STREAM and END_HEADERS
+  const auto input =
+      "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"s +
+      "\x00\x00\x00\x04\x00\x00\x00\x00\x00"s +
+      "\x00\x00\x06\x01\x05\x00\x00\x00\x01\x82\x86\x84\x01\x01h"s;
+
+  OkHandler handler;
+  http::test::HeldExecutor held;
+  bool ran = false;
+  http::test::ConnectionRunOptions options;
+  options.executor = &held;
+  options.after_step = [&](http::test::FakeServerConnection &, size_t) {
+    if (held.tasks.empty()) return;
+    EXPECT_EQ(handler.calls, 0);
+    ran = held.run_one();
+  };
+  std::error_code io_error;
+  const auto reply = http::test::run_server_connection(
+      input, 512, &handler, 4096, &io_error, options);
+
+  EXPECT_EQ(handler.calls, 1);
+  EXPECT_TRUE(ran);
+  // the response's HEADERS frame of stream 1 (type 1; END_STREAM and
+  // END_HEADERS: the answer has no body)
+  EXPECT_NE(reply.find("\x01\x05\x00\x00\x00\x01"s), std::string::npos);
+  EXPECT_FALSE(http::test::is_callback_exception(io_error)) << io_error;
+}
+
+// restd: with when_idle the driver's client waits for its answers: the
+// handlers run when the connection has nothing else to do, and the client
+// closes after that. Without it the client closes after its last byte and
+// the run ends there, as the server deletes a connection that closed: the
+// handler is still held.
+TEST(ServerConnection, driver_client_waits_for_held_handlers) {
+  using namespace std::string_literals;
+  const auto input =
+      "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"s +
+      "\x00\x00\x00\x04\x00\x00\x00\x00\x00"s +
+      "\x00\x00\x06\x01\x05\x00\x00\x00\x01\x82\x86\x84\x01\x01h"s;
+  const auto k_response_head = "\x01\x05\x00\x00\x00\x01"s;
+
+  for (const bool client_waits : {true, false}) {
+    SCOPED_TRACE(client_waits ? "client waits" : "client closes");
+    OkHandler handler;
+    http::test::HeldExecutor held;
+    http::test::ConnectionRunOptions options;
+    options.executor = &held;
+    if (client_waits) options.when_idle = [&] { return held.run_one(); };
+    const auto reply = http::test::run_server_connection(
+        input, 512, &handler, 4096, nullptr, options);
+
+    EXPECT_EQ(handler.calls, client_waits ? 1 : 0);
+    EXPECT_EQ(held.tasks.size(), client_waits ? 0u : 1u);
+    EXPECT_EQ(reply.find(k_response_head) != std::string::npos, client_waits);
+  }
+}
+
 // restd: a request the server refuses itself (here for its URI) closes the
 // connection with an error of its own. It used to leave libcno's last error
 // as it was: an invalid Content-Length of an earlier connection on the thread
@@ -133,8 +196,8 @@ TEST(ServerConnection, refused_request_reports_its_own_error) {
     std::string reply;
     std::error_code io_error;
     ASSERT_NO_THROW(reply = http::test::run_server_connection(
-                        "GET /%zz HTTP/1.1\r\nHost: h\r\n\r\n", 512,
-                        &handler, 4096, &io_error));
+                        "GET /%zz HTTP/1.1\r\nHost: h\r\n\r\n", 512, &handler,
+                        4096, &io_error));
     EXPECT_EQ(status_line(reply), "HTTP/1.1 400 Bad Request") << reply;
     EXPECT_EQ(reply.find("HTTP/1.1", 1), std::string::npos) << reply;
     EXPECT_FALSE(http::test::is_callback_exception(io_error)) << io_error;

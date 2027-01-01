@@ -17,9 +17,9 @@
 
 // The bytes a client sends on an HTTP connection, handled by the HTTP
 // server's own connection class (http::server::ServerConnection) on a fake
-// socket (src/http/tests/server_connection_driver.h): libcno in HTTP/1 mode
-// (HTTP/2 is not reachable: the prior-knowledge preface is refused and
-// libcno's default refusal of `Upgrade: h2c` is never changed), the server's
+// socket (src/http/tests/server_connection_driver.h): libcno in HTTP/1 mode,
+// or in HTTP/2 mode for an input that starts with the HTTP/2 preface
+// (`Upgrade: h2c` stays refused), the server's
 // checks of the method, the body headers and the body size, the request
 // object with its URI, and the reply. The request handler reads the request
 // as a REST handler does and answers with a body, so the writing side runs
@@ -77,8 +77,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
   std::error_code io_error;
   (void)http::test::run_server_connection(input, read_size, &handler,
                                           kMaxRequestBody, &io_error);
-  MRSD_FUZZ_CHECK(!http::test::is_callback_exception(io_error),
-                  std::string("exception in a libcno callback: ") +
-                      cno_error()->text);
+  MRSD_FUZZ_CHECK(
+      !http::test::is_callback_exception(io_error),
+      std::string("exception in a libcno callback: ") + cno_error()->text);
   return 0;
 }

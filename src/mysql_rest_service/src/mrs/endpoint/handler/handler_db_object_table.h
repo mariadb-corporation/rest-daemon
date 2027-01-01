@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -81,6 +81,8 @@ class HandlerDbObjectTable : public mrs::rest::Handler {
 
   // one statement, or one transaction (transactional tables)
   bool writes_in_one_transaction() const override { return true; }
+  bool writes_data() const override { return true; }
+  bool find_cached_get(rest::RequestContext *ctxt) override;
   HttpResult handle_get(rest::RequestContext *ctxt) override;
   HttpResult handle_post(rest::RequestContext *ctxt,
                          const std::vector<uint8_t> &document) override;
@@ -101,6 +103,23 @@ class HandlerDbObjectTable : public mrs::rest::Handler {
       std::shared_ptr<database::entry::Object> object) const;
 
   uint64_t slow_query_timeout() const;
+
+  // restd: a routine's key has no owner either: with row ownership the
+  // user's id is an argument of the call
+  // restd: set when the request's session wrote within the time-to-live of
+  // this endpoint's cache (Session::note_write()): no answer from the
+  // cache. The value is the write's GTID, empty when it is not known.
+  // restd: the GTID of the write this request just made, kept for the
+  // session (RequestContext::written_gtid) when it has one; returned for the
+  // answer's metadata if the endpoint shows it (`metadata.gtid`).
+  std::string note_written_gtid(rest::RequestContext *ctxt,
+                                collector::CountedMySQLSession *session);
+  std::optional<std::string> own_write_of(
+      const rest::RequestContext *ctxt) const;
+
+  bool may_use_routine_cache() const {
+    return response_cache_ && !ownership_.user_ownership_enforced;
+  }
 
   mrs::GtidManager *gtid_manager_;
   collector::MysqlCacheManager *cache_;

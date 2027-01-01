@@ -1,6 +1,6 @@
 /*
  Copyright (c) 2024, 2026, Oracle and/or its affiliates.
- Copyright (c) 2026, MariaDB plc.
+ Copyright (c) 2026, 2027, MariaDB plc.
 
  This program is free software; you can redistribute it and/or modify
  it under the terms of the GNU General Public License, version 2.0,
@@ -259,7 +259,8 @@ HttpResult HandlerDbObjectScript::handle_script(
   std::string_view body{reinterpret_cast<const char *>(document.data()),
                         document.size()};
 
-  if (response_cache_) {
+  // restd: not for a session that wrote a moment ago (own_write_of())
+  if (response_cache_ && !own_write_of(ctxt)) {
     auto entry =
         response_cache_->lookup_routine(get_endpoint_url(endpoint_), body);
     if (entry) {

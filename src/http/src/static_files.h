@@ -38,9 +38,20 @@ class HttpStaticFolderHandler : public ::http::base::RequestHandler {
   explicit HttpStaticFolderHandler(std::string static_basedir,
                                    std::string require_realm);
 
-  void handle_request(http::base::Request &req) override;
+  void handle_request(http::base::Request &req) override { handle(req, false); }
+  // Quick: a small file and every answer without one. Not quick: a realm,
+  // which computes a password hash, and a file that takes long to read.
+  bool handle_if_quick(http::base::Request &req) override {
+    return handle(req, true);
+  }
 
  private:
+  /**
+   * @param only_if_quick  leave the request alone if it can take long
+   * @retval false the request was left alone
+   */
+  bool handle(http::base::Request &req, bool only_if_quick);
+
   std::string static_basedir_;
   std::string require_realm_;
 };

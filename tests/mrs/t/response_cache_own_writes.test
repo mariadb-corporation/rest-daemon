@@ -1,0 +1,121 @@
+# restd: a client sees its own writes whatever the response cache holds.
+#
+# After a write (POST, PUT, DELETE) through a REST session, the reads of that
+# session skip the cache of an endpoint for one time-to-live and run where
+# the writes go. Their answers replace the cached ones, so the others of
+# this daemon see the write from then on. Other sessions are served from the
+# cache until then, as before.
+--source include/have_router.inc
+--source ../include/mrs/is_mrs_schema_v5.inc
+
+--let $extra_mrs_router_id=10000000-0000-7000-8000-000000000001
+--source ../include/predefined_setup/configure_router_mrs_root.inc
+--source ../include/schema/basic_schema.sql
+
+create user mrsuser@'%' identified by 'S3kre7';
+grant all on *.* to mrsuser@'%';
+
+--echo
+--echo
+--echo ## I. A table with a response cache (60 s), behind a sign-in
+--echo #
+--echo # 1. Two sessions read a row: it is cached.
+--echo # 2. The first session changes the row.
+--echo # 3. The second session still gets the cached row.
+--echo # 4. The first session gets the row it wrote.
+--echo # 5. Its answer replaced the cached one: the second session gets it too.
+--echo #
+
+--source ../include/mrs/start_object_definition.inc
+
+--let $mrs_add_service_path="/svc"
+--let $mrs_add_host_name=""
+--source ../include/mrs/service/add.inc
+
+--let $mrs_add_schema=basic_schema
+--let $mrs_add_schema_path=/basic
+--let $mrs_add_schema_auth=TRUE
+--source ../include/mrs/db_schema/add.inc
+
+--let $mrs_add_db_object=table2
+--let $mrs_add_db_object_path=/t2
+--let $mrs_add_db_object_options='{"result": {"cacheTimeToLive":60}}'
+--source ../include/mrs/db_object/add.inc
+
+--let $mrs_add_auth_app=default authentication
+--let $mrs_add_auth_vendor=MariaDB Internal
+--let $mrs_add_auth_service=/svc
+--source ../include/mrs/auth_app/add.inc
+
+--source ../include/mrs/end_object_definition.inc
+
+exec $MRS_CLIENT_ARGS
+  --expected-status Unauthorized
+  --wait-until-status 60
+  --display none
+  --path /svc/basic/t2/2;
+
+exec $MRS_CLIENT_ARGS
+  -a BASIC
+  --path /svc/authentication/login
+  -u mrsuser -p S3kre7
+  --session-file $MYSQL_TMP_DIR/writer_session.dat;
+
+exec $MRS_CLIENT_ARGS
+  -a BASIC
+  --path /svc/authentication/login
+  -u mrsuser -p S3kre7
+  --session-file $MYSQL_TMP_DIR/reader_session.dat;
+
+--echo
+--echo #
+--echo # I.1
+exec $MRS_CLIENT_ARGS
+  --path /svc/basic/t2/2
+  --json-pointer /name
+  --session-file $MYSQL_TMP_DIR/writer_session.dat;
+
+exec $MRS_CLIENT_ARGS
+  --path /svc/basic/t2/2
+  --json-pointer /name
+  --session-file $MYSQL_TMP_DIR/reader_session.dat;
+
+--echo
+--echo #
+--echo # I.2
+exec $MRS_CLIENT_ARGS
+  -t PUT
+  --path /svc/basic/t2/2
+  --payload '{"id": 2, "name": "Updated second row", "comments": "New comment", "date": "2000-01-01 00:00:00.000000"}'
+  --json-pointer /name
+  --session-file $MYSQL_TMP_DIR/writer_session.dat;
+
+--echo
+--echo #
+--echo # I.3
+exec $MRS_CLIENT_ARGS
+  --path /svc/basic/t2/2
+  --json-pointer /name
+  --session-file $MYSQL_TMP_DIR/reader_session.dat;
+
+--echo
+--echo #
+--echo # I.4
+exec $MRS_CLIENT_ARGS
+  --path /svc/basic/t2/2
+  --json-pointer /name
+  --session-file $MYSQL_TMP_DIR/writer_session.dat;
+
+--echo
+--echo #
+--echo # I.5
+exec $MRS_CLIENT_ARGS
+  --path /svc/basic/t2/2
+  --json-pointer /name
+  --session-file $MYSQL_TMP_DIR/reader_session.dat;
+
+# Cleanup
+drop user mrsuser@'%';
+remove_file $MYSQL_TMP_DIR/writer_session.dat;
+remove_file $MYSQL_TMP_DIR/reader_session.dat;
+--source ../include/mrs/cleanup.inc

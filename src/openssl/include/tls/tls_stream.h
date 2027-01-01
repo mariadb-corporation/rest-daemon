@@ -30,6 +30,7 @@
 
 #include <errno.h>
 #include <memory>
+#include <string>
 #include <utility>
 
 #include "mysql/harness/net_ts/buffer.h"
@@ -208,6 +209,17 @@ class TlsStream : private TlsBase<LowerLayer> {
   auto close() { return lower_layer().close(); }
   auto release() { return lower_layer().release(); }
   auto native_handle() { return lower_layer().native_handle(); }
+
+  /**
+   * restd: the application protocol the handshake chose (ALPN), "h2" for
+   * example; empty if none was chosen, or before the handshake.
+   */
+  std::string negotiated_protocol() {
+    const unsigned char *data{nullptr};
+    unsigned int length{0};
+    SSL_get0_alpn_selected(Parent::ssl_.get(), &data, &length);
+    return {reinterpret_cast<const char *>(data), length};
+  }
 
 #ifdef MYSQL_ROUTER_ENABLE_OPENSSL_INTERNAL_ALERT_TESTS
   SSL *native_ssl_handle() { return Parent::ssl_.get(); }

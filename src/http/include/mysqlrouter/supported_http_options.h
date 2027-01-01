@@ -44,6 +44,9 @@ static constexpr std::array http_server_supported_options [[maybe_unused]]{
     "max_http_connections",
     "max_request_body_size",
     "max_response_body_size",
+    "http2",
+    "http2_max_concurrent_streams",
+    "request_threads",
 };
 
 static constexpr std::array http_auth_realm_suported_options [[maybe_unused]]{

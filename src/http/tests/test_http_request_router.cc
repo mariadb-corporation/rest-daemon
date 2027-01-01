@@ -185,6 +185,60 @@ TEST_F(HttpRequestRouterTest, route_default) {
   EXPECT_TRUE(default_is_matched_);
 }
 
+// restd: a handler says per request whether it is quick.
+class QuickRequestHandler : public http::base::RequestHandler {
+ public:
+  explicit QuickRequestHandler(int *quick, int *full)
+      : quick_{quick}, full_{full} {}
+  void handle_request(http::base::Request &) override { ++*full_; }
+  bool handle_if_quick(http::base::Request &req) override {
+    if (req.get_uri().get_path() != "/quick/now") return false;
+    ++*quick_;
+    return true;
+  }
+
+ private:
+  int *quick_;
+  int *full_;
+};
+
+TEST_F(HttpRequestRouterTest, a_quick_request_is_handled_and_not_deferred) {
+  int quick = 0;
+  int full = 0;
+  rtr_.register_regex_handler(
+      "", "^/quick/", std::make_unique<QuickRequestHandler>(&quick, &full));
+
+  http::server::ServerRequest now{
+      nullptr, 0, http::base::method::Get, "/quick/now", {}};
+  EXPECT_FALSE(rtr_.route_or_defer(now));
+  EXPECT_EQ(quick, 1);
+  EXPECT_EQ(full, 0);
+
+  http::server::ServerRequest later{
+      nullptr, 0, http::base::method::Get, "/quick/later", {}};
+  const auto deferred = rtr_.route_or_defer(later);
+  ASSERT_TRUE(deferred);
+  EXPECT_EQ(quick, 1);
+  EXPECT_EQ(full, 0);
+  deferred(later);
+  EXPECT_EQ(full, 1);
+
+  // route() does all of it
+  rtr_.route(later);
+  EXPECT_EQ(full, 2);
+}
+
+TEST_F(HttpRequestRouterTest, a_handler_is_deferred_unless_it_says_quick) {
+  http::server::ServerRequest req{
+      nullptr, 0, http::base::method::Get, "/exact", {}};
+
+  const auto deferred = rtr_.route_or_defer(req);
+  ASSERT_TRUE(deferred);
+  EXPECT_FALSE(exact_is_matched_);
+  deferred(req);
+  EXPECT_TRUE(exact_is_matched_);
+}
+
 class HttpRequestRouterDirectMatchTest : public ::testing::Test {
  public:
   using UriPathMatcher = ::http::base::UriPathMatcher;

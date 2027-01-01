@@ -99,6 +99,9 @@ class HttpServerPluginConfig : public mysql_harness::BasePluginConfig {
   uint64_t max_http_connections_;
   uint64_t max_request_body_size_;
   uint64_t max_response_body_size_;
+  bool http2_;
+  uint32_t http2_max_concurrent_streams_;
+  uint32_t request_threads_;
 
   explicit HttpServerPluginConfig(const mysql_harness::ConfigSection *section)
       : mysql_harness::BasePluginConfig(section) {
@@ -123,6 +126,26 @@ class HttpServerPluginConfig : public mysql_harness::BasePluginConfig {
     GET_OPTION_CHECKED(
         max_response_body_size_, section, "max_response_body_size",
         (IntOption<uint64_t>{0, http::server::kMaxBodySizeUpperBound}));
+    GET_OPTION_CHECKED(http2_, section, "http2", IntOption<bool>{});
+    GET_OPTION_CHECKED(
+        http2_max_concurrent_streams_, section, "http2_max_concurrent_streams",
+        (IntOption<uint32_t>{
+            1, http::server::kHttp2MaxConcurrentStreamsUpperBound}));
+    GET_OPTION_CHECKED(
+        request_threads_, section, "request_threads",
+        (IntOption<uint32_t>{0, http::server::kRequestThreadsUpperBound}));
+  }
+
+  /**
+   * restd: twice the I/O threads, and at least 8: a request handler mostly
+   * waits for the database. Never more than the option takes: with over 512
+   * I/O threads the default would otherwise be refused at startup.
+   */
+  static uint32_t default_request_threads() {
+    const auto io_threads = IoComponent::get_instance().io_threads().size();
+    return static_cast<uint32_t>(
+        std::min<size_t>(http::server::kRequestThreadsUpperBound,
+                         std::max<size_t>(8, 2 * io_threads)));
   }
 
   std::string get_default_ciphers() const {
@@ -140,6 +163,10 @@ class HttpServerPluginConfig : public mysql_harness::BasePluginConfig {
          std::to_string(http::server::kDefaultMaxResponseBodySize)},
         {"port", std::to_string(kDefaultHttpPort)},
         {"ssl", std::to_string(kDefaultSsl)},
+        {"http2", "1"},
+        {"http2_max_concurrent_streams",
+         std::to_string(http::server::kDefaultHttp2MaxConcurrentStreams)},
+        {"request_threads", std::to_string(default_request_threads())},
         {"ssl_cipher", get_default_ciphers()},
     };
 
@@ -281,7 +308,11 @@ static void init(mysql_harness::PluginFuncEnv *env) {
       // There is possibility to put multiple http_servers to the map,
       // anyway in the current version the "init" function limits it to just
       // one.
-      http_servers.emplace(section->name, HttpServerFactory::create(config));
+      auto new_srv = HttpServerFactory::create(config);
+      new_srv->configure_requests(config.http2_,
+                                  config.http2_max_concurrent_streams_,
+                                  config.request_threads_);
+      http_servers.emplace(section->name, std::move(new_srv));
 
       log_info(
           "listening on %s%s", (config.with_ssl_ ? "https://" : "http://"),

@@ -53,11 +53,17 @@ void disconnect(Connection &c) {
   auto &socket = c->get_socket();
   auto &io_ctx = socket.get_executor().context();
 
-  // queue the cancel in the connections io-ctx to make it thread-safe.
-  net::dispatch(io_ctx, [c]() { c->get_socket().cancel(); });
+  // queue the stop in the connections io-ctx to make it thread-safe.
+  //
+  // restd: stop(), not only a cancel of the socket: a connection that waits
+  // for a request handler has nothing to cancel, and would go on reading
+  // after the response.
+  net::dispatch(io_ctx, [c]() { c->stop(); });
 }
 
 constexpr auto kRejectLogGracePeriod = std::chrono::seconds(5);
+// how long Server::stop() lets the connections finish what they do
+constexpr auto kStopGracePeriod = std::chrono::seconds(30);
 constexpr char kMaxHttpConnectionsRejectionMessage[]{
     "rejected connection due to max_http_connections limit"};
 constexpr char kMaxRequestBodySizeRejectionMessage[]{
@@ -106,7 +112,42 @@ Server::Server(TlsServerContext *tls_context, IoThreads *threads,
       has_max_response_body_size_override_{false},
       max_http_connections_override_{0},
       max_request_body_size_override_{0},
-      max_response_body_size_override_{0} {}
+      max_response_body_size_override_{0} {
+  // restd: a TLS client that offers HTTP/2 gets it, if it is enabled; that is
+  // looked up at each handshake, so that set_http2() may come later.
+  if (tls_context_ && tls_context_->get()) {
+    SSL_CTX_set_alpn_select_cb(tls_context_->get(), &Server::select_alpn, this);
+  }
+}
+
+int Server::select_alpn(SSL *, const unsigned char **out, unsigned char *outlen,
+                        const unsigned char *in, unsigned int inlen,
+                        void *arg) {
+  // ours, the one we like best first; each name after a byte with its length
+  static const unsigned char k_protocols[] = "\x02h2\x08http/1.1";
+  static constexpr unsigned int k_h2_size = 3;
+  const auto *server = static_cast<const Server *>(arg);
+  const unsigned int skip = server->http2_enabled_ ? 0 : k_h2_size;
+
+  // On no match `out` points at one of the client's: not to be used.
+  if (SSL_select_next_proto(const_cast<unsigned char **>(out), outlen,
+                            k_protocols + skip, sizeof(k_protocols) - 1 - skip,
+                            in, inlen) != OPENSSL_NPN_NEGOTIATED) {
+    // None of ours: go on without one, as before; the client then speaks
+    // HTTP/1.1 or gives up.
+    return SSL_TLSEXT_ERR_NOACK;
+  }
+  return SSL_TLSEXT_ERR_OK;
+}
+
+void Server::set_http2(bool enabled, uint32_t max_concurrent_streams) {
+  http2_enabled_ = enabled;
+  http2_max_concurrent_streams_ = max_concurrent_streams;
+}
+
+void Server::set_request_executor(RequestExecutor *executor) {
+  request_executor_ = executor;
+}
 
 void Server::set_max_http_connections(std::optional<uint64_t> value) {
   set_limit_override(has_max_http_connections_override_,
@@ -400,7 +441,24 @@ void Server::stop() {
 
   disconnect_all();
 
-  sync_state_.wait(State::kStopped);
+  // The connections close when their requests are answered. That is not
+  // waited for without end: a client may never read its answer.
+  if (!sync_state_.wait_for(kStopGracePeriod, State::kStopped)) {
+    log_warning(
+        "HTTP connections were still open %d seconds after the stop and are "
+        "closed now",
+        static_cast<int>(kStopGracePeriod.count()));
+    {
+      const auto close_now = [](auto &c) {
+        auto &io_ctx = c->get_socket().get_executor().context();
+        net::dispatch(io_ctx, [c]() { c->close_now(); });
+      };
+      std::lock_guard<std::mutex> lock(mutex_connection_);
+      for (auto &c : connections_ssl_) close_now(c);
+      for (auto &c : connections_) close_now(c);
+    }
+    sync_state_.wait(State::kStopped);
+  }
 }
 
 size_t Server::disconnect_all() {

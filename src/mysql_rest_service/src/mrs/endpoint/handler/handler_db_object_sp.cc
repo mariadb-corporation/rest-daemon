@@ -1,6 +1,6 @@
 /*
  Copyright (c) 2021, 2026, Oracle and/or its affiliates.
- Copyright (c) 2026, MariaDB plc.
+ Copyright (c) 2026, 2027, MariaDB plc.
 
  This program is free software; you can redistribute it and/or modify
  it under the terms of the GNU General Public License, version 2.0,
@@ -102,7 +102,10 @@ HttpResult HandlerDbObjectSP::call(rest::RequestContext *ctxt,
 
   database::QueryRestSP db;
   try {
-    auto *gtid_manager = get_options().metadata.gtid ? gtid_manager_ : nullptr;
+    // restd: also for the session, whose reads wait for what it wrote
+    db.gtid_in_metadata = get_options().metadata.gtid;
+    auto *gtid_manager =
+        db.gtid_in_metadata || ctxt->session ? gtid_manager_ : nullptr;
 
     slow_monitor_->execute(
         [&]() {
@@ -115,8 +118,11 @@ HttpResult HandlerDbObjectSP::call(rest::RequestContext *ctxt,
         },
         session.get(), get_options().query.timeout);
   } catch (const mysqlrouter::MySQLSession::Error &e) {
+    // restd: what the procedure committed before it failed is written
+    ctxt->written_gtid = std::move(db.written_gtid);
     return handler_mysqlerror(e, db.get_sql_state());
   }
+  ctxt->written_gtid = std::move(db.written_gtid);
 
   return {HttpStatusCode::Ok, std::move(db.response),
           HttpResult::Type::typeJson};
@@ -218,7 +224,7 @@ HttpResult HandlerDbObjectSP::handle_get(rest::RequestContext *ctxt) {
   const auto &query_kv = requests_uri.get_query_elements();
 
   // cache likely dynamically rendered content
-  if (response_cache_) {
+  if (may_use_routine_cache() && !own_write_of(ctxt)) {
     auto entry =
         response_cache_->lookup_routine(ctxt->request->get_uri(), {});
     if (entry) {
@@ -228,7 +234,7 @@ HttpResult HandlerDbObjectSP::handle_get(rest::RequestContext *ctxt) {
 
   auto res = call(ctxt, query_kv);
 
-  if (response_cache_ && res.status == HttpStatusCode::Ok) {
+  if (may_use_routine_cache() && res.status == HttpStatusCode::Ok) {
     auto entry = response_cache_->create_routine_entry(
         ctxt->request->get_uri(), {}, res.response);
   }

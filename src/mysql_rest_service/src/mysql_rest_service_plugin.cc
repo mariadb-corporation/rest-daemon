@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -363,7 +363,8 @@ class MrsModule {
   AuthorizeManager authentication{
       endpoint_configuration, &mysql_connection_cache,
       configuration.jwt_secret_, &query_factory, auth_handler_factory};
-  mrs::ResponseCache response_cache{"responseCache"};
+  mrs::ResponseCache response_cache{"responseCache",
+                                    mrs::k_default_response_cache_size};
   mrs::ResponseCache file_cache{"fileCache"};
   mrs::database::SlowQueryMonitor slow_monitor{configuration,
                                                &mysql_connection_cache};

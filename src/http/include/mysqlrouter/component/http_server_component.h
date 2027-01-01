@@ -62,6 +62,11 @@ class HTTP_SERVER_LIB_EXPORT HttpServerComponent {
 
   virtual bool is_ssl_configured() = 0;
 
+  /**
+   * restd: how many threads run the request handlers; 0: the I/O threads do.
+   */
+  virtual size_t request_threads() { return 0; }
+
   // Runtime overrides are intentionally not constrained by mysqlrouter.conf
   // option bounds. `std::nullopt` clears an override; otherwise the full
   // uint64_t range is accepted and callers that expose user/config input must

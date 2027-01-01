@@ -177,6 +177,12 @@ add_googletest_file(test_server_connection.cc
   LIB_DEPENDS http_server_lib test-helpers harness-library
   )
 
+# restd: HTTP/2 streams, and request handlers away from the I/O thread
+add_googletest_file(test_server_http2.cc
+  MODULE http
+  LIB_DEPENDS http_server_lib test-helpers harness-library
+  )
+
 IF(WITH_FUZZERS)
   ## http_auth_backend
   MYSQL_ADD_EXECUTABLE(routertest_fuzz_http_auth_backend

@@ -1,6 +1,6 @@
 /*
  Copyright (c) 2021, 2026, Oracle and/or its affiliates.
- Copyright (c) 2026, MariaDB plc.
+ Copyright (c) 2026, 2027, MariaDB plc.
 
  This program is free software; you can redistribute it and/or modify
  it under the terms of the GNU General Public License, version 2.0,
@@ -40,6 +40,7 @@
 #include "collector/mysql_fixed_pool_manager.h"
 #include "mrs/database/entry/auth_user.h"
 #include "mrs/database/entry/universal_id.h"
+#include "mrs/database/helper/gtid.h"
 
 namespace mrs {
 
@@ -143,6 +144,41 @@ class SessionManager {
       user = std::move(new_user);
     }
 
+    // restd: a request of this session writes (POST, PUT, DELETE). For one
+    // time-to-live of an endpoint's response cache the session's reads of
+    // that endpoint skip the cache and wait on their server for the write,
+    // so that a client sees its own writes whatever the cache and the
+    // replicas hold. Called before the write, and again with the write's
+    // GTID when the handler learned one.
+    void note_write(const std::string &gtid = {}) {
+      std::lock_guard<std::mutex> lck{write_mutex_};
+      last_write_ = system_clock::now().time_since_epoch().count();
+      if (gtid.empty()) return;
+      // Not back to an older GTID of the same domain: two writes of the
+      // session may end in the other order, and a function that wrote
+      // nothing reports its connection's last one (@@last_gtid).
+      const database::Gtid noted{gtid}, known{last_write_gtid_};
+      if (noted.valid() && known.valid() &&
+          noted.get_uid() == known.get_uid() &&
+          noted.sequence() <= known.sequence())
+        return;
+      last_write_gtid_ = gtid;
+    }
+
+    // The GTID of the session's last write, if it wrote within `window`;
+    // empty when the write's GTID is not known (no binary log, a write that
+    // is under way, a procedure whose GTID nobody asked for).
+    std::optional<std::string> own_write_within(
+        system_clock::duration window) const {
+      // without the lock for a session that did not write: most reads
+      const system_clock::time_point last{
+          system_clock::duration{last_write_.load()}};
+      if (last + window <= system_clock::now()) return std::nullopt;
+
+      std::lock_guard<std::mutex> lck{write_mutex_};
+      return last_write_gtid_;
+    }
+
     SessionManager *owner{nullptr};
     bool generate_token{false};
     // restd: atomic, as AuthorizeManager::update_users_cache() reads it from
@@ -176,6 +212,10 @@ class SessionManager {
    private:
     friend class SessionManager;
     std::unique_ptr<SessionData> data_;
+    mutable std::mutex write_mutex_;
+    // since the clock's epoch; 0: the session did not write
+    std::atomic<system_clock::rep> last_write_{0};
+    std::string last_write_gtid_;
     SessionId id_;
     system_clock::time_point access_time_;
     system_clock::time_point create_time_;

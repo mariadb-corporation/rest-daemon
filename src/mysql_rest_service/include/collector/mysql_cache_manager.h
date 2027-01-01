@@ -160,6 +160,13 @@ class MysqlCacheManager {
 
   virtual ~MysqlCacheManager() = default;
 
+  /// restd: every read waits until its node has applied what the cluster
+  /// committed before it (failover_sync_reads): no read needs to wait for a
+  /// GTID of its own.
+  bool reads_in_sync() const {
+    return callbacks_userdata_ro_.get_connection_configuration().sync_reads_;
+  }
+
   virtual CachedObject get_empty(collector::MySQLConnection type, bool wait) {
     switch (type) {
       case collector::kMySQLConnectionMetadataRO:

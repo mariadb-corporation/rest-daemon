@@ -39,6 +39,16 @@ class HTTP_COMMON_EXPORT RequestHandler {
  public:
   virtual void handle_request(http::base::Request &req) = 0;
 
+  /**
+   * restd: handle the request if that can't take long: no waiting for a
+   * database or another server, no long computation. The caller is a thread
+   * that does the I/O of many connections.
+   *
+   * @retval false nothing was done: the request is for handle_request(), on
+   *               a thread that may wait
+   */
+  virtual bool handle_if_quick(http::base::Request &) { return false; }
+
   RequestHandler() = default;
   explicit RequestHandler(const RequestHandler &) = delete;
   RequestHandler &operator=(const RequestHandler &) = delete;

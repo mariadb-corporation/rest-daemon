@@ -390,6 +390,47 @@ Start it with `mariadb-restd -c <config file>`. Without `-c`, it reads
 `mariadb-restd.conf` from its configuration folder (`mariadb-restd --help` lists
 the locations). It logs to `mariadb-restd.log` in `logging_folder`.
 
+### The `[http_server]` section: HTTP/2 and request threads
+
+restd speaks HTTP/1.1 and HTTP/2. A client chooses HTTP/2 in the TLS
+handshake (ALPN `h2`, what browsers and `curl` do by themselves) or, without
+TLS, by starting with the HTTP/2 preface (`curl --http2-prior-knowledge`).
+`Upgrade: h2c` is not supported; such a request is served as HTTP/1.1.
+
+An HTTP/2 connection carries many requests at once, each on a stream of its
+own. A request that takes long holds up only its stream: the others on the
+connection are answered as they finish, in any order. An HTTP/1.1 connection
+still handles one request at a time.
+
+The requests are handled by request threads, not by the threads that read and
+write the connections. A request that can't take long (a file of
+`static_folder` up to 256 KiB, an unknown path; neither with `require_realm`,
+which computes a password hash) is answered by the I/O thread itself. With `request_threads=0` the I/O threads handle all requests,
+as before: a request that takes long then holds up every connection of its
+I/O thread.
+
+| Option | |
+|---|---|
+| `http2` | `1` (default) or `0`: whether clients may use HTTP/2 |
+| `http2_max_concurrent_streams` | requests a client may have open on one HTTP/2 connection (default 100, 1 to 1000); a client that has that many requests being handled gets `503` for the next |
+| `request_threads` | threads that handle the requests (default: twice the I/O threads, at least 8; at most 1024); `0`: the I/O threads handle them |
+
+At most `request_threads` requests are handled at a time; more wait their
+turn. Each needs a database connection, and restd keeps that many (plus
+three) open per kind by default.
+
+The request bodies of one HTTP/2 connection share a limit of four times
+`max_request_body_size`: a request whose body would go over it while others
+are still being received or handled gets `503` and can be sent again.
+The response bodies a client has not read yet share a limit of four times
+`max_response_body_size` in the same way.
+
+When restd is stopped, a request that is being handled still gets its
+response. An HTTP/2 client is told that no new request is taken (`GOAWAY`);
+a request it has not sent completely is refused (`REFUSED_STREAM`), so the
+client knows that it was not carried out. Connections that are still open
+30 seconds after the stop are closed.
+
 ### The `[mariadb_rest_service]` section
 
 | Option | |
@@ -638,7 +679,8 @@ keyring tool, the REST client) wrote a sanitizer report, and shows the report.
 
 **Fuzzing**: `-DWITH_FUZZERS=ON` with LLVM's clang (on macOS Homebrew's
 `llvm`; Xcode's clang has no libFuzzer) builds the targets of `fuzz/` (raw HTTP
-requests into the server connection, URIs, the authentication parsers, the
+requests into the server connection, HTTP/2 streams whose handlers answer
+late, URIs, the authentication parsers, the
 `?q=` filter, a JSON body as the insert and update SQL it becomes, the small
 helpers that see request data) and upstream's three HTTP targets. Each is a ctest test that runs
 for `MRSD_FUZZ_SECONDS`, seeded from `fuzz/corpus/<target>`:

@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -321,7 +321,12 @@ HandlerDbObjectTable::HandlerDbObjectTable(
   service_entry_ = ep_service->get();
   ownership_ = get_user_ownership(entry_->name, entry_->object_description);
 
-  if (get_options().result.cache_ttl_ms > 0 && response_cache) {
+  // restd: the cache's key has the owner of the rows and no more. Answers
+  // that depend on the user's groups, or on the database account of the
+  // user, are not cached: one user would get another's.
+  if (get_options().result.cache_ttl_ms > 0 && response_cache &&
+      entry_->row_group_security.empty() &&
+      !get_options().query.passthrough_db_user) {
     response_cache_ = std::make_shared<ItemEndpointResponseCache>(
         response_cache, get_options().result.cache_ttl_ms);
   }
@@ -338,8 +343,56 @@ uint64_t HandlerDbObjectTable::slow_query_timeout() const {
                               : mrs::database::k_default_sql_query_timeout_ms);
 }
 
+std::optional<std::string> HandlerDbObjectTable::own_write_of(
+    const rest::RequestContext *ctxt) const {
+  if (!response_cache_ || !ctxt->session) return std::nullopt;
+  return ctxt->session->own_write_within(response_cache_->ttl());
+}
+
+std::string HandlerDbObjectTable::note_written_gtid(
+    rest::RequestContext *ctxt, collector::CountedMySQLSession *session) {
+  const bool shown = get_options().metadata.gtid;
+  if (!shown && !ctxt->session) return {};
+
+  ctxt->written_gtid =
+      mrs::monitored::get_session_tracked_gtids_for_metadata_response(
+          session, gtid_manager_);
+  return shown ? ctxt->written_gtid : std::string{};
+}
+
+bool HandlerDbObjectTable::find_cached_get(rest::RequestContext *ctxt) {
+  if (!response_cache_ || own_write_of(ctxt)) return false;
+  // without a user there is an error to report, not an answer
+  if (ownership_.user_ownership_enforced && !ctxt->user.has_user_id)
+    return false;
+  try {
+    // the key as handle_get() makes it
+    const bool bigints_as_strings =
+        validate_content_type_encoding(&ctxt->accepts) ==
+        MediaType::typeXieee754ClientJson;
+    const auto row_ownership =
+        row_ownership_info(ctxt, entry_->object_description);
+    ctxt->cached_response = response_cache_->peek_table(
+        ctxt->request->get_uri(),
+        row_ownership.enabled() ? row_ownership.owner_user_id() : "",
+        bigints_as_strings);
+  } catch (...) {
+    // handle_get() reports it (http::Error is no std::exception)
+    ctxt->cached_response.reset();
+    return false;
+  }
+  return ctxt->cached_response != nullptr;
+}
+
 HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
-  auto session = get_session(ctxt);
+  // restd: what find_cached_get() found, after the checks that come before
+  // the cache below
+  if (const auto entry = std::move(ctxt->cached_response)) {
+    response_cache_->count_hit();
+    Counter<kEntityCounterRestReturnedItems>::increment(entry->items);
+    return {std::string{entry->data}};
+  }
+
   auto object = entry_->object_description;
   database::dv::ObjectFieldFilter field_filter;
   std::optional<std::string> target_field;
@@ -354,15 +407,24 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
       accepted_content_type == MediaType::typeXieee754ClientJson;
   const auto row_ownership = row_ownership_info(ctxt, object);
 
-  if (response_cache_) {
-    auto entry = response_cache_->lookup_table(
-        ctxt->request->get_uri(),
-        row_ownership.enabled() ? row_ownership.owner_user_id() : "");
+  const std::string cache_owner =
+      row_ownership.enabled() ? row_ownership.owner_user_id() : "";
+
+  // restd: the session wrote a moment ago: its client sees that write,
+  // which the cache and a replica may not have yet
+  const auto own_write = own_write_of(ctxt);
+
+  if (response_cache_ && !own_write) {
+    const auto entry = response_cache_->lookup_table(
+        ctxt->request->get_uri(), cache_owner, opt_encode_bigints_as_string);
     if (entry) {
       Counter<kEntityCounterRestReturnedItems>::increment(entry->items);
       return {std::string{entry->data}};
     }
   }
+
+  // restd: after the cache, whose answers need no database connection
+  auto session = get_session(ctxt);
 
   Url uri_param(ctxt->request->get_uri());
 
@@ -424,6 +486,7 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
           fog,
           get_options().query.wait,
           get_options().query.passthrough_db_user};
+      if (own_write) query_retry.wait_for_own_write(*own_write);
 
       query_retry.before_query();
       const bool is_default_limit = get_items_on_page() == limit;
@@ -439,8 +502,7 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
 
       if (response_cache_) {
         response_cache_->create_table_entry(
-            ctxt->request->get_uri(),
-            row_ownership.enabled() ? row_ownership.owner_user_id() : "",
+            ctxt->request->get_uri(), cache_owner, opt_encode_bigints_as_string,
             rest.response, rest.items);
       }
 
@@ -484,6 +546,7 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
           fog,
           get_options().query.wait,
           get_options().query.passthrough_db_user};
+      if (own_write) query_retry.wait_for_own_write(*own_write);
 
       query_retry.before_query();
       execute_and_handle_timeout([&]() {
@@ -497,8 +560,7 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
 
       if (response_cache_) {
         response_cache_->create_table_entry(
-            ctxt->request->get_uri(),
-            row_ownership.enabled() ? row_ownership.owner_user_id() : "",
+            ctxt->request->get_uri(), cache_owner, opt_encode_bigints_as_string,
             rest.response, rest.items);
       }
 
@@ -584,12 +646,7 @@ HttpResult HandlerDbObjectTable::handle_post(
             // commit needs to happen after reading back the posted row
             transaction.commit();
 
-            if (get_options().metadata.gtid)
-              return mrs::monitored::
-                  get_session_tracked_gtids_for_metadata_response(
-                      session.get(), gtid_manager_);
-            else
-              return std::string{};
+            return note_written_gtid(ctxt, session.get());
           });
     });
 
@@ -598,6 +655,9 @@ HttpResult HandlerDbObjectTable::handle_post(
     return std::move(fetch_one.response);
   } else {
     transaction.commit();
+    // restd: no row to read back (no primary key): the session's reads
+    // wait for this write all the same
+    note_written_gtid(ctxt, session.get());
     return {};
   }
 }
@@ -659,8 +719,7 @@ HttpResult HandlerDbObjectTable::handle_delete(rest::RequestContext *ctxt) {
         session.get(), get_options().query.timeout);
   }
 
-  auto gtid = mrs::monitored::get_session_tracked_gtids_for_metadata_response(
-      session.get(), gtid_manager_);
+  const auto gtid = note_written_gtid(ctxt, session.get());
 
   helper::json::SerializerToText stt{accepted_content_type ==
                                      MediaType::typeXieee754ClientJson};
@@ -668,11 +727,9 @@ HttpResult HandlerDbObjectTable::handle_delete(rest::RequestContext *ctxt) {
     auto obj = stt.add_object();
     obj->member_add_value("itemsDeleted", count);
 
-    if (get_options().metadata.gtid) {
-      if (count && !gtid.empty()) {
-        auto metadata = obj->member_add_object("_metadata");
-        metadata->member_add_value("gtid", gtid);
-      }
+    if (count && !gtid.empty()) {
+      auto metadata = obj->member_add_object("_metadata");
+      metadata->member_add_value("gtid", gtid);
     }
   }
   return {stt.get_result(), accepted_content_type};
@@ -738,16 +795,14 @@ HttpResult HandlerDbObjectTable::handle_put(rest::RequestContext *ctxt) {
           // commit needs to happen after reading back the posted row
           transaction.commit();
 
-          if (get_options().metadata.gtid)
-            return mrs::monitored::
-                get_session_tracked_gtids_for_metadata_response(session.get(),
-                                                                gtid_manager_);
-          else
-            return std::string{};
+          return note_written_gtid(ctxt, session.get());
         });
   });
 
   transaction.commit();
+  // restd: the row was not read back (it is committed here, not above):
+  // the session's reads wait for this write all the same
+  if (ctxt->written_gtid.empty()) note_written_gtid(ctxt, session.get());
 
   Counter<kEntityCounterRestReturnedItems>::increment(fetch_one.items);
   return std::move(fetch_one.response);

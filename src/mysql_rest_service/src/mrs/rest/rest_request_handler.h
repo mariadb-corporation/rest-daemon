@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2025, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -78,7 +78,7 @@ class RestRequestHandler : public ::http::base::RequestHandler {
   void trace_error(const std::exception &e);
   void trace_error(const Handler::HttpResult &e);
 
-  void trace_http(const char *type, interface::ReqRes &options,
+  void trace_http(const char *type, const interface::ReqRes &options,
                   HttpMethod::key_type method, const std::string &path,
                   const HttpHeaders &headers, HttpBuffer &buffer) const;
 
@@ -86,10 +86,14 @@ class RestRequestHandler : public ::http::base::RequestHandler {
                                           RequestContext &ctxt);
 
   void handle_request(::http::base::Request &req) override;
+  bool handle_if_quick(::http::base::Request &req) override;
 
   static std::string mask_password(const std::string &input);
 
  private:
+  void handle_request(::http::base::Request &req, RequestContext &request_ctxt,
+                      std::shared_ptr<RestHandler> handler);
+
   mysql_harness::logging::DomainLogger logger_;
 
   static http::Error err_to_http_error(

@@ -66,7 +66,26 @@ void HttpServerContext::start() {
   http_.start();
 }
 
-void HttpServerContext::stop() { http_.stop(); }
+void HttpServerContext::configure_requests(
+    bool http2, uint32_t http2_max_concurrent_streams, size_t request_threads) {
+  http_.set_http2(http2, http2_max_concurrent_streams);
+  if (request_threads != 0) {
+    request_threads_ =
+        std::make_unique<server::RequestThreadPool>(request_threads);
+    http_.set_request_executor(request_threads_.get());
+  }
+}
+
+size_t HttpServerContext::request_threads() const {
+  return request_threads_ ? request_threads_->size() : 0;
+}
+
+void HttpServerContext::stop() {
+  // The connections close first: one that waits for a request handler needs
+  // the handler's thread for that.
+  http_.stop();
+  if (request_threads_) request_threads_->stop();
+}
 
 void HttpServerContext::join_all() {}
 

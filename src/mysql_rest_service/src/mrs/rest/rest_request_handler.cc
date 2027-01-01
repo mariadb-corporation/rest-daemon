@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2025, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -277,7 +277,7 @@ void RestRequestHandler::trace_error(const Handler::HttpResult &e) {
 }
 
 void RestRequestHandler::trace_http(const char *type,
-                                    interface::ReqRes &options,
+                                    const interface::ReqRes &options,
                                     HttpMethod::key_type method,
                                     const std::string &path,
                                     const HttpHeaders &headers,
@@ -358,7 +358,7 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
         .append("')");
   });
 
-  auto options = handler->get_options();
+  const auto &options = handler->get_options();
   const auto &ih = ctxt.request->get_input_headers();
   auto &oh = ctxt.request->get_output_headers();
 
@@ -543,8 +543,31 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
                              auth_manager_->get_cache()->writer_can_change();
   const std::string body = may_run_again ? input_buffer.get() : std::string{};
 
+  // restd: the session's next reads skip the response cache (Session::
+  // note_write()). Before the write, so that no read between the write and
+  // this note is answered from the cache; a write that fails costs the
+  // session a few reads from the database. And after it, with its GTID.
+  const bool session_writes =
+      ctxt.session && handler->writes_data() &&
+      (method == HttpMethod::Post || method == HttpMethod::Put ||
+       method == HttpMethod::Delete);
+  if (session_writes) ctxt.session->note_write();
+  const auto dispatch_and_note = [&]() {
+    try {
+      auto result = dispatch();
+      if (session_writes) ctxt.session->note_write(ctxt.written_gtid);
+      return result;
+    } catch (...) {
+      // what the handler committed before it failed (a procedure) is
+      // written all the same
+      if (session_writes && !ctxt.written_gtid.empty())
+        ctxt.session->note_write(ctxt.written_gtid);
+      throw;
+    }
+  };
+
   try {
-    return dispatch();
+    return dispatch_and_note();
   } catch (const collector::WriteRefused &) {
     // restd: a read-only server refused the request's first write, where
     // the writes follow a failover: the primary was made a replica while
@@ -559,14 +582,35 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
     // the failover was told (by the connection) and looks at the server:
     // not before it has, or the handler gets a connection to the same one
     auth_manager_->get_cache()->wait_for_writer_check();
-    return dispatch();
+    return dispatch_and_note();
   }
+}
+
+bool RestRequestHandler::handle_if_quick(::http::base::Request &req) {
+  // restd: a GET the response cache can answer needs no database and no
+  // waiting, if nothing before the handler does either: no authentication
+  // (a sign-in, and the reload of a user that changed, ask the database)
+  if (req.get_method() != HttpMethod::Get) return false;
+  auto handler = rest_handler_.lock();
+  if (!handler ||
+      handler->requires_authentication() != Handler::Authorization::kNotNeeded)
+    return false;
+
+  RequestContext request_ctxt{&req, auth_manager_};
+  if (!handler->find_cached_get(&request_ctxt)) return false;
+
+  handle_request(req, request_ctxt, std::move(handler));
+  return true;
 }
 
 void RestRequestHandler::handle_request(::http::base::Request &req) {
   RequestContext request_ctxt{&req, auth_manager_};
-  auto handler = rest_handler_.lock();
+  handle_request(req, request_ctxt, rest_handler_.lock());
+}
 
+void RestRequestHandler::handle_request(::http::base::Request &req,
+                                        RequestContext &request_ctxt,
+                                        std::shared_ptr<RestHandler> handler) {
   if (!handler) {
     // restd: the endpoint was removed (a change of the metadata) after the
     // router chose this handler: gone, as for a request a moment later, not

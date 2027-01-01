@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2025, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -115,4 +115,33 @@ TEST_F(SessionManagerTestSuite, check_multiple_ids_if_they_are_unique_threads) {
     ASSERT_EQ(0, std::count(uuids_t1.begin(), uuids_t1.end(), uuid));
     ASSERT_EQ(1, std::count(uuids_t2.begin(), uuids_t2.end(), uuid));
   }
+}
+
+// restd: a session remembers its last write, and the write's GTID once it is
+// known, for as long as the asked window.
+TEST_F(SessionManagerTestSuite, a_session_remembers_its_write_for_a_window) {
+  using namespace std::chrono_literals;
+  const auto session = sut_.new_session(mrs::UniversalId{1, 1}, "session_");
+
+  EXPECT_FALSE(session->own_write_within(1h));
+
+  session->note_write();
+  ASSERT_TRUE(session->own_write_within(1h));
+  EXPECT_EQ("", *session->own_write_within(1h));
+  EXPECT_FALSE(session->own_write_within(0s));
+
+  session->note_write("0-1-7");
+  EXPECT_EQ("0-1-7", *session->own_write_within(1h));
+
+  // A write that is under way keeps the last known GTID to wait for.
+  session->note_write();
+  EXPECT_EQ("0-1-7", *session->own_write_within(1h));
+
+  // Nor does an older GTID of the same domain take its place.
+  session->note_write("0-1-5");
+  EXPECT_EQ("0-1-7", *session->own_write_within(1h));
+  session->note_write("0-2-8");
+  EXPECT_EQ("0-2-8", *session->own_write_within(1h));
+  session->note_write("1-1-3");
+  EXPECT_EQ("1-1-3", *session->own_write_within(1h));
 }

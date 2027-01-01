@@ -206,6 +206,33 @@ transaction is there (`MASTER_GTID_WAIT`), for `sqlQuery.wait` seconds
   restd does not know lets no group's rows through and is logged. Attack test
   `test_row_groups.py`.
 
+- **The endpoint response cache** (`result.cacheTimeToLive` in an endpoint's
+  options):
+  - A cached answer is at most its time-to-live old; nothing else ends an
+    entry, on this daemon or another.
+  - The cache holds 64 MB by default (MRS: 1 MB;
+    `responseCache.maxCacheSize` in the global options).
+  - The `Accept` variant of an answer (big integers as strings) is part of the
+    key; MRS answered both variants with whichever came first.
+  - An endpoint with row group security or `passthroughDbUser` is not cached:
+    the key has the owner of the rows and no more, so one user got the answer
+    made for another.
+  - A cache hit of an endpoint without authentication is answered on the I/O
+    thread, before a database connection is taken.
+  - An expired entry counts as a miss (MRS: a hit), and a newer answer
+    replaces the entry of its key.
+  - **A client sees its own writes:** after a POST, PUT or DELETE of a REST
+    session on a data endpoint, that session's reads of a cached endpoint skip the cache for one
+    time-to-live of the endpoint and wait on their server for the write's
+    GTID, as a read with `$asof` does (`sqlQuery.wait`, then they run where
+    the writes go; the wait fails no request). Their answers replace the
+    cached ones. The servers need
+    the binary log for the wait; with Galera's `failover_sync_reads` every
+    read waits for the cluster and none for a GTID. Other sessions, requests without
+    a session, and the same user on another daemon get the cached answer
+    until it expires; `$asof` (the SDKs' `readOwnWrites`) is what holds
+    across daemons.
+
 ## Test-suite only
 
 - The upstream test fixtures declared `VECTOR` columns and routine parameters
