@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -338,8 +338,31 @@ uint64_t HandlerDbObjectTable::slow_query_timeout() const {
                               : mrs::database::k_default_sql_query_timeout_ms);
 }
 
+bool HandlerDbObjectTable::may_use_cache() const {
+  return response_cache_ && entry_->row_group_security.empty() &&
+         !get_options().query.passthrough_db_user;
+}
+
+bool HandlerDbObjectTable::find_cached_get(rest::RequestContext *ctxt) {
+  if (!may_use_cache()) return false;
+  try {
+    // the key as handle_get() makes it
+    const bool bigints_as_strings =
+        validate_content_type_encoding(&ctxt->accepts) ==
+        MediaType::typeXieee754ClientJson;
+    const auto row_ownership =
+        row_ownership_info(ctxt, entry_->object_description);
+    ctxt->cached_response = response_cache_->peek_table(
+        ctxt->request->get_uri(),
+        row_ownership.enabled() ? row_ownership.owner_user_id() : "",
+        bigints_as_strings);
+  } catch (const std::exception &) {
+    return false;  // handle_get() reports it
+  }
+  return ctxt->cached_response != nullptr;
+}
+
 HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
-  auto session = get_session(ctxt);
   auto object = entry_->object_description;
   database::dv::ObjectFieldFilter field_filter;
   std::optional<std::string> target_field;
@@ -354,15 +377,26 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
       accepted_content_type == MediaType::typeXieee754ClientJson;
   const auto row_ownership = row_ownership_info(ctxt, object);
 
-  if (response_cache_) {
-    auto entry = response_cache_->lookup_table(
-        ctxt->request->get_uri(),
-        row_ownership.enabled() ? row_ownership.owner_user_id() : "");
+  const bool use_cache = may_use_cache();
+  const std::string cache_owner =
+      row_ownership.enabled() ? row_ownership.owner_user_id() : "";
+
+  if (use_cache) {
+    auto entry = ctxt->cached_response;
+    if (entry) {
+      response_cache_->count_hit();
+    } else {
+      entry = response_cache_->lookup_table(
+          ctxt->request->get_uri(), cache_owner, opt_encode_bigints_as_string);
+    }
     if (entry) {
       Counter<kEntityCounterRestReturnedItems>::increment(entry->items);
       return {std::string{entry->data}};
     }
   }
+
+  // restd: after the cache, whose answers need no database connection
+  auto session = get_session(ctxt);
 
   Url uri_param(ctxt->request->get_uri());
 
@@ -437,10 +471,9 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
 
       Counter<kEntityCounterRestReturnedItems>::increment(rest.items);
 
-      if (response_cache_) {
+      if (use_cache) {
         response_cache_->create_table_entry(
-            ctxt->request->get_uri(),
-            row_ownership.enabled() ? row_ownership.owner_user_id() : "",
+            ctxt->request->get_uri(), cache_owner, opt_encode_bigints_as_string,
             rest.response, rest.items);
       }
 
@@ -495,10 +528,9 @@ HttpResult HandlerDbObjectTable::handle_get(rest::RequestContext *ctxt) {
       if (rest.items == 0) throw http::Error(HttpStatusCode::NotFound);
       Counter<kEntityCounterRestReturnedItems>::increment(rest.items);
 
-      if (response_cache_) {
+      if (use_cache) {
         response_cache_->create_table_entry(
-            ctxt->request->get_uri(),
-            row_ownership.enabled() ? row_ownership.owner_user_id() : "",
+            ctxt->request->get_uri(), cache_owner, opt_encode_bigints_as_string,
             rest.response, rest.items);
       }
 

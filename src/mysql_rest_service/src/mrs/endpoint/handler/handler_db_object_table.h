@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -81,6 +81,7 @@ class HandlerDbObjectTable : public mrs::rest::Handler {
 
   // one statement, or one transaction (transactional tables)
   bool writes_in_one_transaction() const override { return true; }
+  bool find_cached_get(rest::RequestContext *ctxt) override;
   HttpResult handle_get(rest::RequestContext *ctxt) override;
   HttpResult handle_post(rest::RequestContext *ctxt,
                          const std::vector<uint8_t> &document) override;
@@ -101,6 +102,11 @@ class HandlerDbObjectTable : public mrs::rest::Handler {
       std::shared_ptr<database::entry::Object> object) const;
 
   uint64_t slow_query_timeout() const;
+
+  // restd: the cache's key has the owner of the rows and no more. Answers
+  // that depend on the user's groups, or on the database account of the
+  // user, are not cached: one user would get another's.
+  bool may_use_cache() const;
 
   mrs::GtidManager *gtid_manager_;
   collector::MysqlCacheManager *cache_;

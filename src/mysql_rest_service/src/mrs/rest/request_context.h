@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2022, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -47,6 +47,9 @@
 #include "mysql/harness/matcher_interface.h"
 
 namespace mrs {
+
+struct CacheEntry;
+
 namespace rest {
 
 struct RequestContext {
@@ -83,6 +86,9 @@ struct RequestContext {
   // restd: the HTTP server's max_response_body_size, read once per request
   // (RestRequestHandler::handle_request); a larger response is answered 400
   uint64_t max_response_body_size{std::numeric_limits<uint64_t>::max()};
+  // restd: the cached answer RestHandler::find_cached_get() found for this
+  // request; handle_get() answers with it and doesn't look again
+  std::shared_ptr<CacheEntry> cached_response;
   bool post_authentication{false};
   std::shared_ptr<Matcher> redirection_validator;
 

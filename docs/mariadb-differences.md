@@ -206,6 +206,22 @@ transaction is there (`MASTER_GTID_WAIT`), for `sqlQuery.wait` seconds
   restd does not know lets no group's rows through and is logged. Attack test
   `test_row_groups.py`.
 
+- **The endpoint response cache** (`result.cacheTimeToLive` in an endpoint's
+  options):
+  - A cached answer is at most its time-to-live old; nothing else ends an
+    entry, on this daemon or another.
+  - The cache holds 64 MB by default (MRS: 1 MB;
+    `responseCache.maxCacheSize` in the global options).
+  - The `Accept` variant of an answer (big integers as strings) is part of the
+    key; MRS answered both variants with whichever came first.
+  - An endpoint with row group security or `passthroughDbUser` is not cached:
+    the key has the owner of the rows and no more, so one user got the answer
+    made for another.
+  - A cache hit of an endpoint without authentication is answered on the I/O
+    thread, before a database connection is taken.
+  - An expired entry counts as a miss (MRS: a hit), and a newer answer
+    replaces the entry of its key.
+
 ## Test-suite only
 
 - The upstream test fixtures declared `VECTOR` columns and routine parameters

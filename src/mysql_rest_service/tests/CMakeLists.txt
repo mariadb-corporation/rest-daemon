@@ -1,5 +1,5 @@
 # Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-# Copyright (c) 2026, MariaDB plc.
+# Copyright (c) 2026, 2027, MariaDB plc.
 #
 # This program is free software; you can redistribute it and/or modify
 # it under the terms of the GNU General Public License, version 2.0,
@@ -51,6 +51,7 @@ ADD_TEST_FILE(test_plugin.cc
     ./test_mrs_entities_manager.cc
     ./test_mrs_audit_log_window.cc
     ./test_mrs_database_converters.cc
+    ./test_mrs_response_cache.cc
     ./test_mrs_database_rest_table.cc
     ./test_mrs_database_rest_table_get.cc
     ./test_mrs_database_rest_table_get_one.cc

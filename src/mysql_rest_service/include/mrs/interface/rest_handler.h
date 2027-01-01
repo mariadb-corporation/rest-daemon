@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -168,6 +168,12 @@ class RestHandler : public std::enable_shared_from_this<RestHandler> {
   virtual bool request_begin(RequestContext *ctxt) = 0;
   virtual void request_end(RequestContext *ctxt) = 0;
   virtual bool request_error(RequestContext *ctxt, const http::Error &e) = 0;
+  /// restd: whether a GET can be answered from the response cache right
+  /// now. Then `ctxt->cached_response` is set and handle_get() answers with
+  /// it, without a database connection and without waiting: the request is
+  /// handled on the I/O thread. Nothing of the request is changed, and no
+  /// exception leaves: what would throw is for handle_get() to report.
+  virtual bool find_cached_get(RequestContext *) { return false; }
   virtual HttpResult handle_get(RequestContext *ctxt) = 0;
   virtual HttpResult handle_post(RequestContext *ctxt,
                                  const std::vector<uint8_t> &document) = 0;
