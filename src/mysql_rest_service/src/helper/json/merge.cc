@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2025, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -33,6 +33,26 @@
 namespace helper {
 namespace json {
 
+namespace {
+
+// Adds to an object what it doesn't name itself, in nested objects too.
+void add_defaults(rapidjson::Value *object, rapidjson::Value *defaults,
+                  const std::set<std::string> &skip_attributes,
+                  rapidjson::Document::AllocatorType &allocator) {
+  for (auto &attr : defaults->GetObject()) {
+    if (skip_attributes.count(attr.name.GetString())) continue;
+
+    auto it = object->FindMember(attr.name);
+    if (it == object->MemberEnd()) {
+      object->AddMember(attr.name, attr.value, allocator);
+    } else if (it->value.IsObject() && attr.value.IsObject()) {
+      add_defaults(&it->value, &attr.value, {}, allocator);
+    }
+  }
+}
+
+}  // namespace
+
 std::string merge_objects(const std::string &j1, const std::string &j2,
                           const std::set<std::string> &skip_attributes,
                           const std::set<std::string> &overwrite_attributes) {
@@ -43,21 +63,13 @@ std::string merge_objects(const std::string &j1, const std::string &j2,
   if (!doc2.IsObject()) return j1;
 
   auto o1 = doc1.GetObject();
-  auto o2 = doc2.GetObject();
 
   for (const auto &s : overwrite_attributes) {
     auto it = o1.FindMember(s);
     if (it != o1.MemberEnd()) o1.EraseMember(it);
   }
 
-  for (auto it = o2.MemberBegin(); it != o2.MemberEnd(); ++it) {
-    auto attr = it->name.GetString();
-
-    // don't overwrite existing fields
-    if (!skip_attributes.count(attr) && !o1.HasMember(attr)) {
-      o1.AddMember(it->name, it->value, doc1.GetAllocator());
-    }
-  }
+  add_defaults(&doc1, &doc2, skip_attributes, doc1.GetAllocator());
 
   std::string out;
   rapid_json_to_text(&doc1, out);

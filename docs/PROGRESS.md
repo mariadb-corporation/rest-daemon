@@ -1181,3 +1181,10 @@ See `.claude/PROJECT_CONTEXT.md` (`/read-checkpoint`), kept up to date by `/chec
 - `MysqlCacheManager::get_type()` named two of the four pools wrongly (upstream); its one caller only asks about the user-data pools.
 - Checked on the replication cluster of `tests/replication`, replicas three seconds behind: two sign-ins of a new user, one row in `mrs_user`, and the sessions worked. Without the fix: 401 and no row.
 - Tests: `MysqlCacheManagerTest.a_session_for_reads_moves_to_the_writers`, `UserManagerFixture.a_user_not_found_is_looked_up_again_not_inserted`.
+
+### 2027-01-01: nested options are inherited one by one
+
+- Found by the review of the `CACHE` clause of `CREATE REST VIEW` (MariaDB Shell): options were merged service, schema, object by their top-level keys only (upstream), so an object that named `result.cacheTimeToLive` lost the `result.includeLinks` of its schema. With a cache time in every new view that would have been the rule.
+- `helper::json::merge_objects()` merges objects inside objects the same way. It holds for every group (`sqlQuery`, `logging`, `http`, `headers`). A null is a value of its own and hides the inherited one.
+- A negative `cacheTimeToLive` means no caching; it was converted to an unsigned number, which is undefined.
+- Tests: `JsonMerge.*` in `tests/test_helper_json.cc`.
