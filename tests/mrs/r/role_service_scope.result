@@ -31,36 +31,18 @@ GET /svc/db/tbl
     "items": [
         {
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl/1"
-                }
-            ],
             "_metadata": {
                 "etag": "349A978B6EEAC86C01C2D7FD0F0C13EEAEE998366EF4D2B4881E22957865400F"
             }
         },
         {
             "id": 2,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl/2"
-                }
-            ],
             "_metadata": {
                 "etag": "B25A771FB8C3EEA48C4FCDD7F1637F494FEC04D9BB60648D06D83CB93EB013F7"
             }
         },
         {
             "id": 3,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl/3"
-                }
-            ],
             "_metadata": {
                 "etag": "3308B8BA3A14BE440EB8C18F0037A1F39DFC14F4684C71D8DC7308DD3BB52030"
             }
@@ -69,13 +51,7 @@ GET /svc/db/tbl
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/db/tbl/"
-        }
-    ]
+    "count": 3
 }
 OK
 GET /svc2/db/tbl
@@ -111,36 +87,18 @@ GET /svc/db/tbl
     "items": [
         {
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl/1"
-                }
-            ],
             "_metadata": {
                 "etag": "349A978B6EEAC86C01C2D7FD0F0C13EEAEE998366EF4D2B4881E22957865400F"
             }
         },
         {
             "id": 2,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl/2"
-                }
-            ],
             "_metadata": {
                 "etag": "B25A771FB8C3EEA48C4FCDD7F1637F494FEC04D9BB60648D06D83CB93EB013F7"
             }
         },
         {
             "id": 3,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl/3"
-                }
-            ],
             "_metadata": {
                 "etag": "3308B8BA3A14BE440EB8C18F0037A1F39DFC14F4684C71D8DC7308DD3BB52030"
             }
@@ -149,13 +107,7 @@ GET /svc/db/tbl
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/db/tbl/"
-        }
-    ]
+    "count": 3
 }
 OK
 GET /svc2/db/tbl
@@ -174,36 +126,18 @@ GET /svc/db/tbl
     "items": [
         {
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl/1"
-                }
-            ],
             "_metadata": {
                 "etag": "349A978B6EEAC86C01C2D7FD0F0C13EEAEE998366EF4D2B4881E22957865400F"
             }
         },
         {
             "id": 2,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl/2"
-                }
-            ],
             "_metadata": {
                 "etag": "B25A771FB8C3EEA48C4FCDD7F1637F494FEC04D9BB60648D06D83CB93EB013F7"
             }
         },
         {
             "id": 3,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl/3"
-                }
-            ],
             "_metadata": {
                 "etag": "3308B8BA3A14BE440EB8C18F0037A1F39DFC14F4684C71D8DC7308DD3BB52030"
             }
@@ -212,13 +146,7 @@ GET /svc/db/tbl
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/db/tbl/"
-        }
-    ]
+    "count": 3
 }
 OK
 GET /svc2/db/tbl
@@ -226,36 +154,18 @@ GET /svc2/db/tbl
     "items": [
         {
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc2/db/tbl/1"
-                }
-            ],
             "_metadata": {
                 "etag": "349A978B6EEAC86C01C2D7FD0F0C13EEAEE998366EF4D2B4881E22957865400F"
             }
         },
         {
             "id": 2,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc2/db/tbl/2"
-                }
-            ],
             "_metadata": {
                 "etag": "B25A771FB8C3EEA48C4FCDD7F1637F494FEC04D9BB60648D06D83CB93EB013F7"
             }
         },
         {
             "id": 3,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc2/db/tbl/3"
-                }
-            ],
             "_metadata": {
                 "etag": "3308B8BA3A14BE440EB8C18F0037A1F39DFC14F4684C71D8DC7308DD3BB52030"
             }
@@ -264,13 +174,7 @@ GET /svc2/db/tbl
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc2/db/tbl/"
-        }
-    ]
+    "count": 3
 }
 OK
 DROP SCHEMA mariadb_rest_service;

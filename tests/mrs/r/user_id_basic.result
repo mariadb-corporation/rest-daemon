@@ -56,13 +56,7 @@ GET /svc/basic/user1
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/user1/"
-        }
-    ]
+    "count": 0
 }
 OK
 

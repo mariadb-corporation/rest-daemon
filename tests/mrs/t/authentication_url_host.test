@@ -62,24 +62,28 @@ insert into host_tests.table3 values(3, "TABLE3");
 --let $mrs_add_service_path="/svc"
 --let $mrs_add_host_name=""
 --let $mrs_add_service_protocol="HTTPS"
+--let $mrs_add_service_options='{"logging":{"exceptions":true},"result":{"includeLinks":true}}'
 --source ../include/mrs/service/add.inc
 SET @service_id1=@service_id;
 
 --let $mrs_add_service_path="/svc"
 --let $mrs_add_host_name="HTTPHOST"
 --let $mrs_add_service_protocol="HTTP"
+--let $mrs_add_service_options='{"logging":{"exceptions":true},"result":{"includeLinks":true}}'
 --source ../include/mrs/service/add.inc
 SET @service_id2=@service_id;
 
 --let $mrs_add_service_path="/svc"
 --let $mrs_add_host_name="HTTPSHOST"
 --let $mrs_add_service_protocol="HTTPS"
+--let $mrs_add_service_options='{"logging":{"exceptions":true},"result":{"includeLinks":true}}'
 --source ../include/mrs/service/add.inc
 SET @service_id3=@service_id;
 
 --let $mrs_add_service_path="/update"
 --let $mrs_add_service_protocol="HTTPS"
 --let $mrs_add_host_name=""
+--let $mrs_add_service_options='{"logging":{"exceptions":true},"result":{"includeLinks":true}}'
 --source ../include/mrs/service/add.inc
 SET @service_id4=@service_id;
 

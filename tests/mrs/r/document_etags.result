@@ -31,12 +31,6 @@ No fields filter used
     "ctext": "numeric zeros",
     "ctime": "12:01:50.000000",
     "cyear": 2020,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic_schema/tab/1"
-        }
-    ],
     "cbit10": "AAA=",
     "cfloat": 0,
     "cbigint": 0,
@@ -63,12 +57,6 @@ Single field selected with a filter
 GET /svc/basic_schema/tab/1?f=cbin
 {
     "cbin": "MAAA",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic_schema/tab/1"
-        }
-    ],
     "_metadata": {
         "etag": "E12CDFE3D52179F0E2097486EB6908A4A937EC0860024CCD3148F93320361204"
     }
@@ -98,12 +86,6 @@ GET /svc/basic_schema/tab/1?f=!cbin
     "ctext": "numeric zeros",
     "ctime": "12:01:50.000000",
     "cyear": 2020,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic_schema/tab/1"
-        }
-    ],
     "cbit10": "AAA=",
     "cfloat": 0,
     "cbigint": 0,
@@ -156,12 +138,6 @@ Check the initial etag for document id=1
     "ctext": "numeric zeros",
     "ctime": "12:01:50.000000",
     "cyear": 2020,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic_schema/tab/1"
-        }
-    ],
     "cbit10": "AAA=",
     "cfloat": 0,
     "cbigint": 0,
@@ -210,12 +186,6 @@ Fetch the document again, the etag should not change
     "ctext": "numeric zeros",
     "ctime": "12:01:50.000000",
     "cyear": 2020,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic_schema/tab/1"
-        }
-    ],
     "cbit10": "AAA=",
     "cfloat": 0,
     "cbigint": 0,
@@ -264,12 +234,6 @@ Fetch the document again, the etag should change now
     "ctext": "numeric zeros",
     "ctime": "12:01:50.000000",
     "cyear": 2020,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic_schema/tab/1"
-        }
-    ],
     "cbit10": "AAA=",
     "cfloat": 0,
     "cbigint": 0,
@@ -319,12 +283,6 @@ Get document id=1
     "ctext": "numeric zeros",
     "ctime": "12:01:50.000000",
     "cyear": 2020,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic_schema/tab/1"
-        }
-    ],
     "cbit10": "AAA=",
     "cfloat": 0,
     "cbigint": 0,
@@ -371,12 +329,6 @@ Modify the document using etag received in the previous step, that should be acc
     "ctext": "numeric zeros",
     "ctime": "12:01:50.000000",
     "cyear": 2020,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic_schema/tab/1"
-        }
-    ],
     "cbit10": "AAA=",
     "cfloat": 0,
     "cbigint": 0,
@@ -432,12 +384,6 @@ IV. Verify that the PUT is accepted if the request does not contain etag
     "ctext": "numeric zeros",
     "ctime": "12:01:50.000000",
     "cyear": 2020,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic_schema/tab/1"
-        }
-    ],
     "cbit10": "AAA=",
     "cfloat": 0,
     "cbigint": 0,
@@ -486,12 +432,6 @@ V. Verify the POST will also have etag in response (GET and PUT checked before).
     "ctext": "numeric zeros",
     "ctime": "12:01:50.000000",
     "cyear": 2020,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic_schema/tab/4"
-        }
-    ],
     "cbit10": "AAA=",
     "cfloat": 0,
     "cbigint": 0,
@@ -540,12 +480,6 @@ VI. Verify the etag is ignored if PUT does an insert
     "ctext": "numeric zeros",
     "ctime": "12:01:50.000000",
     "cyear": 2020,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic_schema/tab/7"
-        }
-    ],
     "cbit10": "AAA=",
     "cfloat": 0,
     "cbigint": 0,

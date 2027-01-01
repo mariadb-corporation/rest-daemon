@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -146,7 +146,7 @@ HttpResult HandlerDbSchemaMetadataCatalog::handle_get(
   uint64_t offset = 0;
   uint64_t limit = k_default_limit;
   bool has_more = false;
-  json::ResponseJsonTemplate response_template{false};
+  json::ResponseJsonTemplate response_template{false, true};
 
   Url::parse_offset_limit(requests_uri.get_query_elements(), &offset, &limit);
 

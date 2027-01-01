@@ -73,12 +73,6 @@ PUT /svc/test/datetime/2 (payload-size:40)
 {
     "dt": "2002-02-02 02:02:02.100000",
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/2"
-        }
-    ],
     "_metadata": {
         "etag": "CF0705ED394A748E8C59DCD276B557D946368AB747D4661CC3DAA0197E7DE538",
         "gtid": "GTID"
@@ -89,12 +83,6 @@ PUT /svc/test/datetime/2 (payload-size:40)
 {
     "dt": "2000-01-01 00:00:00.100000",
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/2"
-        }
-    ],
     "_metadata": {
         "etag": "4927534F19FEB423292D19D17B958DC4CBC1C92969C3DCEF2F5E2D2793C9DBE9",
         "gtid": "GTID"
@@ -131,12 +119,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%2014:34:00.
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -145,13 +127,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%2014:34:00.
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%2014:34:00.1%22%7D%7D
@@ -160,12 +136,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%2014:34:00.
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -174,13 +144,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%2014:34:00.
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222000-01-01%2000:00:00.1%22%7D%7D
@@ -189,12 +153,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222000-01-01%2000:00:00.
         {
             "dt": "2000-01-01 00:00:00.100000",
             "id": 2,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/2"
-                }
-            ],
             "_metadata": {
                 "etag": "4927534F19FEB423292D19D17B958DC4CBC1C92969C3DCEF2F5E2D2793C9DBE9"
             }
@@ -203,13 +161,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222000-01-01%2000:00:00.
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24eq%22:%7B%22%24date%22:%222024-10-01%2014:34:00.1000%22%7D%7D%7D
@@ -218,12 +170,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24eq%22:%7B%22%24date%22:%222024-10
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -232,13 +178,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24eq%22:%7B%22%24date%22:%222024-10
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 
@@ -250,13 +190,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%2014:34:00.
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 0
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222000-01-01%2000:00:00.1234%22%7D%7D
@@ -265,13 +199,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222000-01-01%2000:00:00.
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 0
 }
 OK
 
@@ -283,12 +211,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24null%22:null%7D%7D
         {
             "dt": null,
             "id": 3,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/3"
-                }
-            ],
             "_metadata": {
                 "etag": "EA211F9FD737B25F6E3FCE756A311309F8C0234A8E6C758555078E902ACEAD25"
             }
@@ -297,13 +219,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24null%22:null%7D%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 
@@ -315,12 +231,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24gt%22:%7B%22%24date%22:%222024-10
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -328,12 +238,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24gt%22:%7B%22%24date%22:%222024-10
         {
             "dt": "2026-10-01 00:00:00.000000",
             "id": 4,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/4"
-                }
-            ],
             "_metadata": {
                 "etag": "23090B828E67FF4CAFD9AF504A550143CB38F411F07EE2EA7769170D1654A608"
             }
@@ -342,13 +246,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24gt%22:%7B%22%24date%22:%222024-10
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 2
 }
 OK
 DROP TABLE `test`.`datetime_values`;
@@ -432,12 +330,6 @@ PUT /svc/test/datetime/2 (payload-size:40)
 {
     "dt": "2002-02-02 02:02:02.100000",
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/2"
-        }
-    ],
     "_metadata": {
         "etag": "CF0705ED394A748E8C59DCD276B557D946368AB747D4661CC3DAA0197E7DE538",
         "gtid": "GTID"
@@ -448,12 +340,6 @@ PUT /svc/test/datetime/2 (payload-size:40)
 {
     "dt": "2000-01-01 00:00:00.100000",
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/2"
-        }
-    ],
     "_metadata": {
         "etag": "4927534F19FEB423292D19D17B958DC4CBC1C92969C3DCEF2F5E2D2793C9DBE9",
         "gtid": "GTID"
@@ -490,12 +376,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%2014:34:00.
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -504,13 +384,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%2014:34:00.
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%2014:34:00.1%22%7D%7D
@@ -519,12 +393,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%2014:34:00.
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -533,13 +401,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%2014:34:00.
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222000-01-01%2000:00:00.1%22%7D%7D
@@ -548,12 +410,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222000-01-01%2000:00:00.
         {
             "dt": "2000-01-01 00:00:00.100000",
             "id": 2,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/2"
-                }
-            ],
             "_metadata": {
                 "etag": "4927534F19FEB423292D19D17B958DC4CBC1C92969C3DCEF2F5E2D2793C9DBE9"
             }
@@ -562,13 +418,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222000-01-01%2000:00:00.
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24eq%22:%7B%22%24date%22:%222024-10-01%2014:34:00.1000%22%7D%7D%7D
@@ -577,12 +427,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24eq%22:%7B%22%24date%22:%222024-10
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -591,13 +435,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24eq%22:%7B%22%24date%22:%222024-10
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 
@@ -609,13 +447,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%2014:34:00.
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 0
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222000-01-01%2000:00:00.1234%22%7D%7D
@@ -624,13 +456,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24date%22:%222000-01-01%2000:00:00.
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 0
 }
 OK
 
@@ -642,12 +468,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24null%22:null%7D%7D
         {
             "dt": null,
             "id": 3,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/3"
-                }
-            ],
             "_metadata": {
                 "etag": "EA211F9FD737B25F6E3FCE756A311309F8C0234A8E6C758555078E902ACEAD25"
             }
@@ -656,13 +476,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24null%22:null%7D%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 
@@ -674,12 +488,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24gt%22:%7B%22%24date%22:%222024-10
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -687,12 +495,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24gt%22:%7B%22%24date%22:%222024-10
         {
             "dt": "2026-10-01 00:00:00.000000",
             "id": 4,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/4"
-                }
-            ],
             "_metadata": {
                 "etag": "23090B828E67FF4CAFD9AF504A550143CB38F411F07EE2EA7769170D1654A608"
             }
@@ -701,13 +503,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24gt%22:%7B%22%24date%22:%222024-10
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 2
 }
 OK
 DROP TABLE `test`.`datetime_values`;
@@ -791,12 +587,6 @@ PUT /svc/test/datetime/2 (payload-size:40)
 {
     "dt": "2002-02-02 02:02:02.100000",
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/2"
-        }
-    ],
     "_metadata": {
         "etag": "CF0705ED394A748E8C59DCD276B557D946368AB747D4661CC3DAA0197E7DE538",
         "gtid": "GTID"
@@ -807,12 +597,6 @@ PUT /svc/test/datetime/2 (payload-size:40)
 {
     "dt": "2000-01-01 00:00:00.100000",
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/2"
-        }
-    ],
     "_metadata": {
         "etag": "4927534F19FEB423292D19D17B958DC4CBC1C92969C3DCEF2F5E2D2793C9DBE9",
         "gtid": "GTID"
@@ -849,12 +633,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222024-10-01%2014:34:00.1000%22%7D
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -863,13 +641,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222024-10-01%2014:34:00.1000%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%222024-10-01%2014:34:00.1%22%7D
@@ -878,12 +650,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222024-10-01%2014:34:00.1%22%7D
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -892,13 +658,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222024-10-01%2014:34:00.1%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%222000-01-01%2000:00:00.1%22%7D
@@ -907,12 +667,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222000-01-01%2000:00:00.1%22%7D
         {
             "dt": "2000-01-01 00:00:00.100000",
             "id": 2,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/2"
-                }
-            ],
             "_metadata": {
                 "etag": "4927534F19FEB423292D19D17B958DC4CBC1C92969C3DCEF2F5E2D2793C9DBE9"
             }
@@ -921,13 +675,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222000-01-01%2000:00:00.1%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24eq%22:%222024-10-01%2014:34:00.1000%22%7D%7D
@@ -936,12 +684,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24eq%22:%222024-10-01%2014:34:00.10
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -950,13 +692,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24eq%22:%222024-10-01%2014:34:00.10
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 
@@ -968,13 +704,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222024-10-01%2014:34:00.1234%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 0
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%222000-01-01%2000:00:00.1234%22%7D
@@ -983,13 +713,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222000-01-01%2000:00:00.1234%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 0
 }
 OK
 
@@ -1001,12 +725,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24null%22:null%7D%7D
         {
             "dt": null,
             "id": 3,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/3"
-                }
-            ],
             "_metadata": {
                 "etag": "EA211F9FD737B25F6E3FCE756A311309F8C0234A8E6C758555078E902ACEAD25"
             }
@@ -1015,13 +733,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24null%22:null%7D%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 
@@ -1033,12 +745,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24gt%22:%222024-10-01%2014:30:00.12
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -1046,12 +752,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24gt%22:%222024-10-01%2014:30:00.12
         {
             "dt": "2026-10-01 00:00:00.000000",
             "id": 4,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/4"
-                }
-            ],
             "_metadata": {
                 "etag": "23090B828E67FF4CAFD9AF504A550143CB38F411F07EE2EA7769170D1654A608"
             }
@@ -1060,13 +760,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24gt%22:%222024-10-01%2014:30:00.12
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 2
 }
 OK
 DROP TABLE `test`.`datetime_values`;
@@ -1150,12 +844,6 @@ PUT /svc/test/datetime/2 (payload-size:40)
 {
     "dt": "2002-02-02 02:02:02.100000",
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/2"
-        }
-    ],
     "_metadata": {
         "etag": "CF0705ED394A748E8C59DCD276B557D946368AB747D4661CC3DAA0197E7DE538",
         "gtid": "GTID"
@@ -1166,12 +854,6 @@ PUT /svc/test/datetime/2 (payload-size:40)
 {
     "dt": "2000-01-01 00:00:00.100000",
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/2"
-        }
-    ],
     "_metadata": {
         "etag": "4927534F19FEB423292D19D17B958DC4CBC1C92969C3DCEF2F5E2D2793C9DBE9",
         "gtid": "GTID"
@@ -1208,12 +890,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222024-10-01%2014:34:00.1000%22%7D
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -1222,13 +898,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222024-10-01%2014:34:00.1000%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%222024-10-01%2014:34:00.1%22%7D
@@ -1237,12 +907,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222024-10-01%2014:34:00.1%22%7D
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -1251,13 +915,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222024-10-01%2014:34:00.1%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%222000-01-01%2000:00:00.1%22%7D
@@ -1266,12 +924,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222000-01-01%2000:00:00.1%22%7D
         {
             "dt": "2000-01-01 00:00:00.100000",
             "id": 2,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/2"
-                }
-            ],
             "_metadata": {
                 "etag": "4927534F19FEB423292D19D17B958DC4CBC1C92969C3DCEF2F5E2D2793C9DBE9"
             }
@@ -1280,13 +932,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222000-01-01%2000:00:00.1%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24eq%22:%222024-10-01%2014:34:00.1000%22%7D%7D
@@ -1295,12 +941,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24eq%22:%222024-10-01%2014:34:00.10
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -1309,13 +949,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24eq%22:%222024-10-01%2014:34:00.10
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 
@@ -1327,13 +961,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222024-10-01%2014:34:00.1234%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 0
 }
 OK
 GET /svc/test/datetime/?q=%7B%22dt%22:%222000-01-01%2000:00:00.1234%22%7D
@@ -1342,13 +970,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%222000-01-01%2000:00:00.1234%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 0
 }
 OK
 
@@ -1360,12 +982,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24null%22:null%7D%7D
         {
             "dt": null,
             "id": 3,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/3"
-                }
-            ],
             "_metadata": {
                 "etag": "EA211F9FD737B25F6E3FCE756A311309F8C0234A8E6C758555078E902ACEAD25"
             }
@@ -1374,13 +990,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24null%22:null%7D%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 1
 }
 OK
 
@@ -1392,12 +1002,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24gt%22:%222024-10-01%2014:30:00.12
         {
             "dt": "2024-10-01 14:34:00.100000",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/1"
-                }
-            ],
             "_metadata": {
                 "etag": "84205F9D6F82AB81E167D7E63164566A11E47DEE3903C8163E8372E9C5D2685B"
             }
@@ -1405,12 +1009,6 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24gt%22:%222024-10-01%2014:30:00.12
         {
             "dt": "2026-10-01 00:00:00.000000",
             "id": 4,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/datetime/4"
-                }
-            ],
             "_metadata": {
                 "etag": "23090B828E67FF4CAFD9AF504A550143CB38F411F07EE2EA7769170D1654A608"
             }
@@ -1419,13 +1017,7 @@ GET /svc/test/datetime/?q=%7B%22dt%22:%7B%22%24gt%22:%222024-10-01%2014:30:00.12
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/datetime/"
-        }
-    ]
+    "count": 2
 }
 OK
 DROP TABLE `test`.`datetime_values`;

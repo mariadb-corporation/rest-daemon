@@ -85,13 +85,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table/"
-        }
-    ]
+    "count": 0
 }
 It returns positive number of records----
 Ok(200)
@@ -101,12 +95,6 @@ Ok(200)
             "id": 3,
             "date": "1977-02-21 00:00:00.000000",
             "name": "Thrid row",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table/3"
-                }
-            ],
             "comments": null,
             "_metadata": {
                 "etag": "8452D3ACF0544F4374F884CBB0E67AF11796FE01D9DB4D1030E77E8C88A6C920"
@@ -116,13 +104,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table/"
-        }
-    ]
+    "count": 1
 }
 ###################### Filter on table3 Starts
 "Cases related to "	
@@ -152,12 +134,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -184,13 +160,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 Ok(200)
 {
@@ -218,12 +188,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -250,13 +214,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 Ok(200)
 {
@@ -284,12 +242,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -316,13 +268,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 Ok(200)
 {
@@ -350,12 +296,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -382,13 +322,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 Ok(200)
 {
@@ -416,12 +350,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -448,13 +376,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 Ok(200)
 {
@@ -482,12 +404,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -514,13 +430,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 "Cases related to "
 Ok(200)
@@ -549,12 +459,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -600,12 +504,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -632,13 +530,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 2
 }
 Ok(200)
 {
@@ -666,12 +558,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -717,12 +603,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -749,13 +629,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 2
 }
 "Cases related to "
 Ok(200)
@@ -784,12 +658,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -835,12 +703,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -867,13 +729,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 2
 }
 Ok(200)
 {
@@ -901,12 +757,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -952,12 +802,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -984,13 +828,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 2
 }
 "Cases related to "
 Ok(200)
@@ -1019,12 +857,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -1070,12 +902,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -1121,12 +947,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -1153,13 +973,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 3
 }
 Ok(200)
 {
@@ -1187,12 +1001,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -1238,12 +1046,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -1289,12 +1091,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -1321,13 +1117,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 3
 }
 "Cases related to "
 Ok(200)
@@ -1356,12 +1146,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -1388,13 +1172,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 Ok(200)
 {
@@ -1422,12 +1200,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -1454,13 +1226,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 "Cases related to gte"
 Ok(200)
@@ -1489,12 +1255,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -1521,13 +1281,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 Ok(200)
 {
@@ -1555,12 +1309,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -1606,12 +1354,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -1638,13 +1380,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 2
 }
 "Cases related to "
 Ok(200)
@@ -1673,12 +1409,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -1705,13 +1435,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 "Cases related to "
 "Cases related to "
@@ -1741,12 +1465,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -1773,13 +1491,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 "Cases related to "
 Ok(200)
@@ -1788,13 +1500,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 0
 }
 "Cases related to "
 Ok(200)
@@ -1823,12 +1529,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -1874,12 +1574,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -1925,12 +1619,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -1957,13 +1645,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 3
 }
 "Cases related to "
 Ok(200)
@@ -1992,12 +1674,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -2043,12 +1719,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -2075,13 +1745,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 2
 }
 Ok(200)
 {
@@ -2109,12 +1773,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -2141,13 +1799,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 Ok(200)
 {
@@ -2175,12 +1827,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -2226,12 +1872,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -2258,13 +1898,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 2
 }
 Ok(200)
 {
@@ -2292,12 +1926,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -2343,12 +1971,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -2375,13 +1997,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 2
 }
 "Cases related to "
 Ok(200)
@@ -2410,12 +2026,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -2461,12 +2071,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -2512,12 +2116,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -2544,13 +2142,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 3
 }
 Ok(200)
 {
@@ -2578,12 +2170,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -2610,13 +2196,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 Ok(200)
 {
@@ -2644,12 +2224,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -2676,13 +2250,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 1
 }
 Ok(200)
 {
@@ -2710,12 +2278,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -2761,12 +2323,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -2812,12 +2368,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -2844,13 +2394,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 3
 }
 "Few negative cases"
 GET /svc/basic/table3?q=%7B%22vec%22:%7B%22%22:%22POINT%28110%20100%29%22%7D%7D
@@ -2898,12 +2442,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -2949,12 +2487,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -3000,12 +2532,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -3032,13 +2558,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 3
 }
 Ok(200)
 {
@@ -3066,12 +2586,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -3117,12 +2631,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -3168,12 +2676,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -3200,13 +2702,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 3
 }
 Ok(200)
 {
@@ -3214,13 +2710,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 0
 }
 "Cases related to "
 Ok(200)
@@ -3249,12 +2739,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -3300,12 +2784,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -3332,13 +2810,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 2
 }
 Ok(200)
 {
@@ -3366,12 +2838,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -3417,12 +2883,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -3449,13 +2909,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 2
 }
 Ok(200)
 {
@@ -3483,12 +2937,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -3534,12 +2982,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -3585,12 +3027,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -3617,13 +3053,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 3
 }
 Ok(200)
 {
@@ -3651,12 +3081,6 @@ Ok(200)
             "ctext": "numeric max",
             "ctime": "12:03:50.000000",
             "cyear": 2022,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/3"
-                }
-            ],
             "cbit10": "A/8=",
             "cfloat": 1000,
             "cbigint": 9223372036854775807,
@@ -3702,12 +3126,6 @@ Ok(200)
             "ctext": "numeric zeros",
             "ctime": "12:01:50.000000",
             "cyear": 2020,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/1"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": 0,
             "cbigint": 0,
@@ -3753,12 +3171,6 @@ Ok(200)
             "ctext": "numeric min",
             "ctime": "12:02:50.000000",
             "cyear": 2021,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table3/2"
-                }
-            ],
             "cbit10": "AAA=",
             "cfloat": -1000,
             "cbigint": -9223372036854775808,
@@ -3785,13 +3197,7 @@ Ok(200)
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table3/"
-        }
-    ]
+    "count": 3
 }
 ###################### Filter on table3 Ends
 DROP SCHEMA basic_schema;

@@ -92,25 +92,13 @@ GET /svc/db/tbl
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/db/tbl/"
-        }
-    ]
+    "count": 0
 }
 OK
 POST /svc/db/tbl (payload-size:2)
 {
     "a": 1,
     "user": "user1@%",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/db/tbl/1"
-        }
-    ],
     "_metadata": {
         "etag": "25591F89F39622F6E0BD50A86D2DA7CE261538EEB40E258422A8D53C8A484743"
     }
@@ -120,12 +108,6 @@ POST /svc/db/tbl2 (payload-size:2)
 {
     "a": 1,
     "user": "user1@%",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/db/tbl2/1"
-        }
-    ],
     "_metadata": {
         "etag": "25591F89F39622F6E0BD50A86D2DA7CE261538EEB40E258422A8D53C8A484743"
     }
@@ -137,12 +119,6 @@ GET /svc/db/tbl2
         {
             "a": 1,
             "user": "user1@%",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl2/1"
-                }
-            ],
             "_metadata": {
                 "etag": "25591F89F39622F6E0BD50A86D2DA7CE261538EEB40E258422A8D53C8A484743"
             }
@@ -151,13 +127,7 @@ GET /svc/db/tbl2
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/db/tbl2/"
-        }
-    ]
+    "count": 1
 }
 OK
 PUT /svc/db/p (payload-size:2)
@@ -233,12 +203,6 @@ POST /svc/db/tbl2 (payload-size:2)
 {
     "a": 2,
     "user": "user2@%",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/db/tbl2/2"
-        }
-    ],
     "_metadata": {
         "etag": "9A296F40B34C84B4A0AC31662D4058E324ABAC0CFF18120DB315AAF97AFBAAB8"
     }
@@ -250,12 +214,6 @@ GET /svc/db/tbl2
         {
             "a": 1,
             "user": "user1@%",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl2/1"
-                }
-            ],
             "_metadata": {
                 "etag": "25591F89F39622F6E0BD50A86D2DA7CE261538EEB40E258422A8D53C8A484743"
             }
@@ -263,12 +221,6 @@ GET /svc/db/tbl2
         {
             "a": 2,
             "user": "user2@%",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl2/2"
-                }
-            ],
             "_metadata": {
                 "etag": "9A296F40B34C84B4A0AC31662D4058E324ABAC0CFF18120DB315AAF97AFBAAB8"
             }
@@ -277,13 +229,7 @@ GET /svc/db/tbl2
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/db/tbl2/"
-        }
-    ]
+    "count": 2
 }
 OK
 PUT /svc/db/p (payload-size:2)
@@ -345,12 +291,6 @@ GET /svc/db/tbl
         {
             "a": 1,
             "user": "user1@%",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl/1"
-                }
-            ],
             "_metadata": {
                 "etag": "25591F89F39622F6E0BD50A86D2DA7CE261538EEB40E258422A8D53C8A484743"
             }
@@ -359,13 +299,7 @@ GET /svc/db/tbl
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/db/tbl/"
-        }
-    ]
+    "count": 1
 }
 OK
 POST /svc/authentication/logout
@@ -388,12 +322,6 @@ GET /svc/db/tbl
         {
             "a": 1,
             "user": "user1@%",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl/1"
-                }
-            ],
             "_metadata": {
                 "etag": "25591F89F39622F6E0BD50A86D2DA7CE261538EEB40E258422A8D53C8A484743"
             }
@@ -402,13 +330,7 @@ GET /svc/db/tbl
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/db/tbl/"
-        }
-    ]
+    "count": 1
 }
 OK
 # overload user1
@@ -547,12 +469,6 @@ GET /svc/db/tbl
         {
             "a": 1,
             "user": "user1@%",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/db/tbl/1"
-                }
-            ],
             "_metadata": {
                 "etag": "25591F89F39622F6E0BD50A86D2DA7CE261538EEB40E258422A8D53C8A484743"
             }
@@ -561,13 +477,7 @@ GET /svc/db/tbl
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/db/tbl/"
-        }
-    ]
+    "count": 1
 }
 OK
 POST /svc/authentication/logout

@@ -18,12 +18,6 @@
 GET /svc/basic/t1/1?f=id
 {
     "id": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/t1/1"
-        }
-    ],
     "_metadata": {
         "etag": "E12CDFE3D52179F0E2097486EB6908A4A937EC0860024CCD3148F93320361204"
     }
@@ -35,12 +29,6 @@ OK
 GET /svc/basic/t1/1?f=id
 {
     "id": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/t1/1"
-        }
-    ],
     "_metadata": {
         "etag": "E12CDFE3D52179F0E2097486EB6908A4A937EC0860024CCD3148F93320361204"
     }
@@ -52,12 +40,6 @@ OK
 GET /svc/basic/t1/1?f=id
 {
     "id": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/t1/1"
-        }
-    ],
     "_metadata": {
         "etag": "E12CDFE3D52179F0E2097486EB6908A4A937EC0860024CCD3148F93320361204"
     }

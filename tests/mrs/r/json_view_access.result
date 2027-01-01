@@ -53,12 +53,6 @@ OK
 GET /svc/sakila/city/55
 {
     "city": "Barcelona",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/55"
-        }
-    ],
     "city_id": 55,
     "country": {
         "country": "Venezuela",
@@ -88,12 +82,6 @@ OK
 PUT /svc/sakila/city/55 (payload-size:199)
 {
     "city": "Barcelona1",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/55"
-        }
-    ],
     "city_id": 55,
     "country": {
         "country": "Venezuela",
@@ -123,12 +111,6 @@ OK
 PUT /svc/sakila/city/1000 (payload-size:201)
 {
     "city": "New City 1",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/1000"
-        }
-    ],
     "city_id": 1000,
     "country": {
         "country": "Venezuela",
@@ -182,12 +164,6 @@ OK
 POST /svc/sakila/city_C (payload-size:201)
 {
     "city": "New City 2",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city_C/1001"
-        }
-    ],
     "city_id": 1001,
     "country": {
         "country": "Venezuela",
@@ -308,12 +284,6 @@ GET /svc/sakila/city_R?limit=1
     "items": [
         {
             "city": "A Corua (La Corua)",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city_R/1"
-                }
-            ],
             "city_id": 1,
             "country": {
                 "country": "Spain",
@@ -330,17 +300,7 @@ GET /svc/sakila/city_R?limit=1
     "limit": 1,
     "offset": 0,
     "hasMore": true,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city_R/"
-        },
-        {
-            "rel": "next",
-            "href": "/svc/sakila/city_R/?offset=1&limit=1"
-        }
-    ]
+    "count": 1
 }
 OK
 DELETE /svc/sakila/city_R?id=1
@@ -406,12 +366,6 @@ OK
 PUT /svc/sakila/city_U/55 (payload-size:199)
 {
     "city": "Barcelona1",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city_U/55"
-        }
-    ],
     "city_id": 55,
     "country": {
         "country": "Venezuela",

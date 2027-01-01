@@ -1188,3 +1188,10 @@ See `.claude/PROJECT_CONTEXT.md` (`/read-checkpoint`), kept up to date by `/chec
 - `helper::json::merge_objects()` merges objects inside objects the same way. It holds for every group (`sqlQuery`, `logging`, `http`, `headers`). A null is a value of its own and hides the inherited one.
 - A negative `cacheTimeToLive` means no caching; it was converted to an unsigned number, which is undefined.
 - Tests: `JsonMerge.*` in `tests/test_helper_json.cc`.
+
+### 2027-01-01: no links in the answers by default
+
+- The shell and the VS Code extension gave new services the option `includeLinksInResults: false`, which the daemon never read: it reads `result.includeLinks`, with the default `true`. Neither SDK uses the links (both hide them from the app), and a page of 25 small rows is a fifth smaller without them.
+- `result.includeLinks` is `false` by default (`interface/rest_handler.h`), so that no tool has to write it; the tools no longer write the other option.
+- The answers of POST and PUT had links whatever the option said (upstream); they follow it now.
+- Tests: `options_include_links_table_feed.test` covers the default, the answers of writes and the option on each level. The tests about links (`url_host`, `authentication_url_host`, `table_offset_limit`, `table_feed_pk_matching`) and `response_cache`, which fills a small cache, turn them on; the results of the others were recorded again and differ only by the links.

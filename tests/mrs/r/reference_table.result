@@ -11,12 +11,6 @@
 GET /svc/sakila/city1/1
 {
     "city": "A Corua (La Corua)",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city1/1"
-        }
-    ],
     "city_id": 1,
     "country": "Spain",
     "country_id": 87,
@@ -29,12 +23,6 @@ OK
 GET /svc/sakila/city2/1
 {
     "city": "A Corua (La Corua)",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city2/1"
-        }
-    ],
     "city_id": 1,
     "country": {
         "country": "Spain",

@@ -212,6 +212,13 @@ transaction is there (`MASTER_GTID_WAIT`), for `sqlQuery.wait` seconds
   lost the others its schema or service had set. A null is a value of its own
   and hides the inherited one.
 
+- **No links by default.** Answers have `links` only when the service, the REST
+  schema or the endpoint sets `{"result": {"includeLinks": true}}`; MRS
+  includes them unless the option is `false`. The option also holds for the
+  answers of `POST` and `PUT`, where MRS always includes them. Only the metadata
+  catalog always has them, as in MRS. A feed keeps
+  `limit`, `offset`, `count` and `hasMore`, which is what the SDKs page with.
+
 - **The endpoint response cache** (`result.cacheTimeToLive` in an endpoint's
   options):
   - A cached answer is at most its time-to-live old; nothing else ends an

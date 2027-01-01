@@ -70,12 +70,6 @@ PUT /svc/test/date/2 (payload-size:26)
 {
     "dt": "2002-02-02",
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/date/2"
-        }
-    ],
     "_metadata": {
         "etag": "8808F1BBF24BEA14EF3B51C6E2AA28DA46A1C224B431473AF6976DB3DC66A83E",
         "gtid": "GTID"
@@ -86,12 +80,6 @@ PUT /svc/test/date/2 (payload-size:26)
 {
     "dt": "2000-01-01",
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/date/2"
-        }
-    ],
     "_metadata": {
         "etag": "845FE796F38D88503FDFADB5432177CEB2EE9DEBE0AD8D70056CDBDF925EE66B",
         "gtid": "GTID"
@@ -134,12 +122,6 @@ GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%22%7D%7D
         {
             "dt": "2024-10-01",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/date/1"
-                }
-            ],
             "_metadata": {
                 "etag": "A120429FDA2B51C4373EC3D69467D3FCB189CC7FD73EDBC9FAEB633884C9CDA6"
             }
@@ -148,13 +130,7 @@ GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%22%7D%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/date/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%22%7D%7D
@@ -163,12 +139,6 @@ GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%22%7D%7D
         {
             "dt": "2024-10-01",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/date/1"
-                }
-            ],
             "_metadata": {
                 "etag": "A120429FDA2B51C4373EC3D69467D3FCB189CC7FD73EDBC9FAEB633884C9CDA6"
             }
@@ -177,13 +147,7 @@ GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24date%22:%222024-10-01%22%7D%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/date/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24date%22:%222000-01-01%22%7D%7D
@@ -192,12 +156,6 @@ GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24date%22:%222000-01-01%22%7D%7D
         {
             "dt": "2000-01-01",
             "id": 2,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/date/2"
-                }
-            ],
             "_metadata": {
                 "etag": "845FE796F38D88503FDFADB5432177CEB2EE9DEBE0AD8D70056CDBDF925EE66B"
             }
@@ -206,13 +164,7 @@ GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24date%22:%222000-01-01%22%7D%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/date/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24eq%22:%7B%22%24date%22:%222024-10-01%22%7D%7D%7D
@@ -221,12 +173,6 @@ GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24eq%22:%7B%22%24date%22:%222024-10-01%
         {
             "dt": "2024-10-01",
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/date/1"
-                }
-            ],
             "_metadata": {
                 "etag": "A120429FDA2B51C4373EC3D69467D3FCB189CC7FD73EDBC9FAEB633884C9CDA6"
             }
@@ -235,13 +181,7 @@ GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24eq%22:%7B%22%24date%22:%222024-10-01%
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/date/"
-        }
-    ]
+    "count": 1
 }
 OK
 
@@ -253,12 +193,6 @@ GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24null%22:null%7D%7D
         {
             "dt": null,
             "id": 3,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/date/3"
-                }
-            ],
             "_metadata": {
                 "etag": "EA211F9FD737B25F6E3FCE756A311309F8C0234A8E6C758555078E902ACEAD25"
             }
@@ -267,13 +201,7 @@ GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24null%22:null%7D%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/date/"
-        }
-    ]
+    "count": 1
 }
 OK
 
@@ -285,12 +213,6 @@ GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24gt%22:%7B%22%24date%22:%222024-10-01%
         {
             "dt": "2026-10-01",
             "id": 4,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/date/4"
-                }
-            ],
             "_metadata": {
                 "etag": "E9369C4B3DE63FF0F2CBC445D44F19A7F5A5F6710E5A47F188529CB3F53E485D"
             }
@@ -299,13 +221,7 @@ GET /svc/test/date/?q=%7B%22dt%22:%7B%22%24gt%22:%7B%22%24date%22:%222024-10-01%
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/date/"
-        }
-    ]
+    "count": 1
 }
 OK
 DROP TABLE `test`.`date_values`;

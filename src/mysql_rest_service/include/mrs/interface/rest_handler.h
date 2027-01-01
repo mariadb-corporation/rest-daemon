@@ -120,7 +120,8 @@ class Options {
 
   class Result {
    public:
-    bool include_links{true};
+    // restd: off unless an option asks for them (MRS: on)
+    bool include_links{false};
     uint64_t cache_ttl_ms{0};
   } result;
 };

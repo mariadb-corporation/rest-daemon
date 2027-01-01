@@ -36,6 +36,8 @@ INSERT INTO `basic_schema`.`table4` (`id`, `first_name`, `last_name`)
 # The test uses HOST to have only paths in HREF fields.
 --let $mrs_add_service_path="/svc"
 --let $mrs_add_host_name=""
+# restd: with links, so that the answers fill the small cache
+--let $mrs_add_service_options='{"logging":{"exceptions":true},"result":{"includeLinks":true}}'
 --source ../include/mrs/service/add.inc
 
 --let $mrs_add_schema=basic_schema
