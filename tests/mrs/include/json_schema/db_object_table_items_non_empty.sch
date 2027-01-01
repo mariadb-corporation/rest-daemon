@@ -1,6 +1,6 @@
 {
   "type":"object",
-  "required":["items","limit","offset","count", "links"],
+  "required":["items","limit","offset","count"],
   "properties": {
      "count" : {"type" : "number", "minumum":1},
      "offset" : {"type" : "number", "minumum":0},

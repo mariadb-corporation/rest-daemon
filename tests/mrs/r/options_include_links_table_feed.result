@@ -21,15 +21,29 @@
 # 2. in FEED response when the output is limited
 # 3. in OBJECT response when selecting object by ID
 #
+## IV. No links without the option (restd), also in the answer of a write
+#
+# 1. in FEED response
+# 2. in OBJECT response
+# 3. in the answer of PUT and POST
+#
+## V. Links with the option of the service, also in the answer of a write
+#
+# 1. in OBJECT response
+# 2. in the answer of PUT and POST
 #
 # Registred SERVICE at path: /svc
 # Registred DB_SCHEMA at path: /svc/basic
 # Registred DB_OBJECT at path: /svc/basic/t_disabled
+# Registred DB_OBJECT at path: /svc/basic/t_enabled
 # Registred DB_SCHEMA at path: /svc/basic_disabled
 # Registred DB_OBJECT at path: /svc/basic_disabled/t
 # Registred SERVICE at path: /svc_disabled
 # Registred DB_SCHEMA at path: /svc_disabled/basic
 # Registred DB_OBJECT at path: /svc_disabled/basic/t
+# Registred SERVICE at path: /svc_default
+# Registred DB_SCHEMA at path: /svc_default/basic
+# Registred DB_OBJECT at path: /svc_default/basic/t
 
 #
 # I.1
@@ -444,6 +458,165 @@ GET /svc_disabled/basic/t/2
     "comments": null,
     "_metadata": {
         "etag": "1B017990C8867C372BABE8FB25CBF888A124F0AB369E93B2BBCE93E54CB95CC0"
+    }
+}
+OK
+
+#
+# IV.1
+GET /svc_default/basic/t
+{
+    "items": [
+        {
+            "id": 1,
+            "date": "1977-01-21 00:00:00.000000",
+            "name": "First row",
+            "comments": "First comment",
+            "_metadata": {
+                "etag": "77004781476882B937CFE9FFC837CC8FC1D13F717B87F6ABCE20142D1C4140D6"
+            }
+        },
+        {
+            "id": 2,
+            "date": "1977-01-21 00:00:00.000000",
+            "name": "Second row",
+            "comments": null,
+            "_metadata": {
+                "etag": "1B017990C8867C372BABE8FB25CBF888A124F0AB369E93B2BBCE93E54CB95CC0"
+            }
+        },
+        {
+            "id": 3,
+            "date": "1977-02-21 00:00:00.000000",
+            "name": "Thrid row",
+            "comments": null,
+            "_metadata": {
+                "etag": "8452D3ACF0544F4374F884CBB0E67AF11796FE01D9DB4D1030E77E8C88A6C920"
+            }
+        },
+        {
+            "id": 4,
+            "date": "1977-01-21 00:00:00.000000",
+            "name": "4th row",
+            "comments": "This row was inserted as forth row.",
+            "_metadata": {
+                "etag": "77D22C3AD6791B7D2F5726E69EB8CA1170A0DCD260C358C0814C4309F0C2D256"
+            }
+        },
+        {
+            "id": 5,
+            "date": "2021-03-01 00:00:00.000000",
+            "name": "5th row",
+            "comments": "",
+            "_metadata": {
+                "etag": "B2A00FB481AFAC2EC5D1F0DC08866B5C0CB04E6CD75261035645CBED7AB38E66"
+            }
+        },
+        {
+            "id": 6,
+            "date": "2023-01-21 00:00:00.000000",
+            "name": "6th row",
+            "comments": "...",
+            "_metadata": {
+                "etag": "DE9C4990791F573DB49865FAB65A0C23A1F77E5BE1D1FD39D5F558BC3C1EC1AB"
+            }
+        }
+    ]
+}
+OK
+
+#
+# IV.2
+GET /svc_default/basic/t/1
+{
+    "id": 1,
+    "date": "1977-01-21 00:00:00.000000",
+    "name": "First row",
+    "comments": "First comment",
+    "_metadata": {
+        "etag": "77004781476882B937CFE9FFC837CC8FC1D13F717B87F6ABCE20142D1C4140D6"
+    }
+}
+OK
+
+#
+# IV.3
+PUT /svc_default/basic/t/1 (payload-size:68)
+{
+    "id": 1,
+    "date": "1977-01-21 00:00:00.000000",
+    "name": "put",
+    "comments": "c",
+    "_metadata": {
+        "etag": "4F0E0EC3322437C028E95273E1CD2B072A1876FA1BF9013C56FCB905B0C17E77"
+    }
+}
+OK
+POST /svc_default/basic/t (payload-size:71)
+{
+    "id": 100,
+    "date": "1977-01-21 00:00:00.000000",
+    "name": "post",
+    "comments": "c",
+    "_metadata": {
+        "etag": "C337708478D9617E0715064D76A40DE4FEE3FDC15A408899ED1D533041CFBB32"
+    }
+}
+OK
+
+#
+# V.1
+GET /svc/basic/t_enabled/1
+{
+    "id": 1,
+    "date": "1977-01-21 00:00:00.000000",
+    "name": "put",
+    "links": [
+        {
+            "rel": "self",
+            "href": "/svc/basic/t_enabled/1"
+        }
+    ],
+    "comments": "c",
+    "_metadata": {
+        "etag": "4F0E0EC3322437C028E95273E1CD2B072A1876FA1BF9013C56FCB905B0C17E77"
+    }
+}
+OK
+
+#
+# V.2
+PUT /svc/basic/t_enabled/1 (payload-size:74)
+{
+    "id": 1,
+    "date": "1977-01-21 00:00:00.000000",
+    "name": "put again",
+    "links": [
+        {
+            "rel": "self",
+            "href": "/svc/basic/t_enabled/1"
+        }
+    ],
+    "comments": "c",
+    "_metadata": {
+        "etag": "22FD55FE739DF0F20AFB0B16637B149ED63488C68F4FBC08FC5FDAF3A3012A4C"
+    }
+}
+OK
+POST /svc/basic/t_enabled (payload-size:77)
+{
+    "id": 101,
+    "date": "1977-01-21 00:00:00.000000",
+    "name": "post again",
+    "links": [
+        {
+            "rel": "self",
+            "href": "/svc/basic/t_enabled/101"
+        }
+    ],
+    "comments": "c",
+    "_metadata": {
+        "etag": "DC48C7E83AA22E287BC2325A6FD1F9A55DC99D81D733368D5FEBE0C804E8605A"
     }
 }
 OK

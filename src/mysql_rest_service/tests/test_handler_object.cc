@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2022, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -239,7 +239,7 @@ TEST_F(HandleObjectTests, fetch_object_feed) {
           // restd: members in the order the documents render them (key
           // length, then bytewise), see JsonQueryBuilder::join_select_items()
           StartsWith("SET STATEMENT max_statement_time=2 FOR SELECT "
-                     "JSON_OBJECT('links', JSON_ARRAY(), 'column1', "
+                     "JSON_OBJECT('column1', "
                      "`t0`.`column1`, 'column2', `t0`.`column2`, 'column3', "
                      "`t0`.`column3`)"),
           _, _));
@@ -275,7 +275,7 @@ TEST_F(HandleObjectTests, fetch_object_single) {
           // restd: members in the order the documents render them (key
           // length, then bytewise), see JsonQueryBuilder::join_select_items()
           StartsWith("SET STATEMENT max_statement_time=2 FOR SELECT "
-                     "JSON_OBJECT('links', JSON_ARRAY(), 'column1', "
+                     "JSON_OBJECT('column1', "
                      "`t0`.`column1`, 'column2', `t0`.`column2`, 'column3', "
                      "`t0`.`column3`)"),
           _, _));

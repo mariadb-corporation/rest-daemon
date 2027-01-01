@@ -4,8 +4,7 @@
       "_metadata",
       "id",
       "date",
-      "name",
-      "links"
+      "name"
    ],
   "properties": {
      "comment": {"type": "string"},

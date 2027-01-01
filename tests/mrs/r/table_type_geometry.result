@@ -146,12 +146,6 @@ PUT /svc/test/geo0/2 (payload-size:64)
         ]
     },
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/geo0/2"
-        }
-    ],
     "_metadata": {
         "etag": "AD940DBD3B2BAEFE438B8E0778573C339EC998D81C90F7E503CFAB4959AB81F5"
     }
@@ -167,12 +161,6 @@ PUT /svc/test/geo0/2 (payload-size:52)
         ]
     },
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/geo0/2"
-        }
-    ],
     "_metadata": {
         "etag": "19FC0492E776030209DB439EEBFEAA29942D72ABD1E5DC6107A2EFA905D82BB8"
     }
@@ -193,12 +181,6 @@ GET /svc/test/geo0/?q=%7B%22g%22:%22POINT%28100%200%29%22%7D
                 ]
             },
             "id": 2,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/geo0/2"
-                }
-            ],
             "_metadata": {
                 "etag": "19FC0492E776030209DB439EEBFEAA29942D72ABD1E5DC6107A2EFA905D82BB8"
             }
@@ -207,13 +189,7 @@ GET /svc/test/geo0/?q=%7B%22g%22:%22POINT%28100%200%29%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/geo0/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/geo0/?q=%7B%22g%22:%22POINT%280%200%29%22%7D
@@ -228,12 +204,6 @@ GET /svc/test/geo0/?q=%7B%22g%22:%22POINT%280%200%29%22%7D
                 ]
             },
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/geo0/1"
-                }
-            ],
             "_metadata": {
                 "etag": "CBA04B04B3ADC70C88639A1480041F59A9215A92E1EC6A7F7E0BF954238A007C"
             }
@@ -242,13 +212,7 @@ GET /svc/test/geo0/?q=%7B%22g%22:%22POINT%280%200%29%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/geo0/"
-        }
-    ]
+    "count": 1
 }
 OK
 
@@ -266,12 +230,6 @@ GET /svc/test/geo0/?q=%7B%22g%22:%7B%22type%22:%22Point%22,%22coordinates%22:%5B
                 ]
             },
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/geo0/1"
-                }
-            ],
             "_metadata": {
                 "etag": "CBA04B04B3ADC70C88639A1480041F59A9215A92E1EC6A7F7E0BF954238A007C"
             }
@@ -280,13 +238,7 @@ GET /svc/test/geo0/?q=%7B%22g%22:%7B%22type%22:%22Point%22,%22coordinates%22:%5B
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/geo0/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/geo0/?q=%7B%22g%22:%7B%22type%22:%22Point%22,%22coordinates%22:%5B100,0%5D%7D%7D
@@ -301,12 +253,6 @@ GET /svc/test/geo0/?q=%7B%22g%22:%7B%22type%22:%22Point%22,%22coordinates%22:%5B
                 ]
             },
             "id": 2,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/geo0/2"
-                }
-            ],
             "_metadata": {
                 "etag": "19FC0492E776030209DB439EEBFEAA29942D72ABD1E5DC6107A2EFA905D82BB8"
             }
@@ -315,13 +261,7 @@ GET /svc/test/geo0/?q=%7B%22g%22:%7B%22type%22:%22Point%22,%22coordinates%22:%5B
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/geo0/"
-        }
-    ]
+    "count": 1
 }
 OK
 
@@ -405,12 +345,6 @@ PUT /svc/test/geo4326/2 (payload-size:63)
         ]
     },
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/geo4326/2"
-        }
-    ],
     "_metadata": {
         "etag": "BA71E3C4491F38150A3B5631140E84C2964C1DB64C7B932B2592517B23D00AE3"
     }
@@ -426,12 +360,6 @@ PUT /svc/test/geo4326/2 (payload-size:51)
         ]
     },
     "id": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/geo4326/2"
-        }
-    ],
     "_metadata": {
         "etag": "AC89919C79A6E86FE686616E319C888FA48ABFA95F097957B7AF62C0327DB236"
     }
@@ -452,12 +380,6 @@ GET /svc/test/geo4326/?q=%7B%22g%22:%22POINT%2880%200%29%22%7D
                 ]
             },
             "id": 2,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/geo4326/2"
-                }
-            ],
             "_metadata": {
                 "etag": "AC89919C79A6E86FE686616E319C888FA48ABFA95F097957B7AF62C0327DB236"
             }
@@ -471,12 +393,6 @@ GET /svc/test/geo4326/?q=%7B%22g%22:%22POINT%2880%200%29%22%7D
                 ]
             },
             "id": 3,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/geo4326/3"
-                }
-            ],
             "_metadata": {
                 "etag": "8A61BA05825F199B199EB8676C7CBFC93C98842ED2BD6C760DB5E38834085A26"
             }
@@ -485,13 +401,7 @@ GET /svc/test/geo4326/?q=%7B%22g%22:%22POINT%2880%200%29%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/geo4326/"
-        }
-    ]
+    "count": 2
 }
 OK
 GET /svc/test/geo4326/?q=%7B%22g%22:%22POINT%280%200%29%22%7D
@@ -506,12 +416,6 @@ GET /svc/test/geo4326/?q=%7B%22g%22:%22POINT%280%200%29%22%7D
                 ]
             },
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/geo4326/1"
-                }
-            ],
             "_metadata": {
                 "etag": "CBA04B04B3ADC70C88639A1480041F59A9215A92E1EC6A7F7E0BF954238A007C"
             }
@@ -520,13 +424,7 @@ GET /svc/test/geo4326/?q=%7B%22g%22:%22POINT%280%200%29%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/geo4326/"
-        }
-    ]
+    "count": 1
 }
 OK
 
@@ -544,12 +442,6 @@ GET /svc/test/geo4326/?q=%7B%22g%22:%7B%22type%22:%22Point%22,%22coordinates%22:
                 ]
             },
             "id": 1,
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/test/geo4326/1"
-                }
-            ],
             "_metadata": {
                 "etag": "CBA04B04B3ADC70C88639A1480041F59A9215A92E1EC6A7F7E0BF954238A007C"
             }
@@ -558,13 +450,7 @@ GET /svc/test/geo4326/?q=%7B%22g%22:%7B%22type%22:%22Point%22,%22coordinates%22:
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/geo4326/"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/test/geo4326/?q=%7B%22g%22:%7B%22type%22:%22Point%22,%22coordinates%22:%5B0,80%5D%7D%7D
@@ -573,13 +459,7 @@ GET /svc/test/geo4326/?q=%7B%22g%22:%7B%22type%22:%22Point%22,%22coordinates%22:
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/test/geo4326/"
-        }
-    ]
+    "count": 0
 }
 OK
 DROP TABLE test.geo0;

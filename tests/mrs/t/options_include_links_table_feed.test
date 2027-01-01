@@ -25,6 +25,16 @@
 --echo # 2. in FEED response when the output is limited
 --echo # 3. in OBJECT response when selecting object by ID
 --echo #
+--echo ## IV. No links without the option (restd), also in the answer of a write
+--echo #
+--echo # 1. in FEED response
+--echo # 2. in OBJECT response
+--echo # 3. in the answer of PUT and POST
+--echo #
+--echo ## V. Links with the option of the service, also in the answer of a write
+--echo #
+--echo # 1. in OBJECT response
+--echo # 2. in the answer of PUT and POST
 --echo #
 
 --source ../include/mrs/start_object_definition.inc
@@ -32,6 +42,7 @@
 # The test uses HOST to have only paths in HREF fields.
 --let $mrs_add_service_path="/svc"
 --let $mrs_add_host_name=""
+--let $mrs_add_service_options='{"result":{"includeLinks":true}}'
 --source ../include/mrs/service/add.inc
 
 --let $mrs_add_schema=basic_schema
@@ -41,6 +52,10 @@
 --let $mrs_add_db_object=table2
 --let $mrs_add_db_object_path=/t_disabled
 --let $mrs_add_db_object_options='{"result":{"includeLinks":false}}'
+--source ../include/mrs/db_object/add.inc
+
+--let $mrs_add_db_object=table2
+--let $mrs_add_db_object_path=/t_enabled
 --source ../include/mrs/db_object/add.inc
 
 
@@ -57,6 +72,18 @@
 --let $mrs_add_service_path="/svc_disabled"
 --let $mrs_add_host_name=""
 --let $mrs_add_service_options='{"result":{"includeLinks":false}}'
+--source ../include/mrs/service/add.inc
+
+--let $mrs_add_schema=basic_schema
+--let $mrs_add_schema_path=/basic
+--source ../include/mrs/db_schema/add.inc
+
+--let $mrs_add_db_object=table2
+--let $mrs_add_db_object_path=/t
+--source ../include/mrs/db_object/add.inc
+
+--let $mrs_add_service_path="/svc_default"
+--let $mrs_add_host_name=""
 --source ../include/mrs/service/add.inc
 
 --let $mrs_add_schema=basic_schema
@@ -144,6 +171,49 @@ let $MRS_CLIENT_OBJECT=$MRS_CLIENT_ARGS --json-schema-file $SCHEMA_DIR/object_wi
 --echo # III.3
 --exec $MRS_CLIENT_OBJECT --path /svc_disabled/basic/t/1
 --exec $MRS_CLIENT_OBJECT --path /svc_disabled/basic/t/2
+
+--echo
+--echo #
+--echo # IV.1
+--exec $MRS_CLIENT_ITEMS --path /svc_default/basic/t
+
+--echo
+--echo #
+--echo # IV.2
+--exec $MRS_CLIENT_OBJECT --path /svc_default/basic/t/1
+
+--echo
+--echo #
+--echo # IV.3
+--let $mrs_client_exe_args=$MRS_CLIENT_OBJECT
+--let $mrs_client_arg_path='/svc_default/basic/t/1'
+--let $mrs_client_arg_request_type=PUT
+--let $mrs_client_arg_payload='{"id":1, "name":"put", "date":"1977-01-21 00:00:00", "comments":"c"}'
+--source ../include/mrs/mrs_client.inc
+
+--let $mrs_client_exe_args=$MRS_CLIENT_OBJECT
+--let $mrs_client_arg_path='/svc_default/basic/t'
+--let $mrs_client_arg_request_type=POST
+--let $mrs_client_arg_payload='{"id":100, "name":"post", "date":"1977-01-21 00:00:00", "comments":"c"}'
+--source ../include/mrs/mrs_client.inc
+
+--echo
+--echo #
+--echo # V.1
+--exec $MRS_CLIENT_ARGS --path /svc/basic/t_enabled/1
+
+--echo
+--echo #
+--echo # V.2
+--let $mrs_client_arg_path='/svc/basic/t_enabled/1'
+--let $mrs_client_arg_request_type=PUT
+--let $mrs_client_arg_payload='{"id":1, "name":"put again", "date":"1977-01-21 00:00:00", "comments":"c"}'
+--source ../include/mrs/mrs_client.inc
+
+--let $mrs_client_arg_path='/svc/basic/t_enabled'
+--let $mrs_client_arg_request_type=POST
+--let $mrs_client_arg_payload='{"id":101, "name":"post again", "date":"1977-01-21 00:00:00", "comments":"c"}'
+--source ../include/mrs/mrs_client.inc
 
 
 # Cleanup

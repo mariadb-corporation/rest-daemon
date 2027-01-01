@@ -88,12 +88,6 @@ GET /svc/sakila/city
     "items": [
         {
             "city": "A Corua (La Corua)",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/1"
-                }
-            ],
             "city_id": 1,
             "country": {
                 "country": "Spain",
@@ -108,12 +102,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Abha",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/2"
-                }
-            ],
             "city_id": 2,
             "country": {
                 "country": "Saudi Arabia",
@@ -128,12 +116,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Abu Dhabi",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/3"
-                }
-            ],
             "city_id": 3,
             "country": {
                 "country": "United Arab Emirates",
@@ -148,12 +130,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Acua",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/4"
-                }
-            ],
             "city_id": 4,
             "country": {
                 "country": "Mexico",
@@ -168,12 +144,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Adana",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/5"
-                }
-            ],
             "city_id": 5,
             "country": {
                 "country": "Turkey",
@@ -188,12 +158,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Addis Abeba",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/6"
-                }
-            ],
             "city_id": 6,
             "country": {
                 "country": "Ethiopia",
@@ -208,12 +172,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Aden",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/7"
-                }
-            ],
             "city_id": 7,
             "country": {
                 "country": "Yemen",
@@ -228,12 +186,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Adoni",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/8"
-                }
-            ],
             "city_id": 8,
             "country": {
                 "country": "India",
@@ -248,12 +200,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Ahmadnagar",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/9"
-                }
-            ],
             "city_id": 9,
             "country": {
                 "country": "India",
@@ -268,12 +214,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Akishima",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/10"
-                }
-            ],
             "city_id": 10,
             "country": {
                 "country": "Japan",
@@ -288,12 +228,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Akron",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/11"
-                }
-            ],
             "city_id": 11,
             "country": {
                 "country": "United States",
@@ -308,12 +242,6 @@ GET /svc/sakila/city
         },
         {
             "city": "al-Ayn",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/12"
-                }
-            ],
             "city_id": 12,
             "country": {
                 "country": "United Arab Emirates",
@@ -328,12 +256,6 @@ GET /svc/sakila/city
         },
         {
             "city": "al-Hawiya",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/13"
-                }
-            ],
             "city_id": 13,
             "country": {
                 "country": "Saudi Arabia",
@@ -348,12 +270,6 @@ GET /svc/sakila/city
         },
         {
             "city": "al-Manama",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/14"
-                }
-            ],
             "city_id": 14,
             "country": {
                 "country": "Bahrain",
@@ -368,12 +284,6 @@ GET /svc/sakila/city
         },
         {
             "city": "al-Qadarif",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/15"
-                }
-            ],
             "city_id": 15,
             "country": {
                 "country": "Sudan",
@@ -388,12 +298,6 @@ GET /svc/sakila/city
         },
         {
             "city": "al-Qatif",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/16"
-                }
-            ],
             "city_id": 16,
             "country": {
                 "country": "Saudi Arabia",
@@ -408,12 +312,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Alessandria",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/17"
-                }
-            ],
             "city_id": 17,
             "country": {
                 "country": "Italy",
@@ -428,12 +326,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Allappuzha (Alleppey)",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/18"
-                }
-            ],
             "city_id": 18,
             "country": {
                 "country": "India",
@@ -448,12 +340,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Allende",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/19"
-                }
-            ],
             "city_id": 19,
             "country": {
                 "country": "Mexico",
@@ -468,12 +354,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Almirante Brown",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/20"
-                }
-            ],
             "city_id": 20,
             "country": {
                 "country": "Argentina",
@@ -488,12 +368,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Alvorada",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/21"
-                }
-            ],
             "city_id": 21,
             "country": {
                 "country": "Brazil",
@@ -508,12 +382,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Ambattur",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/22"
-                }
-            ],
             "city_id": 22,
             "country": {
                 "country": "India",
@@ -528,12 +396,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Amersfoort",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/23"
-                }
-            ],
             "city_id": 23,
             "country": {
                 "country": "Netherlands",
@@ -548,12 +410,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Amroha",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/24"
-                }
-            ],
             "city_id": 24,
             "country": {
                 "country": "India",
@@ -568,12 +424,6 @@ GET /svc/sakila/city
         },
         {
             "city": "Angra dos Reis",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/25"
-                }
-            ],
             "city_id": 25,
             "country": {
                 "country": "Brazil",
@@ -590,17 +440,7 @@ GET /svc/sakila/city
     "limit": 25,
     "offset": 0,
     "hasMore": true,
-    "count": 25,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/"
-        },
-        {
-            "rel": "next",
-            "href": "/svc/sakila/city/?offset=25"
-        }
-    ]
+    "count": 25
 }
 OK
 GET /svc/sakila/city?limit=2
@@ -608,12 +448,6 @@ GET /svc/sakila/city?limit=2
     "items": [
         {
             "city": "A Corua (La Corua)",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/1"
-                }
-            ],
             "city_id": 1,
             "country": {
                 "country": "Spain",
@@ -628,12 +462,6 @@ GET /svc/sakila/city?limit=2
         },
         {
             "city": "Abha",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/2"
-                }
-            ],
             "city_id": 2,
             "country": {
                 "country": "Saudi Arabia",
@@ -650,17 +478,7 @@ GET /svc/sakila/city?limit=2
     "limit": 2,
     "offset": 0,
     "hasMore": true,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/"
-        },
-        {
-            "rel": "next",
-            "href": "/svc/sakila/city/?offset=2&limit=2"
-        }
-    ]
+    "count": 2
 }
 OK
 GET /svc/sakila/city?limit=0
@@ -669,17 +487,7 @@ GET /svc/sakila/city?limit=0
     "limit": 0,
     "offset": 0,
     "hasMore": true,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/"
-        },
-        {
-            "rel": "next",
-            "href": "/svc/sakila/city/?offset=0&limit=0"
-        }
-    ]
+    "count": 0
 }
 OK
 GET /svc/sakila/city?limit=1&offset=2
@@ -687,12 +495,6 @@ GET /svc/sakila/city?limit=1&offset=2
     "items": [
         {
             "city": "Abu Dhabi",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/3"
-                }
-            ],
             "city_id": 3,
             "country": {
                 "country": "United Arab Emirates",
@@ -709,25 +511,7 @@ GET /svc/sakila/city?limit=1&offset=2
     "limit": 1,
     "offset": 2,
     "hasMore": true,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/"
-        },
-        {
-            "rel": "next",
-            "href": "/svc/sakila/city/?offset=3&limit=1"
-        },
-        {
-            "rel": "prev",
-            "href": "/svc/sakila/city/?offset=1&limit=1"
-        },
-        {
-            "rel": "first",
-            "href": "/svc/sakila/city/?limit=1"
-        }
-    ]
+    "count": 1
 }
 OK
 GET /svc/sakila/city?offset=10
@@ -735,12 +519,6 @@ GET /svc/sakila/city?offset=10
     "items": [
         {
             "city": "Akron",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/11"
-                }
-            ],
             "city_id": 11,
             "country": {
                 "country": "United States",
@@ -755,12 +533,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "al-Ayn",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/12"
-                }
-            ],
             "city_id": 12,
             "country": {
                 "country": "United Arab Emirates",
@@ -775,12 +547,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "al-Hawiya",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/13"
-                }
-            ],
             "city_id": 13,
             "country": {
                 "country": "Saudi Arabia",
@@ -795,12 +561,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "al-Manama",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/14"
-                }
-            ],
             "city_id": 14,
             "country": {
                 "country": "Bahrain",
@@ -815,12 +575,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "al-Qadarif",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/15"
-                }
-            ],
             "city_id": 15,
             "country": {
                 "country": "Sudan",
@@ -835,12 +589,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "al-Qatif",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/16"
-                }
-            ],
             "city_id": 16,
             "country": {
                 "country": "Saudi Arabia",
@@ -855,12 +603,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Alessandria",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/17"
-                }
-            ],
             "city_id": 17,
             "country": {
                 "country": "Italy",
@@ -875,12 +617,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Allappuzha (Alleppey)",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/18"
-                }
-            ],
             "city_id": 18,
             "country": {
                 "country": "India",
@@ -895,12 +631,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Allende",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/19"
-                }
-            ],
             "city_id": 19,
             "country": {
                 "country": "Mexico",
@@ -915,12 +645,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Almirante Brown",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/20"
-                }
-            ],
             "city_id": 20,
             "country": {
                 "country": "Argentina",
@@ -935,12 +659,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Alvorada",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/21"
-                }
-            ],
             "city_id": 21,
             "country": {
                 "country": "Brazil",
@@ -955,12 +673,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Ambattur",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/22"
-                }
-            ],
             "city_id": 22,
             "country": {
                 "country": "India",
@@ -975,12 +687,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Amersfoort",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/23"
-                }
-            ],
             "city_id": 23,
             "country": {
                 "country": "Netherlands",
@@ -995,12 +701,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Amroha",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/24"
-                }
-            ],
             "city_id": 24,
             "country": {
                 "country": "India",
@@ -1015,12 +715,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Angra dos Reis",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/25"
-                }
-            ],
             "city_id": 25,
             "country": {
                 "country": "Brazil",
@@ -1035,12 +729,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Anpolis",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/26"
-                }
-            ],
             "city_id": 26,
             "country": {
                 "country": "Brazil",
@@ -1055,12 +743,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Antofagasta",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/27"
-                }
-            ],
             "city_id": 27,
             "country": {
                 "country": "Chile",
@@ -1075,12 +757,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Aparecida de Goinia",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/28"
-                }
-            ],
             "city_id": 28,
             "country": {
                 "country": "Brazil",
@@ -1095,12 +771,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Apeldoorn",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/29"
-                }
-            ],
             "city_id": 29,
             "country": {
                 "country": "Netherlands",
@@ -1115,12 +785,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Araatuba",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/30"
-                }
-            ],
             "city_id": 30,
             "country": {
                 "country": "Brazil",
@@ -1135,12 +799,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Arak",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/31"
-                }
-            ],
             "city_id": 31,
             "country": {
                 "country": "Iran",
@@ -1155,12 +813,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Arecibo",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/32"
-                }
-            ],
             "city_id": 32,
             "country": {
                 "country": "Puerto Rico",
@@ -1175,12 +827,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Arlington",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/33"
-                }
-            ],
             "city_id": 33,
             "country": {
                 "country": "United States",
@@ -1195,12 +841,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Ashdod",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/34"
-                }
-            ],
             "city_id": 34,
             "country": {
                 "country": "Israel",
@@ -1215,12 +855,6 @@ GET /svc/sakila/city?offset=10
         },
         {
             "city": "Ashgabat",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/35"
-                }
-            ],
             "city_id": 35,
             "country": {
                 "country": "Turkmenistan",
@@ -1237,37 +871,13 @@ GET /svc/sakila/city?offset=10
     "limit": 25,
     "offset": 10,
     "hasMore": true,
-    "count": 25,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/"
-        },
-        {
-            "rel": "next",
-            "href": "/svc/sakila/city/?offset=35"
-        },
-        {
-            "rel": "prev",
-            "href": "/svc/sakila/city/?offset=0"
-        },
-        {
-            "rel": "first",
-            "href": "/svc/sakila/city"
-        }
-    ]
+    "count": 25
 }
 OK
 # RR2 - On a GET request of a resource path with an id, the defined view must be queried and returned for that id. If the id doesnt exist, a 404 must be returned.
 GET /svc/sakila/city/45
 {
     "city": "Baha Blanca",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/45"
-        }
-    ],
     "city_id": 45,
     "country": {
         "country": "Argentina",
@@ -1293,12 +903,6 @@ GET /svc/sakila/city?q=%7B%22city%22:%7B%22%24like%22:%22New%25%22%7D%7D
     "items": [
         {
             "city": "Newcastle",
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/sakila/city/364"
-                }
-            ],
             "city_id": 364,
             "country": {
                 "country": "South Africa",
@@ -1315,25 +919,13 @@ GET /svc/sakila/city?q=%7B%22city%22:%7B%22%24like%22:%22New%25%22%7D%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/"
-        }
-    ]
+    "count": 1
 }
 OK
 # RR5 - If a field filter is given, the fields in the output document must be filtered accordingly
 GET /svc/sakila/city/1?f=city,last_updated
 {
     "city": "A Corua (La Corua)",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/1"
-        }
-    ],
     "_metadata": {
         "etag":ETAG
     }
@@ -1342,12 +934,6 @@ OK
 GET /svc/sakila/city/1?f=!country_id,!last_updated
 {
     "city": "A Corua (La Corua)",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/1"
-        }
-    ],
     "city_id": 1,
     "country": {
         "country": "Spain",
@@ -1369,12 +955,6 @@ OK
 GET /svc/sakila/city/1?f=
 {
     "city": "A Corua (La Corua)",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/1"
-        }
-    ],
     "city_id": 1,
     "country": {
         "country": "Spain",
@@ -1390,12 +970,6 @@ GET /svc/sakila/city/1?f=
 OK
 GET /svc/sakila/city/1?f=invalid
 {
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/1"
-        }
-    ],
     "_metadata": {
         "etag": "CD6F179CF6284340928FD4C2A133A621B680425D4CE7D47B2927F1390E40442B"
     }
@@ -1405,12 +979,6 @@ OK
 POST /svc/sakila/city (payload-size:195)
 {
     "city": "New City 900",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/900"
-        }
-    ],
     "city_id": 900,
     "country": {
         "country": "Argentina",
@@ -1447,12 +1015,6 @@ OK
 POST /svc/sakila/city (payload-size:181)
 {
     "city": "New City NoId",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/901"
-        }
-    ],
     "city_id": 901,
     "country": {
         "country": "Argentina",
@@ -1484,12 +1046,6 @@ OK
 PUT /svc/sakila/city/1000 (payload-size:197)
 {
     "city": "New City 1000",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/1000"
-        }
-    ],
     "city_id": 1000,
     "country": {
         "country": "Argentina",
@@ -1518,12 +1074,6 @@ OK
 PUT /svc/sakila/city/45 (payload-size:200)
 {
     "city": "Bahia Blanca",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/city/45"
-        }
-    ],
     "city_id": 45,
     "country": {
         "country": "Argentina",
@@ -1552,12 +1102,6 @@ OK
 PUT /svc/sakila/citynocheck/45 (payload-size:53)
 {
     "city": "BAHIA Blanca",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/sakila/citynocheck/45"
-        }
-    ],
     "city_id": 45,
     "country_id": 6,
     "last_update":TIMESTAMP

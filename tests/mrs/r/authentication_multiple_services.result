@@ -96,12 +96,6 @@ OK
 GET /a/sch/t/1
 {
     "id": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/a/sch/t/1"
-        }
-    ],
     "_metadata": {
         "etag": "349A978B6EEAC86C01C2D7FD0F0C13EEAEE998366EF4D2B4881E22957865400F"
     }
@@ -110,12 +104,6 @@ OK
 GET /b/sch/t/1
 {
     "id": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/b/sch/t/1"
-        }
-    ],
     "_metadata": {
         "etag": "349A978B6EEAC86C01C2D7FD0F0C13EEAEE998366EF4D2B4881E22957865400F"
     }
@@ -139,12 +127,6 @@ OK
 GET /b/sch/t/1
 {
     "id": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/b/sch/t/1"
-        }
-    ],
     "_metadata": {
         "etag": "349A978B6EEAC86C01C2D7FD0F0C13EEAEE998366EF4D2B4881E22957865400F"
     }
@@ -153,12 +135,6 @@ OK
 GET /c/sch/t/1
 {
     "id": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/c/sch/t/1"
-        }
-    ],
     "_metadata": {
         "etag": "349A978B6EEAC86C01C2D7FD0F0C13EEAEE998366EF4D2B4881E22957865400F"
     }
@@ -170,12 +146,6 @@ OK
 GET /a/sch/t/1
 {
     "id": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/a/sch/t/1"
-        }
-    ],
     "_metadata": {
         "etag": "349A978B6EEAC86C01C2D7FD0F0C13EEAEE998366EF4D2B4881E22957865400F"
     }
@@ -184,12 +154,6 @@ OK
 GET /b/sch/t/1
 {
     "id": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/b/sch/t/1"
-        }
-    ],
     "_metadata": {
         "etag": "349A978B6EEAC86C01C2D7FD0F0C13EEAEE998366EF4D2B4881E22957865400F"
     }
@@ -198,12 +162,6 @@ OK
 GET /c/sch/t/1
 {
     "id": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/c/sch/t/1"
-        }
-    ],
     "_metadata": {
         "etag": "349A978B6EEAC86C01C2D7FD0F0C13EEAEE998366EF4D2B4881E22957865400F"
     }

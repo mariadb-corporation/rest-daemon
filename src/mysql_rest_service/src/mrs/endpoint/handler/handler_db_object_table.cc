@@ -633,7 +633,8 @@ HttpResult HandlerDbObjectTable::handle_post(
 
   if (!pk.empty()) {
     database::QueryRestTableSingleRow fetch_one(
-        nullptr, false, true, mrs::database::RowLockType::NONE,
+        nullptr, false, get_options().result.include_links,
+        mrs::database::RowLockType::NONE,
         get_options().query.timeout > 0 ? get_options().query.timeout
                                         : slow_monitor_->default_timeout());
 
@@ -783,9 +784,9 @@ HttpResult HandlerDbObjectTable::handle_put(rest::RequestContext *ctxt) {
 
   Counter<kEntityCounterRestAffectedItems>::increment(updater.affected());
 
-  database::QueryRestTableSingleRow fetch_one(nullptr, false, true,
-                                              mrs::database::RowLockType::NONE,
-                                              slow_query_timeout());
+  database::QueryRestTableSingleRow fetch_one(
+      nullptr, false, get_options().result.include_links,
+      mrs::database::RowLockType::NONE, slow_query_timeout());
 
   execute_and_handle_timeout([&]() {
     fetch_one.query_entry(

@@ -64,12 +64,6 @@ GET /svc/basic/table?q=%7B%22my_id%22:%7B%22%24between%22:%5B1,3%5D%7D%7D
 {
     "items": [
         {
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table/1"
-                }
-            ],
             "my_id": 1,
             "my_date": "1977-01-21 00:00:00.000000",
             "my_name": "First row",
@@ -79,12 +73,6 @@ GET /svc/basic/table?q=%7B%22my_id%22:%7B%22%24between%22:%5B1,3%5D%7D%7D
             }
         },
         {
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table/2"
-                }
-            ],
             "my_id": 2,
             "my_date": "1977-01-21 00:00:00.000000",
             "my_name": "Second row",
@@ -94,12 +82,6 @@ GET /svc/basic/table?q=%7B%22my_id%22:%7B%22%24between%22:%5B1,3%5D%7D%7D
             }
         },
         {
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table/3"
-                }
-            ],
             "my_id": 3,
             "my_date": "1977-02-21 00:00:00.000000",
             "my_name": "Thrid row",
@@ -112,13 +94,7 @@ GET /svc/basic/table?q=%7B%22my_id%22:%7B%22%24between%22:%5B1,3%5D%7D%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table/"
-        }
-    ]
+    "count": 3
 }
 OK
 
@@ -128,12 +104,6 @@ GET /svc/basic/table?q=%7B%22my_name%22:%7B%22%24like%22:%22%25th%20row%25%22%7D
 {
     "items": [
         {
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table/4"
-                }
-            ],
             "my_id": 4,
             "my_date": "1977-01-21 00:00:00.000000",
             "my_name": "4th row",
@@ -143,12 +113,6 @@ GET /svc/basic/table?q=%7B%22my_name%22:%7B%22%24like%22:%22%25th%20row%25%22%7D
             }
         },
         {
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table/5"
-                }
-            ],
             "my_id": 5,
             "my_date": "2021-03-01 00:00:00.000000",
             "my_name": "5th row",
@@ -158,12 +122,6 @@ GET /svc/basic/table?q=%7B%22my_name%22:%7B%22%24like%22:%22%25th%20row%25%22%7D
             }
         },
         {
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table/6"
-                }
-            ],
             "my_id": 6,
             "my_date": "2023-01-21 00:00:00.000000",
             "my_name": "6th row",
@@ -176,13 +134,7 @@ GET /svc/basic/table?q=%7B%22my_name%22:%7B%22%24like%22:%22%25th%20row%25%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table/"
-        }
-    ]
+    "count": 3
 }
 OK
 
@@ -194,13 +146,7 @@ GET /svc/basic/table?q=%7B%22my_comments%22:%22..%22%7D
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 0,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table/"
-        }
-    ]
+    "count": 0
 }
 OK
 
@@ -210,12 +156,6 @@ GET /svc/basic/table?q=%7B%22my_date%22:%7B%22%24gt%22:%7B%22%24date%22:%222000-
 {
     "items": [
         {
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table/5"
-                }
-            ],
             "my_id": 5,
             "my_date": "2021-03-01 00:00:00.000000",
             "my_name": "5th row",
@@ -225,12 +165,6 @@ GET /svc/basic/table?q=%7B%22my_date%22:%7B%22%24gt%22:%7B%22%24date%22:%222000-
             }
         },
         {
-            "links": [
-                {
-                    "rel": "self",
-                    "href": "/svc/basic/table/6"
-                }
-            ],
             "my_id": 6,
             "my_date": "2023-01-21 00:00:00.000000",
             "my_name": "6th row",
@@ -243,13 +177,7 @@ GET /svc/basic/table?q=%7B%22my_date%22:%7B%22%24gt%22:%7B%22%24date%22:%222000-
     "limit": 25,
     "offset": 0,
     "hasMore": false,
-    "count": 2,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/table/"
-        }
-    ]
+    "count": 2
 }
 OK
 DROP SCHEMA basic_schema;

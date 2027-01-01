@@ -39,7 +39,7 @@
 --let MRS_CLIENT_ARGS=$MRS_CLIENT --url https://$mrs_host_and_port
 
 let $MRS_CLIENT_EXC=$MRS_CLIENT_ARGS
-     --exclude-json-pointer /items/*/links,/links,/limit,/offset,/hasMore,/count;
+     --exclude-json-pointer /limit,/offset,/hasMore,/count;
 --exec $MRS_CLIENT_ARGS --path /svc/basic/t3/1 --wait-until-status 60 --display none
 
 --echo

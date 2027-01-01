@@ -30,12 +30,6 @@ GET /svc/basic/t1/1
     "ctext": "numeric zeros",
     "ctime": "12:01:50.000000",
     "cyear": 2020,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/t1/1"
-        }
-    ],
     "cbit10": "AAA=",
     "cfloat": 0,
     "cbigint": 0,
@@ -63,12 +57,6 @@ GET /svc/basic/t1/1?f=id,cyear
 {
     "id": 1,
     "cyear": 2020,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/t1/1"
-        }
-    ],
     "_metadata": {
         "etag": "E12CDFE3D52179F0E2097486EB6908A4A937EC0860024CCD3148F93320361204"
     }
@@ -92,12 +80,6 @@ GET /svc/basic/t1/3?f=!cbin,!cset,!cenum,!ctext,!ctime,!cdate,!cfloat,!cdouble,!
     "cbit1": true,
     "cblob": "ABGrAAASIzM=",
     "cyear": 2022,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/t1/3"
-        }
-    ],
     "cbit10": "A/8=",
     "cbigint": 9223372036854775807,
     "geo4326": {
@@ -122,12 +104,6 @@ GET /svc/basic/t2/1
     "id": 1,
     "cenum": "value1",
     "ctext": "numeric zeros",
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/t2/1"
-        }
-    ],
     "_metadata": {
         "etag": "BA73ED4EE553DAC78D636CB7D1520782AA62F0954DF3EC62E66B2E3567EC8C29"
     }
@@ -136,12 +112,6 @@ OK
 GET /svc/basic/t2/1?f=id,cyear
 {
     "id": 1,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/t2/1"
-        }
-    ],
     "_metadata": {
         "etag": "BA73ED4EE553DAC78D636CB7D1520782AA62F0954DF3EC62E66B2E3567EC8C29"
     }
@@ -150,12 +120,6 @@ OK
 GET /svc/basic/t2/3?f=!cbin,!cset,!cenum,!ctext,!ctime,!cdate,!cfloat,!cdouble,!cdatetime,!ctimestamp
 {
     "id": 3,
-    "links": [
-        {
-            "rel": "self",
-            "href": "/svc/basic/t2/3"
-        }
-    ],
     "_metadata": {
         "etag": "2319F1D35E189ACD7629EE3A5CD0D049E8DD0252A95B415FC095672B7AFF4643"
     }
