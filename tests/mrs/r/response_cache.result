@@ -552,7 +552,7 @@ select max(TIMER_END) into @initial_time from performance_schema.events_statemen
 select max(TIMER_END) into @initial_time from performance_schema.events_statements_history_long;
 select max(TIMER_END) into @initial_time from performance_schema.events_statements_history_long;
 stats
-{"endpoints": "11", "items": "6", "files": "1", "itemLoads": 9, "itemEjects": 2, "itemHits": 10, "itemMisses": 10, "fileLoads": 2, "fileEjects": 1, "fileHits": 1, "fileMisses": 2}
+{"endpoints": "11", "items": "6", "files": "1", "itemLoads": 9, "itemEjects": 2, "itemHits": 9, "itemMisses": 11, "fileLoads": 2, "fileEjects": 1, "fileHits": 1, "fileMisses": 2}
 update performance_schema.setup_consumers set enabled="YES" where name='events_statements_history_long';
 DROP SCHEMA basic_schema;
 DROP SCHEMA mariadb_rest_service;

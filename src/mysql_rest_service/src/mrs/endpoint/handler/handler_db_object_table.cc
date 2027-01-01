@@ -359,8 +359,10 @@ bool HandlerDbObjectTable::find_cached_get(rest::RequestContext *ctxt) {
         ctxt->request->get_uri(),
         row_ownership.enabled() ? row_ownership.owner_user_id() : "",
         bigints_as_strings);
-  } catch (const std::exception &) {
-    return false;  // handle_get() reports it
+  } catch (...) {
+    // handle_get() reports it (http::Error is no std::exception)
+    ctxt->cached_response.reset();
+    return false;
   }
   return ctxt->cached_response != nullptr;
 }
