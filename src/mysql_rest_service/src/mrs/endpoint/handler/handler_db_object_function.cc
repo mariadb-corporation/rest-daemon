@@ -223,11 +223,13 @@ HttpResult HandlerDbObjectFunction::call(rest::RequestContext *ctxt,
           session.get(), get_options().query.timeout);
 
       database::QueryRestFunction::CustomMetadata custom_metadata;
-      if (get_options().metadata.gtid && gtid_manager_) {
-        auto gtid = mrs::monitored::get_last_gtid_for_metadata_response(
-            session.get(), gtid_manager_);
-        if (!gtid.empty()) {
-          custom_metadata["gtid"] = gtid;
+      // restd: also for the session, whose reads wait for what it wrote
+      if ((get_options().metadata.gtid || ctxt->session) && gtid_manager_) {
+        ctxt->written_gtid =
+            mrs::monitored::get_last_gtid_for_metadata_response(session.get(),
+                                                                gtid_manager_);
+        if (get_options().metadata.gtid && !ctxt->written_gtid.empty()) {
+          custom_metadata["gtid"] = ctxt->written_gtid;
         }
       }
       db.serialize_response(custom_metadata);
@@ -260,7 +262,7 @@ HttpResult HandlerDbObjectFunction::handle_get(rest::RequestContext *ctxt) {
   auto &requests_uri = ctxt->request->get_uri();
   const auto &query_kv = requests_uri.get_query_elements();
 
-  if (may_use_routine_cache()) {
+  if (may_use_routine_cache() && !own_write_of(ctxt)) {
     auto entry =
         response_cache_->lookup_routine(ctxt->request->get_uri(), {});
     if (entry) {

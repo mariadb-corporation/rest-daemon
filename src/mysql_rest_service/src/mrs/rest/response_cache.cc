@@ -253,8 +253,10 @@ std::shared_ptr<CacheEntry> EndpointResponseCache::create_entry(
     replaced = std::move(slot);
     slot = entry;
   }
-  owner_->push(entry);
+  // The replaced entry leaves first: counted together with its successor it
+  // could push an entry out that has room.
   if (replaced) owner_->remove(replaced);
+  owner_->push(entry);
 
   // restd: another thread may have taken the key between the map and the
   // list: it found this entry not in the list yet and left it alone. An

@@ -1,6 +1,6 @@
 /*
  Copyright (c) 2021, 2026, Oracle and/or its affiliates.
- Copyright (c) 2026, MariaDB plc.
+ Copyright (c) 2026, 2027, MariaDB plc.
 
  This program is free software; you can redistribute it and/or modify
  it under the terms of the GNU General Public License, version 2.0,
@@ -143,6 +143,28 @@ class SessionManager {
       user = std::move(new_user);
     }
 
+    // restd: a request of this session writes (POST, PUT, DELETE). For one
+    // time-to-live of an endpoint's response cache the session's reads of
+    // that endpoint skip the cache and wait on their server for the write,
+    // so that a client sees its own writes whatever the cache and the
+    // replicas hold. Called before the write, and again with the write's
+    // GTID when the handler learned one.
+    void note_write(const std::string &gtid = {}) {
+      std::lock_guard<std::mutex> lck{write_mutex_};
+      last_write_ = system_clock::now();
+      if (!gtid.empty()) last_write_gtid_ = gtid;
+    }
+
+    // The GTID of the session's last write, if it wrote within `window`;
+    // empty when the write's GTID is not known (no binary log, a write that
+    // is under way, a procedure whose GTID nobody asked for).
+    std::optional<std::string> own_write_within(
+        system_clock::duration window) const {
+      std::lock_guard<std::mutex> lck{write_mutex_};
+      if (last_write_ + window <= system_clock::now()) return std::nullopt;
+      return last_write_gtid_;
+    }
+
     SessionManager *owner{nullptr};
     bool generate_token{false};
     // restd: atomic, as AuthorizeManager::update_users_cache() reads it from
@@ -176,6 +198,9 @@ class SessionManager {
    private:
     friend class SessionManager;
     std::unique_ptr<SessionData> data_;
+    mutable std::mutex write_mutex_;
+    system_clock::time_point last_write_{};
+    std::string last_write_gtid_;
     SessionId id_;
     system_clock::time_point access_time_;
     system_clock::time_point create_time_;

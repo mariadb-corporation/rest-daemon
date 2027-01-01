@@ -151,6 +151,10 @@ class RestHandler : public std::enable_shared_from_this<RestHandler> {
   /// a second time on another server. Not so for a procedure, a function or
   /// a script, whose statements may each commit by themselves.
   virtual bool writes_in_one_transaction() const { return false; }
+  // restd: its POST, PUT and DELETE change the application's data, so a
+  // session's reads afterwards skip the response cache
+  // (Session::note_write()). Not so a sign-in or a sign-out.
+  virtual bool writes_data() const { return false; }
   virtual Authorization requires_authentication() const = 0;
 
   virtual const std::string &get_url_host() const = 0;

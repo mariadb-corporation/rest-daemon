@@ -1,6 +1,6 @@
 /*
  Copyright (c) 2021, 2026, Oracle and/or its affiliates.
- Copyright (c) 2026, MariaDB plc.
+ Copyright (c) 2026, 2027, MariaDB plc.
 
  This program is free software; you can redistribute it and/or modify
  it under the terms of the GNU General Public License, version 2.0,
@@ -64,6 +64,10 @@ class QueryRestSP : private Query {
 
   const char *get_sql_state();
   std::string response;
+  // restd: the GTID the call left behind, when a GtidManager was given; in
+  // the response's metadata only if asked for (the `metadata.gtid` option)
+  std::string written_gtid;
+  bool gtid_in_metadata{true};
 
  protected:
   std::shared_ptr<JsonTemplate> create_template(JsonTemplateType type);

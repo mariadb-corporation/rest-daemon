@@ -1,0 +1,78 @@
+# MySQL Rest Service schema created.
+# MySQL Rest Service, server accounts configured.
+# DB `basic_schema` - created
+create user mrsuser@'%' identified by 'S3kre7';
+grant all on *.* to mrsuser@'%';
+
+
+## I. A table with a response cache (60 s), behind a sign-in
+#
+# 1. Two sessions read a row: it is cached.
+# 2. The first session changes the row.
+# 3. The second session still gets the cached row.
+# 4. The first session gets the row it wrote.
+# 5. Its answer replaced the cached one: the second session gets it too.
+#
+# Registred SERVICE at path: /svc
+# Registred DB_SCHEMA at path: /svc/basic
+# Registred DB_OBJECT at path: /svc/basic/t2
+# Registred AUTH APP at path: /svc
+GET /svc/authentication/login
+
+OK
+GET /svc/authentication/login
+
+OK
+
+#
+# I.1
+GET /svc/basic/t2/2
+{
+    "name": "Second row"
+}
+OK
+GET /svc/basic/t2/2
+{
+    "name": "Second row"
+}
+OK
+
+#
+# I.2
+PUT /svc/basic/t2/2 (payload-size:104)
+{
+    "name": "Updated second row"
+}
+OK
+
+#
+# I.3
+GET /svc/basic/t2/2
+{
+    "name": "Second row"
+}
+OK
+
+#
+# I.4
+GET /svc/basic/t2/2
+{
+    "name": "Updated second row"
+}
+OK
+
+#
+# I.5
+GET /svc/basic/t2/2
+{
+    "name": "Updated second row"
+}
+OK
+drop user mrsuser@'%';
+DROP SCHEMA basic_schema;
+DROP SCHEMA mariadb_rest_service;
+DROP ROLE mariadb_rest_service_admin;
+DROP ROLE mariadb_rest_service_schema_admin;
+DROP ROLE mariadb_rest_service_meta_provider;
+DROP ROLE mariadb_rest_service_data_provider;
+DROP ROLE mariadb_rest_service_dev;

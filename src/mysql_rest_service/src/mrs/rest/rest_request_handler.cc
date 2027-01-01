@@ -543,8 +543,24 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
                              auth_manager_->get_cache()->writer_can_change();
   const std::string body = may_run_again ? input_buffer.get() : std::string{};
 
+  // restd: the session's next reads skip the response cache (Session::
+  // note_write()). Before the write, so that no read between the write and
+  // this note is answered from the cache; a write that fails costs the
+  // session a few reads from the database. And after it, with its GTID.
+  const bool session_writes =
+      ctxt.session && handler->writes_data() &&
+      (method == HttpMethod::Post || method == HttpMethod::Put ||
+       method == HttpMethod::Delete);
+  if (session_writes) ctxt.session->note_write();
+  const auto dispatch_and_note = [&]() {
+    auto result = dispatch();
+    if (session_writes && !ctxt.written_gtid.empty())
+      ctxt.session->note_write(ctxt.written_gtid);
+    return result;
+  };
+
   try {
-    return dispatch();
+    return dispatch_and_note();
   } catch (const collector::WriteRefused &) {
     // restd: a read-only server refused the request's first write, where
     // the writes follow a failover: the primary was made a replica while
@@ -559,7 +575,7 @@ Handler::HttpResult RestRequestHandler::handle_request_impl(
     // the failover was told (by the connection) and looks at the server:
     // not before it has, or the handler gets a connection to the same one
     auth_manager_->get_cache()->wait_for_writer_check();
-    return dispatch();
+    return dispatch_and_note();
   }
 }
 

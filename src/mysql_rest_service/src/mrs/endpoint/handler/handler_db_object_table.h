@@ -81,6 +81,7 @@ class HandlerDbObjectTable : public mrs::rest::Handler {
 
   // one statement, or one transaction (transactional tables)
   bool writes_in_one_transaction() const override { return true; }
+  bool writes_data() const override { return true; }
   bool find_cached_get(rest::RequestContext *ctxt) override;
   HttpResult handle_get(rest::RequestContext *ctxt) override;
   HttpResult handle_post(rest::RequestContext *ctxt,
@@ -105,6 +106,12 @@ class HandlerDbObjectTable : public mrs::rest::Handler {
 
   // restd: a routine's key has no owner either: with row ownership the
   // user's id is an argument of the call
+  // restd: set when the request's session wrote within the time-to-live of
+  // this endpoint's cache (Session::note_write()): no answer from the
+  // cache. The value is the write's GTID, empty when it is not known.
+  std::optional<std::string> own_write_of(
+      const rest::RequestContext *ctxt) const;
+
   bool may_use_routine_cache() const {
     return response_cache_ && !ownership_.user_ownership_enforced;
   }

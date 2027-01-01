@@ -102,7 +102,10 @@ HttpResult HandlerDbObjectSP::call(rest::RequestContext *ctxt,
 
   database::QueryRestSP db;
   try {
-    auto *gtid_manager = get_options().metadata.gtid ? gtid_manager_ : nullptr;
+    // restd: also for the session, whose reads wait for what it wrote
+    db.gtid_in_metadata = get_options().metadata.gtid;
+    auto *gtid_manager =
+        db.gtid_in_metadata || ctxt->session ? gtid_manager_ : nullptr;
 
     slow_monitor_->execute(
         [&]() {
@@ -117,6 +120,7 @@ HttpResult HandlerDbObjectSP::call(rest::RequestContext *ctxt,
   } catch (const mysqlrouter::MySQLSession::Error &e) {
     return handler_mysqlerror(e, db.get_sql_state());
   }
+  ctxt->written_gtid = db.written_gtid;
 
   return {HttpStatusCode::Ok, std::move(db.response),
           HttpResult::Type::typeJson};
@@ -218,7 +222,7 @@ HttpResult HandlerDbObjectSP::handle_get(rest::RequestContext *ctxt) {
   const auto &query_kv = requests_uri.get_query_elements();
 
   // cache likely dynamically rendered content
-  if (may_use_routine_cache()) {
+  if (may_use_routine_cache() && !own_write_of(ctxt)) {
     auto entry =
         response_cache_->lookup_routine(ctxt->request->get_uri(), {});
     if (entry) {

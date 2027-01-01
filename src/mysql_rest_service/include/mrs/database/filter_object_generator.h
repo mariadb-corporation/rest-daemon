@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2022, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -60,6 +60,9 @@ class FilterObjectGenerator {
   bool has_where() const;
   bool has_order() const;
   bool has_asof() const;
+  /// restd: a GTID to wait for that the filter did not name (the session's
+  /// own write); a valid one
+  void set_asof(const std::string &gtid) { asof_gtid_ = gtid; }
 
   enum Clear { kWhere = 1, kOrder = 2, kAsof = 4, kAll = 7 };
   void reset(const Clear clear = Clear::kAll);

@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -131,8 +131,9 @@ class MysqlCacheManager {
 
  public:
   MysqlCacheManager(const mrs::Configuration &configuration)
-      : default_mysql_cache_instances_{configuration
-                                           .default_mysql_cache_instances_},
+      : default_mysql_cache_instances_{
+            configuration.default_mysql_cache_instances_},
+        reads_in_sync_{configuration.failover_syncs_reads()},
         callbacks_metadata_ro_{
             {collector::kMySQLConnectionMetadataRO, configuration},
             mrs::database::metadata_role("meta_provider")},
@@ -155,6 +156,11 @@ class MysqlCacheManager {
         cache_manager_userdata_ro_{callbacks_user} {}
 
   virtual ~MysqlCacheManager() = default;
+
+  /// restd: every read waits until its node has applied what the cluster
+  /// committed before it (failover_sync_reads): no read needs to wait for a
+  /// GTID of its own.
+  bool reads_in_sync() const { return reads_in_sync_; }
 
   virtual CachedObject get_empty(collector::MySQLConnection type, bool wait) {
     switch (type) {
@@ -287,6 +293,7 @@ class MysqlCacheManager {
   }
 
   uint32_t default_mysql_cache_instances_;
+  bool reads_in_sync_{false};
   MysqlCacheCallbacks callbacks_metadata_ro_;
   MysqlCacheCallbacks callbacks_userdata_ro_;
   MysqlCacheCallbacks callbacks_metadata_rw_;

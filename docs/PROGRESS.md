@@ -1161,3 +1161,12 @@ See `.claude/PROJECT_CONTEXT.md` (`/read-checkpoint`), kept up to date by `/chec
 - Cache hits of endpoints without authentication are answered on the I/O thread (`RestRequestHandler::handle_if_quick()`, `RestHandler::find_cached_get()`), and the lookup comes before the database connection is taken: 68,000 requests a second, with and without request threads.
 - Tests: `tests/test_mrs_response_cache.cc` (5).
 
+### 2027-01-01: session 25 (the response cache: Milestone 9, step 3, the writer's session)
+
+- After a POST, PUT or DELETE of a session (`Session::note_write()`, called in `RestRequestHandler::handle_request_impl()` before and after the dispatch), that session's GETs of a cached endpoint skip the cache for one time-to-live of that endpoint (`HandlerDbObjectTable::own_write_of()`), also the quick lookup on the I/O thread. The answer they get replaces the cached entry.
+- A first version read on the write connection instead. That was rejected, as it loads the primary: the read now stays on the read connection and waits there for the write's GTID, as a read with `$asof` does (`FilterObjectGenerator::set_asof()`, then `QueryRetryOnRO`: `sqlQuery.wait` seconds, 1 by default, then the write connection). No wait with `failover_sync_reads` (`MysqlCacheManager::reads_in_sync()`), and none without a GTID (no binary log; a script).
+- For that the write handlers always hand their GTID to the request (`RequestContext::written_gtid`) and show it in the answer only with `metadata.gtid`, as before. Procedures and functions ask for it when the request has a session.
+- Checked on the replication cluster with both replicas one second behind (`tests/replication/restd.sh own-writes-setup`, `own_writes.py`): with `sqlQuery.wait` 3 the writer missed none of its rows, each read waited a second on the replica, and the only reads on the primary were the POSTs' reads of their new row. With the default wait of one second the reads fell back to the primary.
+- Found on the way, not fixed: in `failover_mode=replication` the first sign-in of a user the metadata does not know yet fails with 401, because the user is registered through the read-only metadata connection (`UserManager::query_insert_user()`), which a replica refuses. The test setup registers its user in SQL.
+- Tests: `tests/mrs/t/response_cache_own_writes.test`, one more in `tests/test_mrs_http_session_manager.cc`.
+

@@ -1,6 +1,6 @@
 /*
  Copyright (c) 2021, 2026, Oracle and/or its affiliates.
- Copyright (c) 2026, MariaDB plc.
+ Copyright (c) 2026, 2027, MariaDB plc.
 
  This program is free software; you can redistribute it and/or modify
  it under the terms of the GNU General Public License, version 2.0,
@@ -235,8 +235,9 @@ void QueryRestSP::query_entries(
   }
   prepare_and_execute(session, query_, pt, on_resultset_end);
 
+  written_gtid = gtid;
   JsonTemplate::CustomMetadata custom_metadata;
-  if (!gtid.empty()) {
+  if (!gtid.empty() && gtid_in_metadata) {
     custom_metadata["gtid"] = gtid;
   }
   response_template_->finish(custom_metadata);

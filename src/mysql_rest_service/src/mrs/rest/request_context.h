@@ -89,6 +89,9 @@ struct RequestContext {
   // restd: the cached answer RestHandler::find_cached_get() found for this
   // request; handle_get() answers with it and doesn't look again
   std::shared_ptr<CacheEntry> cached_response;
+  // restd: the GTID of what this request wrote, where its handler learned
+  // it: the session's next reads wait for it (Session::note_write())
+  std::string written_gtid;
   bool post_authentication{false};
   std::shared_ptr<Matcher> redirection_validator;
 

@@ -1103,9 +1103,17 @@ threads; a client still sees its own writes.
   old row.
 - **A writer sees its own writes through its session:** after a write through
   a daemon, the reads of that REST session skip the cache for one
-  time-to-live and wait on their server for the write's GTID, as `$asof`
-  does; the fresh answer replaces the entry. Relies on the sticky load
-  balancing OAuth2 needs anyway, and fails soft on another daemon.
+  time-to-live and run where the writes go; the fresh answer replaces the
+  entry. Relies on the sticky load balancing OAuth2 needs anyway, and fails
+  soft on another daemon.
+  - The reads wait on their server for the write's GTID, as one with
+    `$asof` does, and run where the writes go only if the server doesn't get
+    there within `sqlQuery.wait`: the primary takes no reads for this. (A
+    first version sent them to the write connection; the user, 2027-01-01:
+    that loads the primary.) Without a GTID (no binary log, a write under
+    way) the read skips the cache and waits for nothing. With
+    `failover_sync_reads` (Galera) no read waits for a GTID: each waits for
+    the cluster anyway.
 - **A daemon always has its write connection** (`read_write_destinations` is
   required), so every daemon can take the write and remember it.
 - **The time-to-live does not follow the replication lag:** caching less when
@@ -1129,7 +1137,10 @@ threads; a client still sees its own writes.
    the database (a stale user is reloaded there today).
 3. **The writer's session skips the cache** (above). Sessions only: a public
    endpoint has none, and the peer address stands for many users behind a
-   load balancer.
+   load balancer. A POST, PUT or DELETE counts as a write, whatever it calls;
+   a GET of a procedure or function does not. Only endpoints with a cache are
+   concerned: a read of an endpoint without one goes to a replica as before
+   and waits for nothing.
 4. **Tooling** (other repositories): the default time-to-live for new table
    and view endpoints, and the rule in the endpoint dialog and the SDK
    documentation.
