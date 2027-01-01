@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2016, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -529,6 +529,9 @@ void set_log_level_for_all_handlers(LogLevel level) {
 }
 
 bool log_level_is_handled(LogLevel level, const char *module) {
+  // restd: as in log_message()
+  if (!mysql_harness::logging::Handler::any_takes(level)) return false;
+
   mysql_harness::logging::Registry &registry =
       mysql_harness::DIM::instance().get_LoggingRegistry();
 
@@ -572,6 +575,9 @@ extern "C" MY_ATTRIBUTE((format(printf, 3, 0))) void HARNESS_EXPORT
 extern "C" void log_message(LogLevel level, const char *module, const char *fmt,
                             va_list ap) {
   harness_assert(level <= LogLevel::kDebug);
+
+  // restd: before the registry, whose lock all threads share
+  if (!mysql_harness::logging::Handler::any_takes(level)) return;
 
   mysql_harness::logging::Registry &registry =
       mysql_harness::DIM::instance().get_LoggingRegistry();

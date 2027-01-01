@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2017, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -126,6 +126,9 @@ bool DomainLogger::init_logger() const {
 
 void DomainLogger::log(LogLevel log_level,
                        std::function<std::string()> producer) const {
+  // restd: before the lookup of the handlers, whose lock all threads share
+  if (!Handler::any_takes(log_level)) return;
+
   // init logger if needed.
   if (!init_logger()) return;
 
@@ -137,6 +140,9 @@ void DomainLogger::log(LogLevel log_level,
 }
 
 void DomainLogger::log(LogLevel log_level, std::string msg) const {
+  // restd: before the lookup of the handlers, whose lock all threads share
+  if (!Handler::any_takes(log_level)) return;
+
   // init logger if needed.
   if (!init_logger()) return;
 

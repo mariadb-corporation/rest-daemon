@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2022, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -205,6 +205,15 @@ class Table {
       if (f->name == name) return f;
     }
     return {};
+  }
+
+  // restd: get_field() without a shared_ptr. The metadata is shared by all
+  // request threads, which would all write its reference counts.
+  inline const ObjectField *find_field(std::string_view name) const {
+    for (const auto &f : fields) {
+      if (f->name == name) return f.get();
+    }
+    return nullptr;
   }
 
   inline std::shared_ptr<ObjectField> get_field_or_throw(

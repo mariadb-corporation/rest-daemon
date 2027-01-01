@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2022, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -27,7 +27,10 @@
 
 #include <vector>
 
+#include "helper/digester/sha256_digest.h"
+#include "mock/mock_session.h"
 #include "mrs/database/helper/object_checksum.h"
+#include "mrs/database/query_rest_table.h"
 #include "test_mrs_database_rest_table.h"
 #include "test_mrs_object_utils.h"
 
@@ -521,5 +524,84 @@ TEST(ObjectChecksum, column_filter) {
     EXPECT_EQ(exclude_expected.substr(exclude_expected.find("_metadata")),
               doc.substr(doc.find("_metadata")))
         << doc;
+  }
+}
+
+// Rows up to 16 KB or so are put together on the stack, larger ones also on
+// the heap. Either way the content is what came in, and the ETag the hash of
+// the checked fields.
+TEST(ObjectChecksum, rows_of_any_size) {
+  auto root = JsonMappingBuilder("mrstestdb", "doc")
+                  .field("id")
+                  .field("text")
+                  .field_to_many("parts", ViewBuilder("part").field("n"))
+                  .field("last")
+                  .resolve();
+
+  for (const size_t size : {0, 500, 512, 513, 15000, 16384, 20000, 300000}) {
+    SCOPED_TRACE(size);
+    const std::string text(size, 'x');
+    std::string doc = R"({"id":1,"text":")" + text + R"(","parts":[)";
+    std::string hashed = "{\"id\":" + std::string("\1\0\0\0", 4) +
+                         "\"text\":\"" + text + "\"\"parts\":[";
+    for (size_t i = 0; i < size / 100; ++i) {
+      doc += (i ? "," : "") + (R"({"n":)" + std::to_string(i) + "}");
+      hashed += R"({"n":)";
+      for (int shift : {0, 8, 16, 24})
+        hashed += static_cast<char>((i >> shift) & 0xff);
+      hashed += "}";
+    }
+    doc += R"(],"last":null})";
+    hashed += R"(]"last":null})";
+
+    helper::digester::Sha256Digest digest;
+    digest.update(hashed);
+    std::string etag;
+    for (const unsigned char c : digest.finalize()) {
+      char hex[3];
+      snprintf(hex, sizeof(hex), "%02X", c);
+      etag += hex;
+    }
+
+    EXPECT_EQ(doc.substr(0, doc.size() - 1) + R"(,"_metadata":{"etag":")" +
+                  etag + R"("}})",
+              mrs::database::post_process_json(root, {}, {}, doc));
+  }
+}
+
+// The query asks for one row more than the page has, to know if there are
+// more. It is not looked at: this one has a field the view doesn't know.
+TEST(QueryRestTable, the_row_past_the_limit_only_tells_there_are_more) {
+  testing::StrictMock<MockMySQLSession> mock_session;
+  auto object = JsonMappingBuilder("schema", "table").field("id").resolve();
+
+  for (const bool more : {false, true}) {
+    SCOPED_TRACE(more);
+    EXPECT_CALL(mock_session, query(testing::_, testing::_, testing::_))
+        .WillOnce(
+            testing::Invoke([more](auto &, auto &on_row, auto &on_metadata) {
+              char name[] = "doc";
+              MYSQL_FIELD field{};
+              field.name = name;
+              field.type = MYSQL_TYPE_JSON;
+              on_metadata(1, &field);
+              on_row(mysqlrouter::MySQLSession::ResultRow({R"({"id":1})"}));
+              on_row(mysqlrouter::MySQLSession::ResultRow({R"({"id":2})"}));
+              if (more)
+                on_row(
+                    mysqlrouter::MySQLSession::ResultRow({R"({"unknown":3})"}));
+            }));
+
+    mrs::database::QueryRestTable sut;
+    sut.query_entries(
+        &mock_session, object,
+        mrs::database::dv::ObjectFieldFilter::from_object(*object), 0, 2,
+        "my.url", true, {}, {}, false);
+
+    EXPECT_THAT(sut.response,
+                testing::StartsWith(R"({"items":[{"id":1},{"id":2}],)"));
+    EXPECT_THAT(sut.response,
+                testing::HasSubstr(more ? R"("hasMore":true,"count":2)"
+                                        : R"("hasMore":false,"count":2)"));
   }
 }

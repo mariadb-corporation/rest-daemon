@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2017, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -31,8 +31,10 @@
 #include "harness_export.h"
 #include "mysql/harness/logging/logging.h"
 
+#include <atomic>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <ostream>
 #include <string>
 
@@ -64,18 +66,26 @@ class HARNESS_EXPORT Handler {
    */
   static constexpr const char *kDefaultName = nullptr;
 
-  explicit Handler() = default;
-  explicit Handler(const Handler &) = default;
-  Handler &operator=(const Handler &) = default;
+  Handler(const Handler &) = delete;
+  Handler &operator=(const Handler &) = delete;
 
-  virtual ~Handler() = default;
+  virtual ~Handler();
 
   void handle(const Record &record);
 
-  void set_level(LogLevel level) { level_ = level; }
+  void set_level(LogLevel level);
   LogLevel get_level() const { return level_; }
   void set_timestamp_precision(LogTimestampPrecision precision) {
     precision_ = precision;
+  }
+
+  /**
+   * restd: false if no handler there is, in a registry or not, takes records
+   * of this level. Takes no lock: it is asked for every message, and most are
+   * debug messages nobody wants.
+   */
+  static bool any_takes(LogLevel level) {
+    return level <= most_verbose_.load(std::memory_order_relaxed);
   }
 
   /**
@@ -103,6 +113,14 @@ class HARNESS_EXPORT Handler {
   void has_logged(bool v) { has_logged_ = v; }
 
  private:
+  // restd: the level of the most verbose handler there is, kept by
+  // count_level()
+  static std::atomic<LogLevel> most_verbose_;
+
+  // restd: one handler less of the level removed, one more of the level added
+  static void count_level(std::optional<LogLevel> removed,
+                          std::optional<LogLevel> added);
+
   /**
    * Log message handler primitive.
    *
@@ -124,7 +142,7 @@ class HARNESS_EXPORT Handler {
   /**
    * Log level set for the handler.
    */
-  LogLevel level_;
+  std::atomic<LogLevel> level_;
 
   /**
    * Timestamp precision for logging

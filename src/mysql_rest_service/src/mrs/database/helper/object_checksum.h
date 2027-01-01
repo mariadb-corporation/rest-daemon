@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2023, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -37,13 +37,13 @@
 namespace mrs {
 namespace database {
 
-void digest_object(std::shared_ptr<entry::Object> object, std::string_view doc,
-                   helper::interface::Digester *digest);
+void digest_object(const std::shared_ptr<entry::Object> &object,
+                   std::string_view doc, helper::interface::Digester *digest);
 
-std::string compute_checksum(std::shared_ptr<entry::Object> object,
+std::string compute_checksum(const std::shared_ptr<entry::Object> &object,
                              std::string_view doc);
 
-std::string post_process_json(std::shared_ptr<entry::Object> view,
+std::string post_process_json(const std::shared_ptr<entry::Object> &view,
                               const dv::ObjectFieldFilter &filter,
                               const std::string &gtid, std::string_view doc,
                               bool compute_checksum = true);
