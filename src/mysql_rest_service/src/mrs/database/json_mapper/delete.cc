@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024, 2026, Oracle and/or its affiliates.
- * Copyright (c) 2026, MariaDB plc.
+ * Copyright (c) 2026, 2027, MariaDB plc.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License, version 2.0,
@@ -28,7 +28,7 @@
 #include "mrs/database/json_mapper/delete.h"
 
 #include "mrs/database/json_mapper/errors.h"
-#include "mrs/database/json_mapper/update.h"
+#include "mrs/http/error.h"
 
 namespace mrs {
 namespace database {
@@ -42,17 +42,13 @@ namespace dv {
 //
 // Note that delete is not supported for 1:1 nested objects
 //
-// - Case 1 becomes a (single?) multi-table cascading DELETE that matches by PK
-// of the root table
-// - Case 2 is the same, except the root table rows are matched by the filter
-// - Case 3 becomes one multi-table cascading DELETE per list that had objects
-// removed and must recursively JOIN with the parent until the root object and
-// NOT IN the set of keys of objects that were not removed
+// - Each nested list becomes a DELETE of its own, which runs before the one
+// of its parent rows and finds its rows through them, up to the root object
+// (cases 1 and 2) or to the list that had objects removed (case 3)
 //
 // Notes:
-// - All deletes must always cascade through nested lists (but not nested 1:1
-// which are not deletable)
-//      - An 1:1 join will never be part of a delete chain
+// - All deletes cascade through nested lists, but not to nested 1:1 objects,
+// which others may reference as well
 
 RowDeleteBase::RowDeleteBase(std::shared_ptr<Operation> parent,
                              std::shared_ptr<Table> table,
@@ -67,24 +63,15 @@ RowDeleteBase::RowDeleteBase(std::shared_ptr<Operation> parent,
 
 void RowDeleteBase::process_to_many(const ForeignKeyReference &ref,
                                     JSONInputArray) {
-  auto table = ref.ref_table;
+  // Deletes the rows referencing the parent, and what references them, or
+  // sets their foreign keys to NULL. Neither allowed: rows that are there
+  // keep the parent from being deleted.
+  const bool deletable = ref.ref_table->with_delete() || can_change_parent(ref);
+  if (deletable) delete_rows_referencing_this(ref);
 
-  if (table->with_delete()) {
-    // delete all rows referencing the parent
-    auto del = add_delete_all_referencing_this(ref);
-
-    on_referencing_row(ref, del);
-
-    del->process({});
-  } else if (table->with_update()) {
-    // set all FKs of rows referencing the parent to NULL
-
-    add_clear_all_referencing_this(ref);
-
-    // don't delete children of this
-  } else {
+  // those of other users stay
+  if (!deletable || row_ownership_.is_owned_table(*ref.ref_table))
     has_undeletable_fks_ = true;
-  }
 }
 
 void RowDeleteBase::process_to_one(const ForeignKeyReference &,
@@ -93,41 +80,27 @@ void RowDeleteBase::process_to_one(const ForeignKeyReference &,
 }
 
 void RowDeleteBase::run(MySQLSession *session) {
-  for (const auto &ch : before_) {
-    ch->run(session);
-  }
+  run_before_operations(session);
 
-  do_delete(session);
-
-  for (const auto &ch : after_) {
-    ch->run(session);
-  }
-}
-
-void RowDeleteBase::do_delete(MySQLSession *session) {
   query_ = delete_sql();
 
-  if (!query_.is_empty()) {
-    try {
-      execute(session);
-    } catch (const MySQLSession::Error &e) {
-      // if a FK constraint fails and there was a 1:n child list that was not
-      // deletable, we assume constraint errors are because of those
-      if (e.code() == ER_ROW_IS_REFERENCED_2 && has_undeletable_fks_) {
-        throw_ENODELETE();
-      }
-      throw;
+  try {
+    execute(session);
+  } catch (const MySQLSession::Error &e) {
+    // if a FK constraint fails and there was a 1:n child list that was not
+    // deletable, we assume constraint errors are because of those
+    if (e.code() == ER_ROW_IS_REFERENCED_2 && has_undeletable_fks_) {
+      throw_ENODELETE();
     }
+    throw;
   }
+
+  check_deleted();
 }
 
-void RowDelete::process(JSONInputObject input) {
-  if (!table_->with_delete()) throw_ENODELETE(table_->table);
-
-  RowChangeOperation::process(std::move(input));
-}
-
-mysqlrouter::sqlstring RowDelete::delete_sql() const {
+// restd: one form for all. MariaDB has no aliases in a multi-table DELETE
+// unless a default database is set, which the service's sessions have not.
+mysqlrouter::sqlstring RowDeleteBase::delete_sql() const {
   mysqlrouter::sqlstring sql("DELETE FROM !.! ! WHERE ");
 
   sql << table_->schema << table_->table << table_->table_alias;
@@ -136,72 +109,28 @@ mysqlrouter::sqlstring RowDelete::delete_sql() const {
   return sql;
 }
 
-void RowDeleteMany::process(JSONInputObject input) {
+void RowDeleteBase::process(JSONInputObject input) {
   if (!table_->with_delete()) throw_ENODELETE(table_->table);
 
   RowChangeOperation::process(std::move(input));
-}
-
-mysqlrouter::sqlstring RowDeleteMany::delete_sql() const {
-  mysqlrouter::sqlstring sql("DELETE FROM !.! ! WHERE ");
-
-  sql << table_->schema << table_->table << table_->table_alias;
-  append_match_condition(sql);
-
-  return sql;
 }
 
 void RowDeleteMany::append_match_condition(mysqlrouter::sqlstring &sql) const {
   mysqlrouter::sqlstring where;
-  auto cont = add_row_owner_check(&where, true);
+  auto cont = add_row_owner_check(&where);
   where.append_preformatted_sep(cont ? " AND " : " ", filter_);
   sql.append_preformatted(where);
 }
 
-void RowDeleteReferencing::delete_rows(
-    std::vector<PrimaryKeyColumnValues> rows) {
-  rows_to_delete_ = std::move(rows);
+void RowDeleteReferencing::check_deleted() const {
+  // the rows were in the document: what is left belongs to another user
+  if (row_ownership_.is_owned_table(*table_) && affected_ < rows_.size())
+    throw http::Error(HttpStatusCode::Forbidden);
 }
 
-mysqlrouter::sqlstring RowDeleteReferencing::delete_sql() const {
-  std::vector<std::shared_ptr<Operation>> parents;
-  mysqlrouter::sqlstring sql("DELETE !");
-
-  sql << table_->table_alias;
-
-  auto where = join_to_parent(&parents);
-
-  if (!parents.empty()) {
-    mysqlrouter::sqlstring base(" FROM !.! !");
-    base << table_->schema << table_->table << table_->table_alias;
-    sql.append_preformatted(base);
-
-    for (const auto &p : parents) {
-      const auto t = p->table();
-      mysqlrouter::sqlstring join(" INNER JOIN !.! !");
-      join << t->schema << t->table << t->table_alias;
-      sql.append_preformatted(join);
-    }
-    sql.append_preformatted(" ON ");
-    parents.back()->append_match_condition(sql);
-  } else {
-    sql.append_preformatted(" WHERE ");
-    append_match_condition(sql);
-  }
-  sql.append_preformatted(" AND ");
-  sql.append_preformatted(where);
-
-  if (!rows_to_delete_.empty()) {
-    mysqlrouter::sqlstring delete_set;
-    for (const auto &pk : rows_to_delete_) {
-      delete_set.append_preformatted_sep(") OR (",
-                                         format_where_expr(*table_, pk));
-    }
-    sql.append_preformatted(" AND ((");
-    sql.append_preformatted(delete_set);
-    sql.append_preformatted("))");
-  }
-  return sql;
+void RowDeleteReferencing::append_match_condition(
+    mysqlrouter::sqlstring &sql) const {
+  sql.append_preformatted(referencing_rows_condition(*parent(), fk_, rows_));
 }
 
 }  // namespace dv

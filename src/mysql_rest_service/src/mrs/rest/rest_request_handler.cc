@@ -654,7 +654,7 @@ void RestRequestHandler::handle_request(::http::base::Request &req,
   } catch (const http::Error &e) {
     if (handler->get_options().debug.log_exceptions) trace_error(e);
     handle_error(handler.get(), &request_ctxt, e);
-  } catch (const mrs::database::JSONInputError &e) {
+  } catch (const mrs::database::DocumentError &e) {
     if (handler->get_options().debug.log_exceptions) trace_error(e);
     handle_error(handler.get(), &request_ctxt, e);
   } catch (const mysqlrouter::MySQLSession::Error &e) {

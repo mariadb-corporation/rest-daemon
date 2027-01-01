@@ -28,6 +28,7 @@
 #ifndef ROUTER_SRC_MYSQL_REST_SERVICE_SRC_MRS_DATABASE_ENTRY_OBJECT_H_
 #define ROUTER_SRC_MYSQL_REST_SERVICE_SRC_MRS_DATABASE_ENTRY_OBJECT_H_
 
+#include <algorithm>
 #include <atomic>
 #include <functional>
 #include <map>
@@ -175,9 +176,8 @@ class Table {
     foreach_field<Column, bool>([&updatable](const Column &column) {
       if (column.with_update.value_or(false)) {
         updatable = true;
-        return false;
       }
-      return true;
+      return updatable;
     });
 
     return updatable;
@@ -333,20 +333,13 @@ class Table {
     return R();
   }
 
-  const ForeignKeyReference &get_reference_to_parent(
-      const Table &parent) const {
-    auto fk =
-        parent.foreach_field<ForeignKeyReference, const ForeignKeyReference *>(
-            [this](const ForeignKeyReference &ref) {
-              if (ref.to_many && ref.ref_table.get() == this) {
-                return &ref;
-              }
-              return static_cast<const ForeignKeyReference *>(nullptr);
-            });
-
-    if (!fk) throw std::logic_error("FK to parent not found");
-
-    return *fk;
+  // restd: whether the document has all of the primary key. Without it, the
+  // rows of a nested table cannot be told apart.
+  bool has_hidden_key() const {
+    const auto key = primary_key();
+    return key.empty() ||
+           std::any_of(key.begin(), key.end(),
+                       [](const Column *c) { return !c->enabled; });
   }
 
   bool is_editable(bool &has_unnested_1n) const;

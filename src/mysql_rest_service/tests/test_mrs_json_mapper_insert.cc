@@ -892,21 +892,20 @@ TEST_F(JsonMappingInsert, unnest_11) {
 })*",
                 ids);
 
-  // the insert should be executed, but it will fail because of a NOT NULL
-  // constraint error on omitted child_11
-  EXPECT_MYSQL_ERROR(test_insert(root, R"*({
+  // no child_11, and a row that references child_nm with its own column: the
+  // document does not have the key of child_nm
+  EXPECT_INSERT(root, R"*({
   "_id": 1002,
   "data": "Hello",
   "childnm": [
     { 
+      "data": "DATA1",
       "root_id": 1002,
-      "child_id": 1,
-      "data": "DATA1"
+      "child_id": 1
     }
   ]
 })*",
-                                 ids),
-                     "Column 'child_id' cannot be null");
+                ids);
 }
 
 TEST_F(JsonMappingInsert, unnest_1n) {

@@ -1,0 +1,182 @@
+--source include/have_router.inc
+--source ../include/mrs/is_mrs_schema_v5.inc
+
+# restd: the rows of nested tables are changed, added and removed with the
+# document they are part of.
+
+--let $extra_mrs_router_id=10000000-0000-7000-8000-000000000001
+--source ../include/predefined_setup/configure_router_mrs_root.inc
+
+CREATE DATABASE racing;
+CREATE TABLE racing.sponsor (id INT PRIMARY KEY AUTO_INCREMENT, brand VARCHAR(20));
+CREATE TABLE racing.team (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(20), sponsor_id INT, FOREIGN KEY (sponsor_id) REFERENCES racing.sponsor(id));
+CREATE TABLE racing.driver (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(20), points INT DEFAULT 0, team_id INT, FOREIGN KEY (team_id) REFERENCES racing.team(id));
+INSERT INTO racing.sponsor VALUES (1, 'Oil'), (2, 'Tires');
+INSERT INTO racing.team VALUES (1, 'Red', 1), (2, 'Blue', NULL);
+INSERT INTO racing.driver VALUES (1, 'Ann', 5, 1), (2, 'Bob', 3, 1), (3, 'Cid', 9, 2);
+
+--source ../include/mrs/start_object_definition.inc
+
+--let $mrs_add_service_path="/svc"
+--let $mrs_add_host_name=""
+--source ../include/mrs/service/add.inc
+
+--let $mrs_add_schema=racing
+--let $mrs_add_schema_path=/racing
+--source ../include/mrs/db_schema/add.inc
+
+# The drivers can be changed in every way
+--let $mrs_add_db_object=team
+--let $mrs_add_db_object_path=/team
+--source ../include/mrs/db_object/add.inc
+
+--let $mrs_add_db_object_join_schema=racing
+--let $mrs_add_db_object_join_table=driver
+--let $mrs_add_db_object_join_subobj=drivers
+--let $mrs_add_db_object_join_on_base=id
+--let $mrs_add_db_object_join_on_other=team_id
+--let $mrs_add_db_object_join_to_many=true
+--let $mrs_add_db_object_join_reference_options={"dualityViewInsert":true,"dualityViewUpdate":true,"dualityViewDelete":true}
+--source ../include/mrs/db_object/add_join_subobj.inc
+
+--let $mrs_add_db_object_join_schema=racing
+--let $mrs_add_db_object_join_table=sponsor
+--let $mrs_add_db_object_join_subobj=sponsor
+--let $mrs_add_db_object_join_on_base=sponsor_id
+--let $mrs_add_db_object_join_on_other=id
+--let $mrs_add_db_object_join_to_many=false
+--let $mrs_add_db_object_join_reference_options={"dualityViewInsert":true,"dualityViewUpdate":true}
+--source ../include/mrs/db_object/add_join_subobj.inc
+
+# The drivers are read-only
+--let $mrs_add_db_object=team
+--let $mrs_add_db_object_path=/teamReadOnly
+--source ../include/mrs/db_object/add.inc
+
+--let $mrs_add_db_object_join_schema=racing
+--let $mrs_add_db_object_join_table=driver
+--let $mrs_add_db_object_join_subobj=drivers
+--let $mrs_add_db_object_join_on_base=id
+--let $mrs_add_db_object_join_on_other=team_id
+--let $mrs_add_db_object_join_to_many=true
+--let $mrs_add_db_object_join_reference_options={}
+--source ../include/mrs/db_object/add_join_subobj.inc
+
+--disable_query_log
+# The keys are generated, the foreign keys are not part of the document
+UPDATE mariadb_rest_service.data_mapping_field SET db_column=JSON_SET(db_column, '$.id_generation', 'auto_inc') WHERE name='id';
+UPDATE mariadb_rest_service.data_mapping_field SET enabled=0 WHERE name IN ('team_id', 'sponsor_id');
+--enable_query_log
+
+--source ../include/mrs/end_object_definition.inc
+
+--exec $MRS_CLIENT_ARGS --path /svc/racing/team/1 --wait-until-status 60 --display none
+--exec $MRS_CLIENT_ARGS --path /svc/racing/teamReadOnly/1 --wait-until-status 60 --display none
+
+--echo
+--echo ## I. Change, remove and add rows of a list
+--let $mrs_client_arg_path='/svc/racing/team/1'
+--let $mrs_client_arg_request_type='PUT'
+--let $mrs_client_arg_payload='{"id":1,"name":"Reds","drivers":[{"id":1,"name":"Anna","points":6},{"name":"Dan"}],"sponsor":{"id":1,"brand":"Oil"}}'
+--source ../include/mrs/mrs_client.inc
+SELECT * FROM racing.team ORDER BY id;
+SELECT * FROM racing.driver ORDER BY id;
+
+--echo # Clients that read big integers as strings send the keys as strings
+--let $mrs_client_arg_path='/svc/racing/team/1'
+--let $mrs_client_arg_request_type='PUT'
+--let $mrs_client_arg_payload='{"id":"1","name":"Reds","drivers":[{"id":"1","name":"Anna","points":"7"},{"id":"4","name":"Dan","points":0}]}'
+--source ../include/mrs/mrs_client.inc
+SELECT * FROM racing.driver ORDER BY id;
+
+--echo
+--echo ## II. What is omitted stays as it is, an empty list removes all rows
+--let $mrs_client_arg_path='/svc/racing/team/1'
+--let $mrs_client_arg_request_type='PUT'
+--let $mrs_client_arg_payload='{"id":1,"name":"Red"}'
+--source ../include/mrs/mrs_client.inc
+
+--let $mrs_client_arg_path='/svc/racing/team/1'
+--let $mrs_client_arg_request_type='PUT'
+--let $mrs_client_arg_payload='{"id":1,"name":"Red","drivers":[]}'
+--source ../include/mrs/mrs_client.inc
+SELECT * FROM racing.driver ORDER BY id;
+
+--echo
+--echo ## III. The object of a to-one relationship: another row, a new row, none
+--let $mrs_client_arg_path='/svc/racing/team/1'
+--let $mrs_client_arg_request_type='PUT'
+--let $mrs_client_arg_payload='{"id":1,"name":"Red","sponsor":{"id":2,"brand":"Tyres"}}'
+--source ../include/mrs/mrs_client.inc
+
+--let $mrs_client_arg_path='/svc/racing/team/1'
+--let $mrs_client_arg_request_type='PUT'
+--let $mrs_client_arg_payload='{"id":1,"name":"Red","sponsor":{"brand":"Beans"}}'
+--source ../include/mrs/mrs_client.inc
+
+--let $mrs_client_arg_path='/svc/racing/team/1'
+--let $mrs_client_arg_request_type='PUT'
+--let $mrs_client_arg_payload='{"id":1,"name":"Red","sponsor":null}'
+--source ../include/mrs/mrs_client.inc
+SELECT * FROM racing.sponsor ORDER BY id;
+SELECT * FROM racing.team ORDER BY id;
+
+--echo
+--echo ## IV. Requests that are refused change nothing
+--echo # The document was changed since it was read
+--let $mrs_client_arg_path='/svc/racing/team/2'
+--let $mrs_client_arg_request_type='PUT'
+--let $mrs_client_arg_expected_status=412
+--let $mrs_client_arg_payload='{"id":2,"name":"Blue","drivers":[],"sponsor":null,"_metadata":{"etag":"0000000000000000000000000000000000000000000000000000000000000000"}}'
+--source ../include/mrs/mrs_client.inc
+
+--echo # A field of an existing row is missing
+--let $mrs_client_arg_path='/svc/racing/team/2'
+--let $mrs_client_arg_request_type='PUT'
+--let $mrs_client_arg_expected_status=400
+--let $mrs_client_arg_payload='{"id":2,"name":"Blue","drivers":[{"id":3,"name":"Cid"}]}'
+--source ../include/mrs/mrs_client.inc
+
+--echo # The nested table is read-only: changed, removed and new rows
+--let $mrs_client_arg_path='/svc/racing/teamReadOnly/2'
+--let $mrs_client_arg_request_type='PUT'
+--let $mrs_client_arg_expected_status=400
+--let $mrs_client_arg_payload='{"id":2,"name":"Blue","drivers":[{"id":3,"name":"X","points":9}]}'
+--source ../include/mrs/mrs_client.inc
+
+--let $mrs_client_arg_path='/svc/racing/teamReadOnly/2'
+--let $mrs_client_arg_request_type='PUT'
+--let $mrs_client_arg_expected_status=400
+--let $mrs_client_arg_payload='{"id":2,"name":"Blue","drivers":[]}'
+--source ../include/mrs/mrs_client.inc
+
+--let $mrs_client_arg_path='/svc/racing/teamReadOnly/2'
+--let $mrs_client_arg_request_type='PUT'
+--let $mrs_client_arg_expected_status=400
+--let $mrs_client_arg_payload='{"id":2,"name":"Blue","drivers":[{"id":3,"name":"Cid","points":9},{"id":77,"name":"New","points":0}]}'
+--source ../include/mrs/mrs_client.inc
+
+--echo # Its unchanged rows can be sent along
+--let $mrs_client_arg_path='/svc/racing/teamReadOnly/2'
+--let $mrs_client_arg_request_type='PUT'
+--let $mrs_client_arg_payload='{"id":2,"name":"Blues","drivers":[{"id":3,"name":"Cid","points":9}]}'
+--source ../include/mrs/mrs_client.inc
+SELECT * FROM racing.driver ORDER BY id;
+
+--echo
+--echo ## V. Insert and delete a document with its rows
+--let $mrs_client_arg_path='/svc/racing/team'
+--let $mrs_client_arg_request_type='POST'
+--let $mrs_client_arg_payload='{"name":"Green","drivers":[{"name":"Eve","points":1},{"name":"Flo"}],"sponsor":{"id":1,"brand":"Oil"}}'
+--source ../include/mrs/mrs_client.inc
+
+--let $mrs_client_arg_path='/svc/racing/team/3'
+--let $mrs_client_arg_request_type='DELETE'
+--source ../include/mrs/mrs_client.inc
+SELECT * FROM racing.sponsor ORDER BY id;
+SELECT * FROM racing.team ORDER BY id;
+SELECT * FROM racing.driver ORDER BY id;
+
+# Cleanup
+DROP DATABASE racing;
+--source ../include/mrs/cleanup.inc

@@ -1,7 +1,7 @@
 
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -90,21 +90,20 @@ class ObjectRowOwnership {
 
   bool enabled() const { return !m_owner_column_name.empty(); }
 
+  // restd: a nested table does not have the owner column of the root table
+  bool is_owned_table(const entry::Table &table) const {
+    return enabled() && m_table->schema == table.schema &&
+           m_table->table == table.table;
+  }
+
   bool is_owner_id(const entry::Table &table,
                    const entry::Column &column) const {
-    return enabled() && m_table->schema == table.schema &&
-           m_table->table == table.table &&
-           m_owner_column_name == column.column_name;
+    return is_owned_table(table) && m_owner_column_name == column.column_name;
   }
 
   const VectorOfRowGroupOwnership &row_groups() const { return m_row_groups; }
 
   const std::set<UniversalId> user_groups() const { return m_user_groups; }
-
-  mysqlrouter::sqlstring owner_check_expr() const {
-    return mysqlrouter::sqlstring("(! = ?)")
-           << owner_column_name() << owner_user_id();
-  }
 
   mysqlrouter::sqlstring owner_check_expr(const std::string &table_name) const {
     return mysqlrouter::sqlstring("(!.! = ?)")

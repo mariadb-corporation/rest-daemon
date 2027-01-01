@@ -34,10 +34,15 @@
 namespace mrs {
 namespace database {
 
-class JSONInputError : public std::runtime_error {
+// restd: what the client's document is refused for, a 400
+class DocumentError : public std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+class JSONInputError : public DocumentError {
  public:
   explicit JSONInputError(const std::string &msg)
-      : std::runtime_error("Invalid input JSON document: " + msg) {}
+      : DocumentError("Invalid input JSON document: " + msg) {}
 };
 
 inline void throw_invalid_field(const std::string &table,
@@ -82,10 +87,19 @@ inline void throw_duplicate_key(const std::string &table,
                        table + "` in JSON input");
 }
 
-class DualityViewError : public std::runtime_error {
+inline void throw_missing_row(const std::string &table) {
+  throw JSONInputError("Row of table `" + table + "` does not exist");
+}
+
+inline void throw_conflicting_row(const std::string &table) {
+  throw JSONInputError("Different values for the same row of table `" + table +
+                       "`");
+}
+
+class DualityViewError : public DocumentError {
  public:
   explicit DualityViewError(const std::string &msg)
-      : std::runtime_error("JSON-Relational Duality View " + msg) {}
+      : DocumentError("JSON-Relational Duality View " + msg) {}
 };
 
 inline void throw_ENOINSERT(const std::string &table) {
@@ -106,6 +120,11 @@ inline void throw_ENODELETE(const std::string &table = "") {
     throw DualityViewError("does not allow DELETE for a referenced table");
   else
     throw DualityViewError("does not allow DELETE for table `" + table + "`");
+}
+
+inline void throw_ENOKEY(const std::string &table) {
+  throw DualityViewError("does not have the key of table `" + table +
+                         "`, its rows cannot be changed");
 }
 
 inline void throw_read_only() { throw DualityViewError("is read-only"); }

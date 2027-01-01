@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -67,11 +67,15 @@ class QueryRestTableSingleRow : public QueryRestTable {
 
   bool is_owned() const { return is_owned_; }
 
+  // restd: the response is the row as selected, without post-processing
+  void set_raw() { is_raw_ = true; }
+
   static std::string make_short_response(const PrimaryKeyColumnValues &pk,
                                          const std::string &response_gtid);
 
  private:
   bool is_owned_ = true;
+  bool is_raw_ = false;
   RowLockType lock_rows_ = RowLockType::NONE;
   std::function<std::string()> commit_;
 

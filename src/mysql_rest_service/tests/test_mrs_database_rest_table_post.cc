@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2022, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -228,7 +228,8 @@ TEST_F(DatabaseQueryPost, disabled_fields) {
                   .column("actor_id", FieldFlag::PRIMARY)
                   .column("film_id", FieldFlag::PRIMARY)
                   .field_to_one("film",
-                                ViewBuilder("film", TableFlag::WITH_INSERT)
+                                ViewBuilder("film", TableFlag::WITH_INSERT |
+                                                        TableFlag::WITH_UPDATE)
                                     .field("film_id", FieldFlag::PRIMARY |
                                                           FieldFlag::AUTO_INC)
                                     .field("title"),

@@ -80,8 +80,9 @@ void QueryRestTableSingleRow::on_row(const ResultRow &r) {
   std::string gtid;
   if (commit_) gtid = commit_();
 
-  response =
-      post_process_json(object_, *field_filter_, gtid, r[0], compute_etag_);
+  response = is_raw_ ? r[0]
+                     : post_process_json(object_, *field_filter_, gtid, r[0],
+                                         compute_etag_);
 
   is_owned_ = r[1] && strcmp(r[1], "1") == 0;
 
