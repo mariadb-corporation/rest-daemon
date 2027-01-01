@@ -1195,3 +1195,13 @@ See `.claude/PROJECT_CONTEXT.md` (`/read-checkpoint`), kept up to date by `/chec
 - `result.includeLinks` is `false` by default (`interface/rest_handler.h`), so that no tool has to write it; the tools no longer write the other option.
 - The answers of POST and PUT had links whatever the option said (upstream); they follow it now.
 - Tests: `options_include_links_table_feed.test` covers the default, the answers of writes and the option on each level. The tests about links (`url_host`, `authentication_url_host`, `table_offset_limit`, `table_feed_pk_matching`) and `response_cache`, which fills a small cache, turn them on; the results of the others were recorded again and differ only by the links.
+
+### 2027-01-01: uncached reads
+
+- Profiling an uncached list showed the request threads waiting for each other in the system's allocator: `post_process_json()` runs for each row and its JSON pools took 64 KB from the heap, twice. The pool now starts in a 16 KB buffer on the stack.
+- On the same path: the handler copied `shared_ptr`s of the metadata, whose counters all threads write (plain pointers now); `Sha256Digest` kept a copy of all it hashed and never used it, and got its input in pieces of a few bytes; the field filter was copied for each row; the list was written through a `std::stringstream` one character at a time; the row past the page limit was processed and then dropped.
+- `log_debug()` and `DomainLogger::log()` took the logging registry's lock, several times per request, before they knew that nobody takes the message. `Handler::any_takes()` asks the level of the most verbose handler there is, without a lock.
+- Optimised build, macOS, 18 cores, 32 connections, daemon, server and client on one machine, `main` → now: list of 25 rows 13,200 → 37,000 requests a second, with nested objects 13,200 → 33,000, one row 35,000 → 35,000 to 37,000, cache hits 71,000 both. The database takes the rest of the CPU then.
+- Answers and ETags are the same bytes: the old and the new `post_process_json()` and `compute_checksum()` gave the same for 840,000 random views and documents. One difference: a broken row past the page limit no longer fails the request.
+- Looked at and left alone: refilling an expired cache entry only once (a 1 s cache already answers as fast as a 60 s one), and joining the statements that set up a connection again after a procedure call (one round trip less, but other error handling).
+- Tests: `ObjectChecksum.rows_of_any_size`, `QueryRestTable.the_row_past_the_limit_only_tells_there_are_more`, `LoggingLowLevelTest.any_takes_follows_the_most_verbose_handler`.

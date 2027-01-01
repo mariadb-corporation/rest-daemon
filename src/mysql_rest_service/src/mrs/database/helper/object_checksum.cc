@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2023, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -26,10 +26,9 @@
 */
 
 #include <bit>  // bit_cast
-#include <list>
+#include <array>
 #include <memory>
 #include <optional>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -64,14 +63,15 @@ namespace {
 
 class JsonCopyBuilder {
  public:
-  JsonCopyBuilder() { doc_.SetObject(); }
+  JsonCopyBuilder() = default;
+  JsonCopyBuilder(const JsonCopyBuilder &) = delete;
+  JsonCopyBuilder &operator=(const JsonCopyBuilder &) = delete;
 
   void on_field(const std::string &name, rapidjson::Value value,
                 [[maybe_unused]] std::string_view s) {
     if (skip_depth_ > 0) return;
 
-    bool unn;
-    auto &target = current_object(&unn);
+    auto &target = current_object();
 
     if (target.IsArray())
       target.PushBack(value, doc_.GetAllocator());
@@ -85,7 +85,7 @@ class JsonCopyBuilder {
     current_object().PushBack(value, doc_.GetAllocator());
   }
 
-  void on_start_object(const entry::ObjectField *field, bool enabled) {
+  void on_start_object(const ForeignKeyReference *field, bool enabled) {
     if (skip_depth_ > 0) {
       skip_depth_++;
       return;
@@ -114,8 +114,8 @@ class JsonCopyBuilder {
     }
     rapidjson::Value object(rapidjson::kObjectType);
 
-    stack_.emplace_back(rapidjson::Value(), std::get<1>(stack_.back()),
-                        std::move(object));
+    const auto *field = stack_.back().field;
+    stack_.emplace_back(rapidjson::Value(), field, std::move(object));
   }
 
   void on_start_literal_object(std::string_view field, bool enabled) {
@@ -144,36 +144,20 @@ class JsonCopyBuilder {
     stack_.pop_back();
 
     if (stack_.empty()) {
-      doc_.Swap(std::get<2>(object));
+      static_cast<rapidjson::Value &>(doc_).Swap(object.value);
     } else {
-      bool unn;
-      auto &parent = current_object(&unn);
+      // the fields of an unnested object went to its parent already
+      if (object.field && object.field->unnest) return;
 
-      bool unnested = false;
-      if (auto field = std::get<1>(object)) {
-        unnested =
-            dynamic_cast<const entry::ForeignKeyReference *>(field)->unnest;
-      }
-
-      if (!unnested) {
-        if (parent.IsObject())
-          parent.AddMember(std::get<0>(object), std::get<2>(object),
-                           doc_.GetAllocator());
-        else
-          parent.PushBack(std::get<2>(object), doc_.GetAllocator());
-      } else {
-        // if (unn) {
-        //   if (parent.IsObject())
-        //     parent.AddMember(std::get<0>(object), std::get<2>(object),
-        //                      doc_.GetAllocator());
-        //   else
-        //     parent.PushBack(std::get<2>(object), doc_.GetAllocator());
-        // }
-      }
+      auto &parent = current_object();
+      if (parent.IsObject())
+        parent.AddMember(object.name, object.value, doc_.GetAllocator());
+      else
+        parent.PushBack(object.value, doc_.GetAllocator());
     }
   }
 
-  void on_start_array(const entry::ObjectField *field, bool enabled) {
+  void on_start_array(const ForeignKeyReference *field, bool enabled) {
     if (skip_depth_ > 0) {
       skip_depth_++;
       return;
@@ -218,13 +202,12 @@ class JsonCopyBuilder {
     auto &parent = current_object();
 
     if (parent.IsObject())
-      parent.AddMember(std::get<0>(object), std::get<2>(object),
-                       doc_.GetAllocator());
+      parent.AddMember(object.name, object.value, doc_.GetAllocator());
     else
-      parent.PushBack(std::get<2>(object), doc_.GetAllocator());
+      parent.PushBack(object.value, doc_.GetAllocator());
   }
 
-  void swap(rapidjson::Document *doc) { doc_.Swap(*doc); }
+  rapidjson::Document &document() { return doc_; }
 
   rapidjson::Value make_string(std::string_view s) {
     rapidjson::Value value;
@@ -232,41 +215,46 @@ class JsonCopyBuilder {
     return value;
   }
 
-  rapidjson::Value &current_object(bool *unnested = nullptr) {
+  rapidjson::Value &current_object() {
     auto iter = stack_.rbegin();
-
-    if (unnested) *unnested = false;
 
     const ForeignKeyReference *prev_fk = nullptr;
     iter = stack_.rbegin();
     while (iter != stack_.rend()) {
-      if (!std::get<1>(*iter)) {
-        return std::get<2>(*iter);
-      }
-      const auto fk =
-          dynamic_cast<const ForeignKeyReference *>(std::get<1>(*iter));
-      if (!fk->unnest) {
-        return std::get<2>(*iter);
+      const auto *fk = iter->field;
+      if (!fk || !fk->unnest) {
+        return iter->value;
       }
       if (prev_fk && prev_fk->unnest && fk->to_many) {
         if (fk->unnest && !prev_fk->to_many) ++iter;
-        return std::get<2>(*iter);
+        return iter->value;
       }
-      if (unnested) *unnested = true;
       prev_fk = fk;
       ++iter;
     }
     if (iter != stack_.rend()) {
-      return std::get<2>(*iter);
+      return iter->value;
     }
-    return std::get<2>(stack_.front());
+    return stack_.front().value;
   }
 
  private:
-  rapidjson::Document doc_;
-  std::list<std::tuple<rapidjson::Value, const entry::ObjectField *,
-                       rapidjson::Value>>
-      stack_;
+  struct Container {
+    Container(rapidjson::Value n, const ForeignKeyReference *f,
+              rapidjson::Value v)
+        : name(std::move(n)), field(f), value(std::move(v)) {}
+
+    rapidjson::Value name;
+    const ForeignKeyReference *field;
+    rapidjson::Value value;
+  };
+
+  // restd: most rows fit in here. Without it the pool takes 64 KB from the
+  // heap for each row, and the threads wait for each other in the allocator.
+  char buffer_[16 * 1024];
+  rapidjson::Document::AllocatorType pool_{buffer_, sizeof(buffer_)};
+  rapidjson::Document doc_{rapidjson::kObjectType, &pool_};
+  std::vector<Container> stack_;
   int skip_depth_ = 0;
 };
 
@@ -275,33 +263,39 @@ class ChecksumBuilder {
   explicit ChecksumBuilder(helper::interface::Digester *digest)
       : digest_(digest) {}
 
+  // To be called before the digest is asked for its result.
+  void flush() {
+    digest_->update({buffer_.data(), used_});
+    used_ = 0;
+  }
+
   void on_field(const std::string &name, const rapidjson::Value &value,
                 std::string_view data) {
     if (skip_depth_ > 0) {
       return;
     }
     if (value.IsString()) {
-      digest_->update("\"");
-      digest_->update(name);
-      digest_->update("\":\"");
-      digest_->update(data);
-      digest_->update("\"");
+      add("\"");
+      add(name);
+      add("\":\"");
+      add(data);
+      add("\"");
     } else {
-      digest_->update("\"");
-      digest_->update(name);
-      digest_->update("\":");
-      digest_->update(data);
+      add("\"");
+      add(name);
+      add("\":");
+      add(data);
     }
   }
 
   void on_elem(const rapidjson::Value &value, std::string_view data) {
     if (skip_depth_ > 0) return;
     if (value.IsString()) {
-      digest_->update("\"");
-      digest_->update(data);
-      digest_->update("\"");
+      add("\"");
+      add(data);
+      add("\"");
     } else {
-      digest_->update(data);
+      add(data);
     }
   }
 
@@ -315,11 +309,11 @@ class ChecksumBuilder {
       return;
     }
     if (field) {
-      digest_->update("\"");
-      digest_->update(field->name);
-      digest_->update("\":{");
+      add("\"");
+      add(field->name);
+      add("\":{");
     } else {
-      digest_->update("{");
+      add("{");
     }
   }
 
@@ -328,7 +322,7 @@ class ChecksumBuilder {
       skip_depth_++;
       return;
     }
-    digest_->update("{");
+    add("{");
   }
 
   void on_start_literal_object(std::string_view field, bool enabled) {
@@ -341,11 +335,11 @@ class ChecksumBuilder {
       return;
     }
     if (field.empty()) {
-      digest_->update("{");
+      add("{");
     } else {
-      digest_->update("\"");
-      digest_->update(field);
-      digest_->update("\":{");
+      add("\"");
+      add(field);
+      add("\":{");
     }
   }
 
@@ -354,7 +348,7 @@ class ChecksumBuilder {
       skip_depth_--;
       return;
     }
-    digest_->update("}");
+    add("}");
   }
 
   void on_start_array(const entry::ObjectField *field, bool enabled) {
@@ -367,11 +361,11 @@ class ChecksumBuilder {
       return;
     }
     if (field) {
-      digest_->update("\"");
-      digest_->update(field->name);
-      digest_->update("\":[");
+      add("\"");
+      add(field->name);
+      add("\":[");
     } else {
-      digest_->update("[");
+      add("[");
     }
   }
 
@@ -385,11 +379,11 @@ class ChecksumBuilder {
       return;
     }
     if (field.empty()) {
-      digest_->update("[");
+      add("[");
     } else {
-      digest_->update("\"");
-      digest_->update(field);
-      digest_->update("\":[");
+      add("\"");
+      add(field);
+      add("\":[");
     }
   }
 
@@ -398,13 +392,30 @@ class ChecksumBuilder {
       skip_depth_--;
       return;
     }
-    digest_->update("]");
+    add("]");
   }
 
  private:
+  void add(std::string_view data) {
+    if (data.size() > buffer_.size() - used_) {
+      flush();
+      if (data.size() > buffer_.size()) {
+        digest_->update(data);
+        return;
+      }
+    }
+    std::copy(data.begin(), data.end(), buffer_.begin() + used_);
+    used_ += data.size();
+  }
+
   int skip_depth_ = 0;
 
   helper::interface::Digester *digest_;
+
+  // restd: what is hashed comes in pieces of a few bytes; the digest gets them
+  // together
+  std::array<char, 512> buffer_;
+  size_t used_ = 0;
 };
 
 class PathTracker {
@@ -478,29 +489,28 @@ struct ChecksumHandler
     : public rapidjson::BaseReaderHandler<rapidjson::UTF8<>, ChecksumHandler> {
   enum class ContainerType { OBJECT, ARRAY };
 
-  ChecksumHandler(std::shared_ptr<Table> object,
-                  helper::interface::Digester *digest)
-      : object_({object}), path_('.', true) {
-    if (digest) digest_ = std::make_unique<ChecksumBuilder>(digest);
-  }
+  ChecksumHandler(const Table *object, helper::interface::Digester *digest)
+      : ChecksumHandler(object, nullptr, digest) {}
 
   // creates a filtered copy of the traversed object
-  ChecksumHandler(std::shared_ptr<Table> object,
-                  const dv::ObjectFieldFilter *filter,
+  ChecksumHandler(const Table *object, const dv::ObjectFieldFilter *filter,
                   helper::interface::Digester *digest)
       : object_({object}), path_('.', true), filter_(filter) {
-    if (digest) digest_ = std::make_unique<ChecksumBuilder>(digest);
+    if (digest) digest_.emplace(digest);
   }
 
-  // {object, is_array}
-  std::list<std::shared_ptr<Table>> object_;
-  std::shared_ptr<entry::ObjectField> current_field_;
+  // restd: plain pointers; the caller keeps the metadata alive
+  std::vector<const Table *> object_;
+  const entry::ObjectField *current_field_ = nullptr;
+  // current_field_ as what it is; at most one of them is set
+  const entry::Column *current_column_ = nullptr;
+  const ForeignKeyReference *current_ref_ = nullptr;
   bool current_field_is_builtin_ = false;
   PathTracker path_;
-  std::list<ContainerType> context_;
+  std::vector<ContainerType> context_;
 
   JsonCopyBuilder copy_;
-  std::unique_ptr<ChecksumBuilder> digest_;
+  std::optional<ChecksumBuilder> digest_;
 
   std::optional<std::string> json_literal_field_;
   size_t json_literal_nesting_ = 0;
@@ -509,7 +519,29 @@ struct ChecksumHandler
 
   const dv::ObjectFieldFilter *filter_ = nullptr;
 
-  void swap(rapidjson::Document *doc) { copy_.swap(doc); }
+  rapidjson::Document &document() { return copy_.document(); }
+
+  void parse(std::string_view doc) {
+    rapidjson::Reader reader;
+    rapidjson::MemoryStream ms(doc.data(), doc.length());
+    reader.Parse(ms, *this);
+
+    if (digest_) digest_->flush();
+  }
+
+  void set_current_field(const entry::ObjectField *field) {
+    current_field_ = field;
+    current_column_ = dynamic_cast<const entry::Column *>(field);
+    current_ref_ = current_column_
+                       ? nullptr
+                       : dynamic_cast<const ForeignKeyReference *>(field);
+  }
+
+  void clear_current_field() {
+    current_field_ = nullptr;
+    current_column_ = nullptr;
+    current_ref_ = nullptr;
+  }
 
   bool Null() {
     push_value(rapidjson::Value(rapidjson::kNullType), {"null", 4});
@@ -623,30 +655,27 @@ struct ChecksumHandler
     }
 
     if (current_field_) {
-      if (auto col = std::dynamic_pointer_cast<entry::Column>(current_field_)) {
+      if (current_column_) {
         // we can have an Object in a plain data field if the field is for a
         // JSON type column
         json_literal_nesting_++;
 
-        json_literal_nocheck_ = !current_table().with_check(*col);
+        json_literal_nocheck_ = !current_table().with_check(*current_column_);
         json_literal_include_ = current_field_->enabled;
 
         copy_.on_start_literal_object(current_field_->name, include_field());
         if (digest_)
           digest_->on_start_literal_object(current_field_->name, check_field());
       } else {
-        auto ref = std::dynamic_pointer_cast<entry::ForeignKeyReference>(
-            current_field_);
-        object_.push_back(ref->ref_table);
+        const auto *ref = current_ref_;
+        object_.push_back(ref->ref_table.get());
 
-        copy_.on_start_object(current_field_.get(),
-                              ref->unnest ? true : include_field());
-        if (digest_)
-          digest_->on_start_object(current_field_.get(), check_field());
+        copy_.on_start_object(ref, ref->unnest ? true : include_field());
+        if (digest_) digest_->on_start_object(ref, check_field());
 
         path_.pushd(ref->unnest ? "" : current_field_->name);
       }
-      current_field_ = {};
+      clear_current_field();
     } else if (current_field_is_builtin_) {
       json_literal_nesting_++;
 
@@ -675,7 +704,7 @@ struct ChecksumHandler
   bool Key(const char *str, rapidjson::SizeType length,
            [[maybe_unused]] bool copy) {
     current_field_is_builtin_ = false;
-    current_field_ = {};
+    clear_current_field();
 
     if (json_literal_nesting_ > 0) {
       json_literal_field_ = {str, length};
@@ -687,15 +716,14 @@ struct ChecksumHandler
       return true;
     }
 
-    auto object = object_.back();
+    const auto *object = object_.back();
     if (!object) {
       assert(0);
       // ignore literal object items
-      current_field_ = {};
       return true;
     }
 
-    current_field_ = object->get_field({str, length});
+    set_current_field(object->find_field({str, length}));
     if (!current_field_) {
       throw std::logic_error(std::string("JSON object field '")
                                  .append(str, length)
@@ -711,7 +739,7 @@ struct ChecksumHandler
     copy_.on_end_object();
     if (digest_) digest_->on_end_object();
 
-    current_field_ = {};
+    clear_current_field();
 
     if (json_literal_nesting_ > 0) {
       json_literal_nesting_--;
@@ -753,30 +781,26 @@ struct ChecksumHandler
     }
 
     if (current_field_) {
-      if (auto column =
-              std::dynamic_pointer_cast<entry::Column>(current_field_)) {
+      if (current_column_) {
         // we can have an Object in a plain data field if the field is for a
         // JSON type column
         json_literal_nesting_++;
 
-        json_literal_nocheck_ = !current_table().with_check(*column);
+        json_literal_nocheck_ = !current_table().with_check(*current_column_);
         json_literal_include_ = current_field_->enabled;
 
         copy_.on_start_literal_array(current_field_->name, include_field());
         if (digest_)
           digest_->on_start_literal_array(current_field_->name, check_field());
-      } else if (auto ref =
-                     std::dynamic_pointer_cast<entry::ForeignKeyReference>(
-                         current_field_)) {
-        object_.push_back(ref->ref_table);
-        copy_.on_start_array(current_field_.get(), include_field());
-        if (digest_)
-          digest_->on_start_array(current_field_.get(), check_field());
+      } else if (current_ref_) {
+        object_.push_back(current_ref_->ref_table.get());
+        copy_.on_start_array(current_ref_, include_field());
+        if (digest_) digest_->on_start_array(current_ref_, check_field());
 
         path_.pushd(current_field_->name);
       }
 
-      current_field_ = {};
+      clear_current_field();
     } else if (current_field_is_builtin_) {
       json_literal_nesting_++;
 
@@ -800,7 +824,7 @@ struct ChecksumHandler
     copy_.on_end_array();
     if (digest_) digest_->on_end_array();
 
-    current_field_ = {};
+    clear_current_field();
     if (json_literal_nesting_ > 0) {
       json_literal_nesting_--;
       json_literal_field_ = {};
@@ -821,14 +845,13 @@ struct ChecksumHandler
 
   bool check_field() const {
     bool with_check = false;
-    if (auto column =
-            std::dynamic_pointer_cast<entry::Column>(current_field_)) {
-      with_check = current_table().with_check(*column);
-    } else if (auto ref = std::dynamic_pointer_cast<entry::ForeignKeyReference>(
-                   current_field_)) {
+    if (current_column_) {
+      with_check = current_table().with_check(*current_column_);
+    } else if (current_ref_) {
       // references are checked if any of the child fields are checked and
       // enabled
-      with_check = ref->enabled && ref->ref_table->needs_etag();
+      with_check =
+          current_ref_->enabled && current_ref_->ref_table->needs_etag();
 
       return with_check;
     }
@@ -841,18 +864,9 @@ struct ChecksumHandler
   }
 
   bool include_field() const {
-    auto is_unnested = [](const entry::ObjectField *field) {
-      return false;
-      if (auto fk = dynamic_cast<const ForeignKeyReference *>(field)) {
-        return fk->unnest;
-      }
-      return false;
-    };
-
     return (!current_field_ || current_field_->enabled) &&
            (!filter_ || !current_field_ ||
-            filter_->is_included(path_.path(), current_field_->name) ||
-            is_unnested(current_field_.get())) &&
+            filter_->is_included(path_.path(), current_field_->name)) &&
            (json_literal_nesting_ == 0 || json_literal_include_);
   }
 
@@ -866,13 +880,11 @@ struct ChecksumHandler
   }
 
   void push_value(rapidjson::Value value, std::string_view repr) {
-    if (check_field()) {
-      if (digest_) {
-        if (context_.back() == ContainerType::ARRAY) {
-          digest_->on_elem(value, repr);
-        } else {
-          digest_->on_field(field_name(), value, repr);
-        }
+    if (digest_ && check_field()) {
+      if (context_.back() == ContainerType::ARRAY) {
+        digest_->on_elem(value, repr);
+      } else {
+        digest_->on_field(field_name(), value, repr);
       }
     }
     if (include_field()) {
@@ -903,15 +915,13 @@ std::string string_to_hex(std::string_view s) {
 
 }  // namespace
 
-void digest_object(std::shared_ptr<entry::Object> object, std::string_view doc,
-                   helper::interface::Digester *digest) {
-  ChecksumHandler handler(object, digest);
-  rapidjson::Reader reader;
-  rapidjson::MemoryStream ms(doc.data(), doc.length());
-  reader.Parse(ms, handler);
+void digest_object(const std::shared_ptr<entry::Object> &object,
+                   std::string_view doc, helper::interface::Digester *digest) {
+  ChecksumHandler handler(object.get(), digest);
+  handler.parse(doc);
 }
 
-std::string compute_checksum(std::shared_ptr<entry::Object> object,
+std::string compute_checksum(const std::shared_ptr<entry::Object> &object,
                              std::string_view doc) {
   // note: checksum is calculated by following fields in order of appearance in
   // the JSON document, thus it is only suitable for use in documents generated
@@ -933,36 +943,29 @@ std::string compute_checksum(std::shared_ptr<entry::Object> object,
  * - calculate checksum and embed the etag field
  *
  */
-std::string post_process_json(std::shared_ptr<entry::Object> view,
+std::string post_process_json(const std::shared_ptr<entry::Object> &view,
                               const dv::ObjectFieldFilter &filter,
                               const std::string &gtid, std::string_view doc,
                               bool compute_checksum) {
-  std::string checksum;
-  rapidjson::Document new_doc;
-  auto allocator = new_doc.GetAllocator();
+  compute_checksum = compute_checksum && view->needs_etag();
 
-  std::unique_ptr<helper::digester::Sha256Digest> digest;
-  if (compute_checksum)
-    digest = std::make_unique<helper::digester::Sha256Digest>();
-  ChecksumHandler handler(view, &filter, digest.get());
-  {
-    rapidjson::Reader reader;
-    rapidjson::MemoryStream ms(doc.data(), doc.length());
-    reader.Parse(ms, handler);
+  std::optional<helper::digester::Sha256Digest> digest;
+  if (compute_checksum) digest.emplace();
 
-    if (compute_checksum) checksum = string_to_hex(digest->finalize());
+  ChecksumHandler handler(view.get(), &filter, digest ? &*digest : nullptr);
+  handler.parse(doc);
 
-    handler.swap(&new_doc);
-  }
-
-  if (!view->needs_etag()) compute_checksum = false;
+  auto &new_doc = handler.document();
+  auto &allocator = new_doc.GetAllocator();
 
   if (compute_checksum || !gtid.empty()) {
     rapidjson::Value metadata_object(rapidjson::kObjectType);
 
     if (compute_checksum) {
-      metadata_object.AddMember("etag", rapidjson::Value(checksum, allocator),
-                                allocator);
+      metadata_object.AddMember(
+          "etag",
+          rapidjson::Value(string_to_hex(digest->finalize()), allocator),
+          allocator);
     }
     if (!gtid.empty()) {
       metadata_object.AddMember("gtid", rapidjson::Value(gtid, allocator),

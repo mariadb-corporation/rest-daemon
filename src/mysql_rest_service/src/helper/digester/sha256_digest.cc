@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2024, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -36,7 +36,6 @@ Sha256Digest::Sha256Digest(Digest::Type type) : digest_(type) {}
 
 void Sha256Digest::update(std::string_view data) {
   digest_.update(data.data(), data.size());
-  all.append(data);
 }
 
 std::string Sha256Digest::finalize() {

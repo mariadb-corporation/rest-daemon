@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2015, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -31,11 +31,13 @@
 #include "mysql/harness/logging/handler.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <exception>
 #include <fstream>
 #include <iostream>  // cerr
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -68,7 +70,32 @@ Handler::Handler(bool format_messages, LogLevel level,
                  LogTimestampPrecision timestamp_precision)
     : format_messages_(format_messages),
       level_(level),
-      precision_(timestamp_precision) {}
+      precision_(timestamp_precision) {
+  count_level({}, level);
+}
+
+Handler::~Handler() { count_level(level_, {}); }
+
+void Handler::set_level(LogLevel level) {
+  count_level(level_.exchange(level), level);
+}
+
+constinit std::atomic<LogLevel> Handler::most_verbose_{LogLevel::kFatal};
+
+void Handler::count_level(std::optional<LogLevel> removed,
+                          std::optional<LogLevel> added) {
+  // never freed: the last handlers go while the program ends
+  static auto &mtx = *new std::mutex;
+  static std::array<int, static_cast<size_t>(LogLevel::kNotSet) + 1> handlers{};
+
+  std::lock_guard lock(mtx);
+  if (added) ++handlers[static_cast<size_t>(*added)];
+  if (removed) --handlers[static_cast<size_t>(*removed)];
+
+  auto level = handlers.size() - 1;
+  while (level > 0 && handlers[level] == 0) --level;
+  most_verbose_ = static_cast<LogLevel>(level);
+}
 
 // Log format is:
 // <date> <time> <plugin> <level> [<thread>] <message>

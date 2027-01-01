@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2022, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -28,12 +28,12 @@
 #ifndef ROUTER_SRC_REST_MRS_SRC_HELPER_JSON_SERIALIZERTOTEXT_H_
 #define ROUTER_SRC_REST_MRS_SRC_HELPER_JSON_SERIALIZERTOTEXT_H_
 
-#include <sstream>
+#include <string>
 
 #include "my_rapidjson_size_t.h"
 
 #include <rapidjson/document.h>
-#include <rapidjson/ostreamwrapper.h>
+#include <rapidjson/stringbuffer.h>
 #include <rapidjson/writer.h>
 
 #include "mrs/database/entry/universal_id.h"
@@ -136,10 +136,7 @@ class SerializerToText {
   explicit SerializerToText(const bool bigint_encode_as_string = false)
       : bigint_encode_as_string_{bigint_encode_as_string} {}
 
-  std::string get_result() {
-    writer_.Flush();
-    return value_.str();
-  }
+  std::string get_result() { return {value_.GetString(), value_.GetSize()}; }
 
   Object add_object() { return Object(this); }
   Array add_array() { return Array(this); }
@@ -325,9 +322,9 @@ class SerializerToText {
   }
 
   bool bigint_encode_as_string_{false};
-  std::stringstream value_;
-  rapidjson::OStreamWrapper ostream_{value_};
-  rapidjson::Writer<rapidjson::OStreamWrapper> writer_{ostream_};
+  // restd: a plain buffer; upstream writes through a std::stringstream
+  rapidjson::StringBuffer value_;
+  rapidjson::Writer<rapidjson::StringBuffer> writer_{value_};
 };
 
 }  // namespace json

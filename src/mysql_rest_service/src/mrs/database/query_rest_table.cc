@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -121,16 +121,19 @@ void QueryRestTable::on_metadata(unsigned number, MYSQL_FIELD *fields) {
 }
 
 void QueryRestTable::on_row(const ResultRow &r) {
-  auto doc = post_process_json(
-      object_, field_filter_ ? *field_filter_ : ObjectFieldFilter{}, {}, r[0],
-      compute_etag_);
+  // restd: the row past the limit (the query asks for limit + 1) only tells
+  // that there are more; the serializer drops it, so its content is not needed
+  if (serializer_ && items >= config_.limit) {
+    serializer_->push_json_document("{}");
+    ++items;
+    return;
+  }
+
+  auto doc =
+      post_process_json(object_, *field_filter_, {}, r[0], compute_etag_);
   if (serializer_) {
-    // the row past the limit (the query asks for limit + 1) only tells that
-    // there are more; the serializer drops it, so it does not count
-    if (items < config_.limit) {
-      response_size_ += doc.size();
-      http::throw_if_response_too_large(response_size_, max_response_size_);
-    }
+    response_size_ += doc.size();
+    http::throw_if_response_too_large(response_size_, max_response_size_);
     serializer_->push_json_document(doc.c_str());
   } else {
     response = doc;

@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2016, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -261,6 +261,40 @@ TEST_F(LoggingLowLevelTest, test_logger_update) {
     EXPECT_NO_THROW(g_registry->update_logger("foo", l));
     EXPECT_EQ(2u, g_registry->get_logger("foo").get_handler_names().size());
   }
+}
+
+// A handler counts from its construction to its end, in a registry or not.
+// No other handler may exist: runs before init_test_logger().
+TEST_F(LoggingLowLevelTest, any_takes_follows_the_most_verbose_handler) {
+  clear_registry(*g_registry);
+
+  auto takes = [](LogLevel level) { return Handler::any_takes(level); };
+
+  EXPECT_FALSE(takes(LogLevel::kSystem));
+  {
+    StreamHandler warning(std::cerr, true, LogLevel::kWarning);
+    EXPECT_TRUE(takes(LogLevel::kWarning));
+    EXPECT_FALSE(takes(LogLevel::kInfo));
+
+    mysql_harness::logging::DomainLogger().log(
+        LogLevel::kInfo, []() -> std::string {
+          ADD_FAILURE() << "the text of a message nobody takes";
+          return {};
+        });
+    {
+      StreamHandler debug(std::cerr, true, LogLevel::kDebug);
+      EXPECT_TRUE(takes(LogLevel::kDebug));
+
+      debug.set_level(LogLevel::kInfo);
+      EXPECT_TRUE(takes(LogLevel::kInfo));
+      EXPECT_FALSE(takes(LogLevel::kNote));
+    }
+    EXPECT_FALSE(takes(LogLevel::kInfo));
+
+    warning.set_level(LogLevel::kDebug);
+    EXPECT_TRUE(takes(LogLevel::kDebug));
+  }
+  EXPECT_FALSE(takes(LogLevel::kSystem));
 }
 
 ////////////////////////////////////////////////////////////////////////////////

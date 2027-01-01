@@ -1,6 +1,6 @@
 /*
   Copyright (c) 2021, 2026, Oracle and/or its affiliates.
-  Copyright (c) 2026, MariaDB plc.
+  Copyright (c) 2026, 2027, MariaDB plc.
 
   This program is free software; you can redistribute it and/or modify
   it under the terms of the GNU General Public License, version 2.0,
@@ -80,9 +80,8 @@ void QueryRestTableSingleRow::on_row(const ResultRow &r) {
   std::string gtid;
   if (commit_) gtid = commit_();
 
-  response = post_process_json(
-      object_, field_filter_ ? *field_filter_ : ObjectFieldFilter{}, gtid, r[0],
-      compute_etag_);
+  response =
+      post_process_json(object_, *field_filter_, gtid, r[0], compute_etag_);
 
   is_owned_ = r[1] && strcmp(r[1], "1") == 0;
 
